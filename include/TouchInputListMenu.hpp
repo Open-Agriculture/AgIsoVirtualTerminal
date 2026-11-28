@@ -3,10 +3,10 @@
 ///
 /// @brief Defines a touch friendly drop down used to select an input list item.
 ///
-/// @details The list opens next to the input list field and applies an item with a single tap.
-/// Items keep the content the working set drew for them, which can be graphics rather than text,
-/// scaled like the field. Long lists get large page up and page down buttons, and can be dragged
-/// with a finger.
+/// @details The list opens next to the input list field. A tap highlights an item, and the confirm
+/// and cancel keys under the list end the input, like ENTER and ESC. Items keep the content the
+/// working set drew for them, which can be graphics rather than text, scaled like the field.
+/// Long lists get large page up and page down buttons, and can be dragged with a finger.
 ///
 /// @copyright 2026 The Open-Agriculture Developers
 //================================================================================================
@@ -48,7 +48,7 @@ public:
 
 	std::unique_ptr<AccessibilityHandler> createAccessibilityHandler() override;
 
-	std::function<void()> onTap; ///< Called when the row is tapped, but not at the end of a drag
+	std::function<void()> onTap; ///< Called when the row is tapped, but not at the end of a drag. A tap only highlights the row.
 
 	static constexpr int MINIMUM_HEIGHT = 56; ///< Rows are at least this tall so a finger can hit them
 
@@ -57,6 +57,7 @@ private:
 	void tap();
 
 	static constexpr int DRAG_THRESHOLD = 8; ///< Pixels a finger may move and still count as a tap
+	static constexpr int HIGHLIGHT_THICKNESS = 3; ///< Width of the frame around the highlighted row
 
 	std::shared_ptr<Component> content; ///< The rendered list item
 	Colour background; ///< Drawn behind the item
@@ -118,6 +119,8 @@ private:
 	static constexpr int MINIMUM_POPUP_WIDTH = 320; ///< Narrow fields still get rows wide enough to read
 	static constexpr int MINIMUM_VISIBLE_ROWS = 3; ///< Rows shown at least, when there is little space next to the field
 	static constexpr int SCREEN_MARGIN = 16; ///< Space kept between the drop down and the edge of the screen
+	static constexpr int KEY_GAP = 6; ///< Space around the page, confirm and cancel keys
+	static constexpr int ACTION_ROW_HEIGHT = TouchInputListItem::MINIMUM_HEIGHT + (2 * KEY_GAP); ///< Height of the confirm and cancel row under the list
 
 	std::vector<Entry> entries; ///< The rows, in list order
 	Component::SafePointer<Panel> shownPanel; ///< The panel while it is showing

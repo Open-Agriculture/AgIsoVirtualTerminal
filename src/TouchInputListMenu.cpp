@@ -43,13 +43,15 @@ void TouchInputListItem::paint(Graphics &graphics)
 
 void TouchInputListItem::paintOverChildren(Graphics &graphics)
 {
-	// The item stays visible through the highlight
-	if (isItemHighlighted())
-	{
-		graphics.fillAll(findColour(PopupMenu::highlightedBackgroundColourId).withMultipliedAlpha(0.5f));
-	}
 	graphics.setColour(background.contrasting(0.25f));
 	graphics.drawHorizontalLine(getHeight() - 1, 0.0f, static_cast<float>(getWidth()));
+
+	// A frame, like the focus frame, so the highlight shows on items of any colour
+	if (isItemHighlighted())
+	{
+		graphics.setColour(findColour(TextEditor::focusedOutlineColourId));
+		graphics.drawRect(getLocalBounds(), HIGHLIGHT_THICKNESS);
+	}
 }
 
 void TouchInputListItem::mouseDown(const MouseEvent &)
@@ -88,8 +90,7 @@ void TouchInputListItem::tap()
 
 /// @brief The whole drop down, shown as the only item of a popup menu
 /// @details JUCE still positions the popup, dismisses it on an outside tap and ends it.
-/// The panel replaces the small hover scroll zones a popup menu puts around its items with two large
-/// page buttons, which are only enabled while there is more of the list in their direction.
+/// Page buttons sit next to the rows, the confirm and cancel keys in a row under them.
 class TouchInputListMenu::Panel : public PopupMenu::CustomComponent
 {
 public:
@@ -112,13 +113,18 @@ public:
 		pageUpKey.onClick = [this]() { scroll_by_page(-1); };
 		pageDownKey.onClick = [this]() { scroll_by_page(1); };
 
+		addAndMakeVisible(cancelKey);
+		addAndMakeVisible(confirmKey);
+		cancelKey.onClick = [this]() { cancel(); };
+		confirmKey.onClick = [this]() { choose(selectedRow); };
+
 		for (std::size_t i = 0; i < entries.size(); i++)
 		{
 			int itemWidth = 0;
 			int itemHeight = 0;
 			entries[i].component->getIdealSize(itemWidth, itemHeight);
 			rowHeight = std::max(rowHeight, itemHeight);
-			entries[i].component->onTap = [this, i]() { choose(static_cast<int>(i)); };
+			entries[i].component->onTap = [this, i]() { highlight_row(static_cast<int>(i)); };
 			rowContainer.addAndMakeVisible(*entries[i].component);
 
 			if (selectedItemID == entries[i].itemID)
@@ -127,7 +133,7 @@ public:
 			}
 		}
 
-		// With no current value nothing is highlighted, and Enter waits until a row is picked
+		// With no current value nothing is highlighted, and confirm waits until a row is picked
 		update_highlight();
 		setSize(idealWidth, idealHeight);
 		scroll_to_selected_row();
@@ -148,6 +154,11 @@ public:
 	void resized() override
 	{
 		auto area = getLocalBounds();
+		auto actionRow = area.removeFromBottom(ACTION_ROW_HEIGHT).reduced(KEY_GAP);
+		cancelKey.setBounds(actionRow.removeFromLeft((actionRow.getWidth() - KEY_GAP) / 2));
+		actionRow.removeFromLeft(KEY_GAP);
+		confirmKey.setBounds(actionRow);
+
 		const int contentHeight = static_cast<int>(entries.size()) * rowHeight;
 		const bool needsPaging = (contentHeight > area.getHeight());
 
@@ -242,7 +253,47 @@ private:
 		bool pointsUp;
 	};
 
-	static constexpr int KEY_GAP = 6; ///< Space around the page buttons
+	/// @brief The confirm (green, tick) or cancel (red, cross) key, in the number keypad's colours
+	class ActionKey : public Button
+	{
+	public:
+		explicit ActionKey(bool confirms) :
+		  Button(confirms ? "Confirm" : "Cancel"),
+		  isConfirm(confirms)
+		{
+			setTooltip(getName());
+			setWantsKeyboardFocus(false);
+			setColour(TextButton::buttonColourId, confirms ? Colour(0xff2e7d32) : Colour(0xffc62828));
+		}
+
+		void paintButton(Graphics &graphics, bool isHighlighted, bool isDown) override
+		{
+			getLookAndFeel().drawButtonBackground(graphics, *this, findColour(TextButton::buttonColourId), isHighlighted, isDown);
+
+			const float centreX = getWidth() * 0.5f;
+			const float centreY = getHeight() * 0.5f;
+			const float half = std::min(getWidth(), getHeight()) * 0.22f;
+			Path symbol;
+			if (isConfirm)
+			{
+				symbol.startNewSubPath(centreX - half, centreY);
+				symbol.lineTo(centreX - (0.3f * half), centreY + (0.7f * half));
+				symbol.lineTo(centreX + half, centreY - (0.7f * half));
+			}
+			else
+			{
+				symbol.startNewSubPath(centreX - (0.7f * half), centreY - (0.7f * half));
+				symbol.lineTo(centreX + (0.7f * half), centreY + (0.7f * half));
+				symbol.startNewSubPath(centreX + (0.7f * half), centreY - (0.7f * half));
+				symbol.lineTo(centreX - (0.7f * half), centreY + (0.7f * half));
+			}
+			graphics.setColour(findColour(TextButton::textColourOffId).withMultipliedAlpha(isEnabled() ? 1.0f : 0.25f));
+			graphics.strokePath(symbol, PathStrokeType(4.0f, PathStrokeType::curved, PathStrokeType::rounded));
+		}
+
+	private:
+		bool isConfirm;
+	};
 
 	/// @brief Reports every scroll, including one made by dragging the rows
 	class ListViewport : public Viewport
@@ -259,10 +310,19 @@ private:
 		std::function<void()> onMove;
 	};
 
+	void highlight_row(int row)
+	{
+		// The end of a drag is not a tap
+		if (!viewport.isCurrentlyScrollingOnDrag())
+		{
+			selectedRow = row;
+			update_highlight();
+		}
+	}
+
 	void choose(int row)
 	{
-		// The end of a drag is not a choice, and Enter does nothing until a row is picked
-		if ((row >= 0) && (row < static_cast<int>(entries.size())) && (!viewport.isCurrentlyScrollingOnDrag()))
+		if ((row >= 0) && (row < static_cast<int>(entries.size())))
 		{
 			*result = entries[static_cast<std::size_t>(row)].itemID;
 			triggerMenuItem();
@@ -300,6 +360,7 @@ private:
 		{
 			entries[i].component->setHighlighted(static_cast<int>(i) == selectedRow);
 		}
+		confirmKey.setEnabled(selectedRow >= 0);
 	}
 
 	void scroll_by_page(int direction)
@@ -343,6 +404,8 @@ private:
 	ListViewport viewport;
 	PageKey pageUpKey{ true };
 	PageKey pageDownKey{ false };
+	ActionKey cancelKey{ false };
+	ActionKey confirmKey{ true };
 };
 
 void TouchInputListMenu::add_item(int itemID, std::unique_ptr<TouchInputListItem> row, const String &title)
@@ -378,11 +441,12 @@ void TouchInputListMenu::show(Rectangle<int> fieldScreenBounds, Component *owner
 	// The popup opens above or below the field, whichever has more room
 	const int spaceAbove = fieldScreenBounds.getY() - screenArea.getY();
 	const int spaceBelow = screenArea.getBottom() - fieldScreenBounds.getBottom();
-	const int minimumHeight = MINIMUM_VISIBLE_ROWS * rowHeight;
-	const int availableHeight = std::max(minimumHeight, std::max(spaceAbove, spaceBelow) - SCREEN_MARGIN);
+	const int minimumHeight = (MINIMUM_VISIBLE_ROWS * rowHeight) + ACTION_ROW_HEIGHT;
+	const int availableHeight = std::min(std::max(minimumHeight, std::max(spaceAbove, spaceBelow) - SCREEN_MARGIN), screenArea.getHeight() - (2 * SCREEN_MARGIN));
 	const int contentHeight = static_cast<int>(entries.size()) * rowHeight;
-	const int height = std::min(contentHeight, std::min(availableHeight, screenArea.getHeight() - (2 * SCREEN_MARGIN)));
-	const bool needsPaging = (contentHeight > height);
+	const int listHeight = std::min(contentHeight, availableHeight - ACTION_ROW_HEIGHT);
+	const int height = listHeight + ACTION_ROW_HEIGHT;
+	const bool needsPaging = (contentHeight > listHeight);
 	const int width = std::min(std::max(MINIMUM_POPUP_WIDTH, fieldScreenBounds.getWidth() + (needsPaging ? PAGE_COLUMN_WIDTH : 0)), screenArea.getWidth() - (2 * SCREEN_MARGIN));
 
 	auto chosenItemID = std::make_shared<int>(0);
