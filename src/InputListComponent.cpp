@@ -29,37 +29,28 @@ void InputListComponent::paintOverChildren(Graphics &g)
 	}
 	else if (get_number_children() > 0)
 	{
-		// ISO 11783-6 leaves the look of an input list to the VT. Without a marker an enabled list looks like the
-		// plain picture or text of its selected item, so the operator cannot tell that it can be opened. Show up and
-		// down arrows at its right edge and a thin outline, as other VTs do. The arrows sit on a light patch and the
-		// outline has a dark and a light line, so both stay visible on any background colour.
+		// Add a chevron and an outline to show that this input has choices
 		const float width = static_cast<float>(getWidth());
 		const float height = static_cast<float>(getHeight());
-		const float column = std::min(16.0f, width / 4.0f);
 		const auto dark = Colour(0xff303030);
-		const auto light = Colours::white;
+		const float half = std::min({ 5.0f, width / 8.0f, (height - 4.0f) / 2.0f });
 
-		if ((column >= 6.0f) && (height >= 12.0f))
+		if (half >= 2.5f)
 		{
-			const float centreX = width - (column / 2.0f) - 2.0f;
+			const float centreX = width - half - 5.0f;
 			const float centreY = height / 2.0f;
-			const float half = std::min(5.0f, column / 2.0f - 1.0f);
-			const float tall = std::min(8.0f, centreY - 4.0f);
-
-			g.setColour(light.withAlpha(0.75f));
-			g.fillRoundedRectangle(width - column - 3.0f, 2.0f, column + 1.0f, height - 4.0f, 2.0f);
-
-			Path arrows;
-			arrows.addTriangle(centreX - half, centreY - 2.0f, centreX + half, centreY - 2.0f, centreX, centreY - 2.0f - tall);
-			arrows.addTriangle(centreX - half, centreY + 2.0f, centreX + half, centreY + 2.0f, centreX, centreY + 2.0f + tall);
+			const float drop = half * 0.6f;
+			Path chevron;
+			chevron.startNewSubPath(centreX - half, centreY - drop);
+			chevron.lineTo(centreX, centreY + drop);
+			chevron.lineTo(centreX + half, centreY - drop);
+			g.setColour(Colours::white);
+			g.strokePath(chevron, PathStrokeType(4.0f, PathStrokeType::curved, PathStrokeType::rounded));
 			g.setColour(dark);
-			g.fillPath(arrows);
+			g.strokePath(chevron, PathStrokeType(2.0f, PathStrokeType::curved, PathStrokeType::rounded));
 		}
-
 		g.setColour(dark.withAlpha(0.7f));
 		g.drawRoundedRectangle(0.75f, 0.75f, width - 1.5f, height - 1.5f, 3.0f, 1.5f);
-		g.setColour(light.withAlpha(0.5f));
-		g.drawRoundedRectangle(2.0f, 2.0f, width - 4.0f, height - 4.0f, 2.0f, 1.0f);
 	}
 }
 
