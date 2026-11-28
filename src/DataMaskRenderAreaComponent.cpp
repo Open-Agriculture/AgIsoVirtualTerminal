@@ -335,9 +335,9 @@ bool DataMaskRenderAreaComponent::end_open_input()
 void DataMaskRenderAreaComponent::close_input_modals()
 {
 	// Dismissing the input list drop down calls its callback with 0, like Cancel
-	if (inputListMenuOpen)
+	if (nullptr != inputListMenu)
 	{
-		PopupMenu::dismissAllActiveMenus();
+		inputListMenu->dismiss();
 	}
 
 	// 0 = Cancel, the same result JUCE gives a window close or Escape
@@ -488,7 +488,7 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 			                                              to_pool_coordinate(relativeEvent.mouseDownPosition.y));
 
 			// A result callback runs after its dialog stops being modal, and would end an input opened before it ran
-			const bool inputDialogPending = inputListMenuOpen || (nullptr != inputNumberModal) || (nullptr != inputStringModal);
+			const bool inputDialogPending = (nullptr != inputListMenu) || (nullptr != inputNumberModal) || (nullptr != inputStringModal);
 
 			if (nullptr != clickedObject)
 			{
@@ -525,11 +525,13 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 						{
 							// A drop down next to the field, applied with one tap. Items keep what the working set drew for them,
 							// which need not be text, at the scale of the field.
-							TouchInputListMenu menu;
+							auto menu = std::make_unique<TouchInputListMenu>();
 							auto fieldComponent = find_input_list_component(*this, clickedList->get_id());
 							const auto fieldBounds = (nullptr != fieldComponent) ? fieldComponent->getScreenBounds() : Rectangle<int>(event.getScreenX(), event.getScreenY(), static_cast<int>(clickedList->get_width()), static_cast<int>(clickedList->get_height()));
 							const float fieldScale = static_cast<float>(fieldBounds.getWidth()) / static_cast<float>(std::max<std::uint16_t>(1, clickedList->get_width()));
 							const int rowHeight = std::max(TouchInputListItem::MINIMUM_HEIGHT, fieldBounds.getHeight());
+							const auto maskColour = parentWorkingSet->get_colour((nullptr != activeMask) ? activeMask->get_background_color() : 0);
+							const auto rowBackground = Colour::fromFloatRGBA(maskColour.r, maskColour.g, maskColour.b, 1.0f);
 
 							std::uint32_t selectedIndex = std::numeric_limits<std::uint32_t>::max();
 
@@ -566,7 +568,7 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 											text = std::static_pointer_cast<isobus::OutputString>(child)->displayed_value(parentWorkingSet->get_object_tree());
 										}
 
-										menu.add_item(static_cast<int>(i) + 1, std::make_unique<TouchInputListItem>(itemComponent, fieldBounds.getWidth(), rowHeight, fieldScale), text);
+										menu->add_item(static_cast<int>(i) + 1, std::make_unique<TouchInputListItem>(itemComponent, fieldBounds.getWidth(), rowHeight, fieldScale, rowBackground), text);
 									}
 								}
 							}
@@ -576,7 +578,7 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 
 							// The result is the chosen item ID, or 0 when the drop down was dismissed. Only a chosen index (0-254) may be sent.
 							auto resultCallback = [this, clickedList, workingSet = parentWorkingSet](int selectedId) {
-								inputListMenuOpen = false;
+								inputListMenu.reset();
 								const bool closedByVT = !end_open_input();
 								const int result = (0 != selectedId) ? 1 : 0;
 								std::shared_ptr<isobus::NumberVariable> variable;
@@ -635,12 +637,12 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 								repaint();
 							};
 
-							if (0 == menu.get_number_of_items())
+							if (0 == menu->get_number_of_items())
 							{
 								break;
 							}
-							inputListMenuOpen = true;
-							menu.show(fieldBounds, this, selectedItemID, std::move(resultCallback));
+							inputListMenu = std::move(menu);
+							inputListMenu->show(fieldBounds, this, selectedItemID, std::move(resultCallback));
 							begin_open_input(clickedList);
 							ownerServer.send_select_input_object_message(clickedList->get_id(), true, true, ownerServer.get_client_control_function_for_working_set(parentWorkingSet));
 							if (nullptr != parentWorkingSet)

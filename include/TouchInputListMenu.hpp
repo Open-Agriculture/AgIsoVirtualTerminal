@@ -5,8 +5,8 @@
 ///
 /// @details The list opens next to the input list field and applies an item with a single tap.
 /// Items keep the content the working set drew for them, which can be graphics rather than text,
-/// scaled like the field. Long lists get large scroll arrows and a wide scroll bar instead of the
-/// small hover zones of a standard popup menu, and can be dragged with a finger.
+/// scaled like the field. Long lists get large page up and page down buttons, and can be dragged
+/// with a finger.
 ///
 /// @copyright 2026 The Open-Agriculture Developers
 //================================================================================================
@@ -29,7 +29,8 @@ public:
 	/// @param[in] width The width of the row in pixels
 	/// @param[in] height The height of the row in pixels, raised to the minimum touch height
 	/// @param[in] contentScale The scale the field is drawn at, so the item matches it
-	TouchInputListItem(std::shared_ptr<Component> itemContent, int width, int height, float contentScale);
+	/// @param[in] backgroundColour The colour behind the item, the data mask's background, so it looks as it does in the field
+	TouchInputListItem(std::shared_ptr<Component> itemContent, int width, int height, float contentScale, Colour backgroundColour);
 
 	void getIdealSize(int &idealWidth, int &idealHeight) override;
 
@@ -52,7 +53,13 @@ public:
 	static constexpr int MINIMUM_HEIGHT = 56; ///< Rows are at least this tall so a finger can hit them
 
 private:
+	/// @brief Calls onTap, if it is set
+	void tap();
+
+	static constexpr int DRAG_THRESHOLD = 8; ///< Pixels a finger may move and still count as a tap
+
 	std::shared_ptr<Component> content; ///< The rendered list item
+	Colour background; ///< Drawn behind the item
 	int rowWidth; ///< The ideal width of the row
 	int rowHeight; ///< The ideal height of the row
 	float scale; ///< The scale of the field the list belongs to
@@ -80,12 +87,17 @@ public:
 	/// @param[in] fieldScreenBounds Where the field is on the screen
 	/// @param[in] owner The component the drop down belongs to
 	/// @param[in] selectedItemID The ID of the row to highlight and scroll to, or 0 for none
-	/// @param[in] callback Called with the chosen row's ID, or 0 if the drop down was dismissed
-	void show(Rectangle<int> fieldScreenBounds, Component *owner, int selectedItemID, std::function<void(int)> callback);
+	/// @param[in] callback Called with the chosen row's ID, or 0 if the drop down was cancelled or dismissed
+	void show(juce::Rectangle<int> fieldScreenBounds, Component *owner, int selectedItemID, std::function<void(int)> callback);
 
-	static constexpr int SCROLL_COLUMN_WIDTH = 72; ///< Width of the scroll arrows and bar shown for long lists
+	/// @brief Closes the drop down, if it is showing, as if it was cancelled. Other popup menus stay open.
+	void dismiss();
+
+	static constexpr int PAGE_COLUMN_WIDTH = 72; ///< Width of the page up and page down buttons shown for long lists
 
 private:
+	class Panel;
+
 	/// @brief A row and the ID it reports
 	struct Entry
 	{
@@ -93,9 +105,22 @@ private:
 		std::unique_ptr<TouchInputListItem> component;
 	};
 
-	class Panel;
+	/// @brief Passes the popup menu's result on as the chosen row's ID
+	/// @param[in] callback The callback given to show()
+	/// @param[in] menuResult The popup menu's result, 0 if it was dismissed
+	/// @param[in] chosenItemID The ID the panel wrote when a row was chosen, 0 if it was cancelled
+	static void report_result(const std::function<void(int)> &callback, int menuResult, int chosenItemID);
+
+	/// @brief Gives the panel keyboard focus, if it still exists
+	/// @param[in] panel The panel
+	static void focus_panel(Component::SafePointer<Panel> panel);
+
+	static constexpr int MINIMUM_POPUP_WIDTH = 320; ///< Narrow fields still get rows wide enough to read
+	static constexpr int MINIMUM_VISIBLE_ROWS = 3; ///< Rows shown at least, when there is little space next to the field
+	static constexpr int SCREEN_MARGIN = 16; ///< Space kept between the drop down and the edge of the screen
 
 	std::vector<Entry> entries; ///< The rows, in list order
+	Component::SafePointer<Panel> shownPanel; ///< The panel while it is showing
 };
 
 #endif // TOUCH_INPUT_LIST_MENU_HPP

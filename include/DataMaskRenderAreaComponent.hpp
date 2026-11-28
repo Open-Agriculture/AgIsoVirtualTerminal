@@ -14,6 +14,7 @@
 #include "isobus/isobus/isobus_virtual_terminal_server_managed_working_set.hpp"
 
 #include "NumericKeypadComponent.hpp"
+#include "TouchInputListMenu.hpp"
 
 #include "JuceHeader.h"
 
@@ -81,7 +82,7 @@ private:
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> parentWorkingSet;
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> openInputWorkingSet; ///< Cleared when the VT closes the dialog, so its callback sends nothing
 	std::shared_ptr<isobus::VTObject> openInputObject;
-	bool inputListMenuOpen = false; ///< The touch input list drop down is showing
+	std::unique_ptr<TouchInputListMenu> inputListMenu; ///< The touch input list drop down, while it is showing
 	std::unique_ptr<AlertWindow> inputNumberModal;
 	std::unique_ptr<AlertWindow> inputStringModal;
 	std::unique_ptr<NumericKeypadComponent> inputNumberKeypad;
