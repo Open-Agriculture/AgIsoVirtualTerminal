@@ -73,6 +73,7 @@ private:
 	bool end_open_input();
 	void close_input_dialogs();
 	void close_input_modals();
+	void follow_open_input_list();
 	void process_deselection_macro(std::shared_ptr<isobus::VTObject> input, std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
 
 	std::shared_ptr<isobus::VTObject> getClickedChildRecursive(std::shared_ptr<isobus::VTObject> object, int x, int y, std::vector<std::uint16_t> path = {});
@@ -83,6 +84,9 @@ private:
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> openInputWorkingSet; ///< Cleared when the VT closes the dialog, so its callback sends nothing
 	std::shared_ptr<isobus::VTObject> openInputObject;
 	std::unique_ptr<TouchInputListMenu> inputListMenu; ///< The touch input list drop down, while it is showing
+	std::shared_ptr<isobus::InputList> inputListObject; ///< The list the drop down is open for
+	std::vector<std::uint16_t> inputListItemIDs; ///< The list's items when the drop down opened
+	int inputListSelectedItemID = 0; ///< The drop down item that shows the list's value
 	std::unique_ptr<AlertWindow> inputNumberModal;
 	std::unique_ptr<AlertWindow> inputStringModal;
 	std::unique_ptr<NumericKeypadComponent> inputNumberKeypad;

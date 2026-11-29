@@ -120,25 +120,68 @@ static void show_button_released(Component &parent, std::uint16_t buttonID)
 	}
 }
 
-// The drop down opens next to the field the operator touched
-static Component *find_input_list_component(Component &parent, std::uint16_t objectID)
+// The drop down opens next to the field the operator touched. A pool can show the same Input List more than once.
+static void find_input_list_components(Component &parent, std::uint16_t objectID, juce::Point<int> touchScreenPosition, Component *&firstCopy, Component *&touchedCopy)
 {
-	Component *retVal = nullptr;
 	auto list = dynamic_cast<InputListComponent *>(&parent);
 
 	if ((nullptr != list) && (objectID == list->get_id()))
 	{
-		retVal = list;
+		if (nullptr == firstCopy)
+		{
+			firstCopy = list;
+		}
+		if ((nullptr == touchedCopy) && list->getScreenBounds().contains(touchScreenPosition))
+		{
+			touchedCopy = list;
+		}
 	}
 
 	for (auto child : parent.getChildren())
 	{
-		if (nullptr == retVal)
-		{
-			retVal = find_input_list_component(*child, objectID);
-		}
+		find_input_list_components(*child, objectID, touchScreenPosition, firstCopy, touchedCopy);
+	}
+}
+
+static Component *find_input_list_component(Component &parent, std::uint16_t objectID, juce::Point<int> touchScreenPosition)
+{
+	Component *firstCopy = nullptr;
+	Component *touchedCopy = nullptr;
+	find_input_list_components(parent, objectID, touchScreenPosition, firstCopy, touchedCopy);
+	return (nullptr != touchedCopy) ? touchedCopy : firstCopy;
+}
+
+// Change List Item can replace any of these while the drop down is open
+static std::vector<std::uint16_t> get_input_list_item_ids(const isobus::InputList &list)
+{
+	std::vector<std::uint16_t> retVal;
+
+	for (std::uint16_t i = 0; i < list.get_number_children(); i++)
+	{
+		retVal.push_back(list.get_child_id(i));
 	}
 	return retVal;
+}
+
+// Drop down item IDs are the list index + 1, 0 when the value matches no item
+static int get_input_list_selected_item_id(const std::shared_ptr<isobus::InputList> &list, const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
+{
+	std::uint32_t selectedIndex = std::numeric_limits<std::uint32_t>::max();
+
+	if (list->get_variable_reference() != isobus::NULL_OBJECT_ID)
+	{
+		auto referencedVariable = list->get_object_by_id(list->get_variable_reference(), workingSet->get_object_tree());
+
+		if ((nullptr != referencedVariable) && (isobus::VirtualTerminalObjectType::NumberVariable == referencedVariable->get_object_type()))
+		{
+			selectedIndex = std::static_pointer_cast<isobus::NumberVariable>(referencedVariable)->get_value();
+		}
+	}
+	else
+	{
+		selectedIndex = list->get_value();
+	}
+	return (selectedIndex < list->get_number_children()) ? static_cast<int>(selectedIndex) + 1 : 0;
 }
 
 // A pool can show the same Button more than once
@@ -230,6 +273,10 @@ void DataMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobus::
 	if (maskChanged)
 	{
 		close_input_dialogs();
+	}
+	else
+	{
+		follow_open_input_list();
 	}
 
 	if (isobus::NULL_OBJECT_ID != pressedButtonID)
@@ -346,6 +393,29 @@ void DataMaskRenderAreaComponent::close_input_modals()
 		if (nullptr != dialog)
 		{
 			dialog->exitModalState(0);
+		}
+	}
+}
+
+void DataMaskRenderAreaComponent::follow_open_input_list()
+{
+	if ((nullptr != inputListMenu) && (nullptr != inputListObject) && (nullptr != parentWorkingSet))
+	{
+		// The rows were built when the drop down opened, so after Change List Item an index may no longer be the item on screen
+		if (get_input_list_item_ids(*inputListObject) != inputListItemIDs)
+		{
+			inputListMenu->dismiss();
+		}
+		else
+		{
+			// Change Numeric Value keeps the input open, and the highlight shows the new value
+			const int selectedItemID = get_input_list_selected_item_id(inputListObject, parentWorkingSet);
+
+			if (selectedItemID != inputListSelectedItemID)
+			{
+				inputListSelectedItemID = selectedItemID;
+				inputListMenu->highlight_item(selectedItemID);
+			}
 		}
 	}
 }
@@ -523,34 +593,15 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 						    clickedList->get_option(isobus::InputList::Options::Enabled) &&
 						    (clickedList->get_number_children() > 0))
 						{
-							// A drop down next to the field, applied with one tap. Items keep what the working set drew for them,
-							// which need not be text, at the scale of the field.
+							// A drop down next to the field: a tap highlights an item, and confirm or cancel ends the input.
+							// Items keep what the working set drew for them, which need not be text, at the scale of the field.
 							auto menu = std::make_unique<TouchInputListMenu>();
-							auto fieldComponent = find_input_list_component(*this, clickedList->get_id());
+							auto fieldComponent = find_input_list_component(*this, clickedList->get_id(), event.getMouseDownScreenPosition());
 							const auto fieldBounds = (nullptr != fieldComponent) ? fieldComponent->getScreenBounds() : Rectangle<int>(event.getScreenX(), event.getScreenY(), static_cast<int>(clickedList->get_width()), static_cast<int>(clickedList->get_height()));
 							const float fieldScale = static_cast<float>(fieldBounds.getWidth()) / static_cast<float>(std::max<std::uint16_t>(1, clickedList->get_width()));
 							const int rowHeight = std::max(TouchInputListItem::MINIMUM_HEIGHT, fieldBounds.getHeight());
 							const auto maskColour = parentWorkingSet->get_colour((nullptr != activeMask) ? activeMask->get_background_color() : 0);
 							const auto rowBackground = Colour::fromFloatRGBA(maskColour.r, maskColour.g, maskColour.b, 1.0f);
-
-							std::uint32_t selectedIndex = std::numeric_limits<std::uint32_t>::max();
-
-							if (clickedList->get_variable_reference() != isobus::NULL_OBJECT_ID)
-							{
-								auto referencedVariable = clickedList->get_object_by_id(clickedList->get_variable_reference(), parentWorkingSet->get_object_tree());
-
-								if (nullptr != referencedVariable)
-								{
-									if (isobus::VirtualTerminalObjectType::NumberVariable == referencedVariable->get_object_type())
-									{
-										selectedIndex = std::static_pointer_cast<isobus::NumberVariable>(referencedVariable)->get_value();
-									}
-								}
-							}
-							else
-							{
-								selectedIndex = clickedList->get_value();
-							}
 
 							for (std::uint32_t i = 0; i < clickedList->get_number_children(); i++)
 							{
@@ -574,11 +625,12 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 							}
 
 							// Item IDs are the list index + 1, so NULL children, which have no item, cannot shift the selection
-							const int selectedItemID = (selectedIndex < clickedList->get_number_children()) ? static_cast<int>(selectedIndex) + 1 : 0;
+							const int selectedItemID = get_input_list_selected_item_id(clickedList, parentWorkingSet);
 
 							// The result is the chosen item ID, or 0 when the drop down was dismissed. Only a chosen index (0-254) may be sent.
 							auto resultCallback = [this, clickedList, workingSet = parentWorkingSet](int selectedId) {
 								inputListMenu.reset();
+								inputListObject.reset();
 								const bool closedByVT = !end_open_input();
 								const int result = (0 != selectedId) ? 1 : 0;
 								std::shared_ptr<isobus::NumberVariable> variable;
@@ -642,6 +694,9 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 								break;
 							}
 							inputListMenu = std::move(menu);
+							inputListObject = clickedList;
+							inputListItemIDs = get_input_list_item_ids(*clickedList);
+							inputListSelectedItemID = selectedItemID;
 							inputListMenu->show(fieldBounds, this, selectedItemID, std::move(resultCallback));
 							begin_open_input(clickedList);
 							ownerServer.send_select_input_object_message(clickedList->get_id(), true, true, ownerServer.get_client_control_function_for_working_set(parentWorkingSet));

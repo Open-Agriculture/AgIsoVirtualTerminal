@@ -92,6 +92,7 @@ void TouchInputListItem::tap()
 /// @details JUCE still positions the popup, dismisses it on an outside tap and ends it.
 /// Page buttons sit next to the rows, the confirm and cancel keys in a row under them.
 class TouchInputListMenu::Panel : public PopupMenu::CustomComponent
+  , private KeyListener
 {
 public:
 	Panel(std::vector<Entry> rows, int selectedItemID, int width, int height, std::shared_ptr<int> chosenItemID) :
@@ -126,21 +127,15 @@ public:
 			rowHeight = std::max(rowHeight, itemHeight);
 			entries[i].component->onTap = [this, i]() { highlight_row(static_cast<int>(i)); };
 			rowContainer.addAndMakeVisible(*entries[i].component);
-
-			if (selectedItemID == entries[i].itemID)
-			{
-				selectedRow = static_cast<int>(i);
-			}
 		}
 
-		// With no current value nothing is highlighted, and confirm waits until a row is picked
-		update_highlight();
 		setSize(idealWidth, idealHeight);
-		scroll_to_selected_row();
+		highlight_item(selectedItemID);
 	}
 
 	~Panel() override
 	{
+		listen_to_window(nullptr);
 		viewport.onMove = nullptr;
 		viewport.setViewedComponent(nullptr, false);
 	}
@@ -220,6 +215,28 @@ public:
 	{
 		*result = 0;
 		triggerMenuItem();
+	}
+
+	/// @brief Highlights the row with an item ID and scrolls to it
+	/// @param[in] itemID The row's ID, or 0 for none. With none, confirm waits until a row is picked.
+	void highlight_item(int itemID)
+	{
+		selectedRow = -1;
+		for (std::size_t i = 0; i < entries.size(); i++)
+		{
+			if (itemID == entries[i].itemID)
+			{
+				selectedRow = static_cast<int>(i);
+			}
+		}
+		update_highlight();
+		scroll_to_selected_row();
+	}
+
+	void parentHierarchyChanged() override
+	{
+		auto *window = getTopLevelComponent();
+		listen_to_window((window != this) ? window : nullptr);
 	}
 
 private:
@@ -309,6 +326,28 @@ private:
 
 		std::function<void()> onMove;
 	};
+
+	// The popup's own window can have the focus instead of the panel. It asks its key listeners first.
+	bool keyPressed(const KeyPress &key, Component *) override
+	{
+		return keyPressed(key);
+	}
+
+	void listen_to_window(Component *window)
+	{
+		if (window != menuWindow.getComponent())
+		{
+			if (nullptr != menuWindow)
+			{
+				menuWindow->removeKeyListener(this);
+			}
+			menuWindow = window;
+			if (nullptr != menuWindow)
+			{
+				menuWindow->addKeyListener(this);
+			}
+		}
+	}
 
 	void highlight_row(int row)
 	{
@@ -400,6 +439,7 @@ private:
 	int selectedRow = -1; ///< The highlighted row, -1 for none
 	int rowHeight = TouchInputListItem::MINIMUM_HEIGHT;
 	std::shared_ptr<int> result; ///< Where the chosen row's ID is written, read by the menu's callback
+	Component::SafePointer<Component> menuWindow; ///< The popup window the panel listens to for keys
 	Component rowContainer;
 	ListViewport viewport;
 	PageKey pageUpKey{ true };
@@ -477,6 +517,14 @@ void TouchInputListMenu::dismiss()
 	if (nullptr != shownPanel)
 	{
 		shownPanel->cancel();
+	}
+}
+
+void TouchInputListMenu::highlight_item(int itemID)
+{
+	if (nullptr != shownPanel)
+	{
+		shownPanel->highlight_item(itemID);
 	}
 }
 

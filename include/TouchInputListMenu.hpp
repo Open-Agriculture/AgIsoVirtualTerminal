@@ -94,6 +94,10 @@ public:
 	/// @brief Closes the drop down, if it is showing, as if it was cancelled. Other popup menus stay open.
 	void dismiss();
 
+	/// @brief Moves the highlight while the drop down is showing, e.g. when the working set changes the value
+	/// @param[in] itemID The ID of the row to highlight, or 0 for none
+	void highlight_item(int itemID);
+
 	static constexpr int PAGE_COLUMN_WIDTH = 72; ///< Width of the page up and page down buttons shown for long lists
 
 private:
