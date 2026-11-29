@@ -16,6 +16,7 @@
 #include "NumberComponent.hpp"
 #include "OutputListComponent.hpp"
 #include "ServerMainComponent.hpp"
+#include "StringDrawingComponent.hpp"
 #include "TouchInputListMenu.hpp"
 #include "isobus/isobus/can_stack_logger.hpp"
 
@@ -182,6 +183,26 @@ static int get_input_list_selected_item_id(const std::shared_ptr<isobus::InputLi
 		selectedIndex = list->get_value();
 	}
 	return (selectedIndex < list->get_number_children()) ? static_cast<int>(selectedIndex) + 1 : 0;
+}
+
+// What accessibility tools announce for a drop down row, decoded like the drawn text
+static String get_input_list_item_title(const std::shared_ptr<isobus::VTObject> &item, const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
+{
+	String retVal = "Object " + String(item->get_id());
+
+	if (isobus::VirtualTerminalObjectType::OutputString == item->get_object_type())
+	{
+		auto outputString = std::static_pointer_cast<isobus::OutputString>(item);
+		auto fontType = isobus::FontAttributes::FontType::ISO8859_1;
+		auto font = workingSet->get_object_by_id(outputString->get_font_attributes());
+
+		if ((nullptr != font) && (isobus::VirtualTerminalObjectType::FontAttributes == font->get_object_type()))
+		{
+			fontType = std::static_pointer_cast<isobus::FontAttributes>(font)->get_type();
+		}
+		retVal = StringDrawingComponent::decode_string(outputString->displayed_value(workingSet->get_object_tree()), fontType);
+	}
+	return retVal;
 }
 
 // A pool can show the same Button more than once
@@ -613,13 +634,7 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 
 									if (nullptr != itemComponent)
 									{
-										auto text = "Object " + std::to_string(clickedList->get_child_id(static_cast<std::uint16_t>(i)));
-										if (child->get_object_type() == isobus::VirtualTerminalObjectType::OutputString)
-										{
-											text = std::static_pointer_cast<isobus::OutputString>(child)->displayed_value(parentWorkingSet->get_object_tree());
-										}
-
-										menu->add_item(static_cast<int>(i) + 1, std::make_unique<TouchInputListItem>(itemComponent, fieldBounds.getWidth(), rowHeight, fieldScale, rowBackground), text);
+										menu->add_item(static_cast<int>(i) + 1, std::make_unique<TouchInputListItem>(itemComponent, fieldBounds.getWidth(), rowHeight, fieldScale, rowBackground), get_input_list_item_title(child, parentWorkingSet));
 									}
 								}
 							}

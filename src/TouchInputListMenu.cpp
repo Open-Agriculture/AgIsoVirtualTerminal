@@ -213,8 +213,7 @@ public:
 	/// @brief Ends the drop down with no row chosen, without touching other popup menus
 	void cancel()
 	{
-		*result = 0;
-		triggerMenuItem();
+		end_input(0);
 	}
 
 	/// @brief Highlights the row with an item ID and scrolls to it
@@ -363,7 +362,17 @@ private:
 	{
 		if ((row >= 0) && (row < static_cast<int>(entries.size())))
 		{
-			*result = entries[static_cast<std::size_t>(row)].itemID;
+			end_input(entries[static_cast<std::size_t>(row)].itemID);
+		}
+	}
+
+	// The menu's callback reads the result later, so a dismiss() in between must not turn a confirmed row into ESC
+	void end_input(int itemID)
+	{
+		if (!ended)
+		{
+			ended = true;
+			*result = itemID;
 			triggerMenuItem();
 		}
 	}
@@ -439,6 +448,7 @@ private:
 	int selectedRow = -1; ///< The highlighted row, -1 for none
 	int rowHeight = TouchInputListItem::MINIMUM_HEIGHT;
 	std::shared_ptr<int> result; ///< Where the chosen row's ID is written, read by the menu's callback
+	bool ended = false; ///< Set by the first confirm or cancel, which decides the result
 	Component::SafePointer<Component> menuWindow; ///< The popup window the panel listens to for keys
 	Component rowContainer;
 	ListViewport viewport;

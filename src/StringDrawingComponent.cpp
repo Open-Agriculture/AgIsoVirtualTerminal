@@ -21,6 +21,40 @@ StringDrawingComponent::StringDrawingComponent(std::shared_ptr<isobus::VirtualTe
 {
 }
 
+String StringDrawingComponent::decode_string(const std::string &text, isobus::FontAttributes::FontType fontType)
+{
+	std::string value = text;
+	String decodedValue(value);
+
+	if ((value.length() >= 2) &&
+	    (0xFF == static_cast<std::uint8_t>(value.at(0))) &&
+	    (0xFE == static_cast<std::uint8_t>(value.at(1))))
+	{
+		std::size_t i = 0;
+		for (; i + 1 < value.size(); i += 2)
+		{
+			if (value[i] == '\0' && value[i + 1] == '\0')
+			{
+				break;
+			}
+		}
+		value = value.substr(0, i);
+		decodedValue = String::createStringFromData(value.c_str(), value.size());
+	}
+	else
+	{
+		value = value.substr(0, value.find('\0'));
+		auto it = fontTypeToEncodingMap.find(fontType);
+		if (it != fontTypeToEncodingMap.end())
+		{
+			std::string utf8String;
+			convert_string_to_utf_8(it->second, value, utf8String);
+			decodedValue = utf8String;
+		}
+	}
+	return decodedValue;
+}
+
 void StringDrawingComponent::paintString(Graphics &g, const std::string &text, bool enabled)
 {
 	bool strikeThrough = false;
@@ -55,35 +89,7 @@ void StringDrawingComponent::paintString(Graphics &g, const std::string &text, b
 		}
 	}
 
-	std::string value = text;
-	String decodedValue(value);
-
-	if ((value.length() >= 2) &&
-	    (0xFF == static_cast<std::uint8_t>(value.at(0))) &&
-	    (0xFE == static_cast<std::uint8_t>(value.at(1))))
-	{
-		std::size_t i = 0;
-		for (; i + 1 < value.size(); i += 2)
-		{
-			if (value[i] == '\0' && value[i + 1] == '\0')
-			{
-				break;
-			}
-		}
-		value = value.substr(0, i);
-		decodedValue = String::createStringFromData(value.c_str(), value.size());
-	}
-	else
-	{
-		value = value.substr(0, value.find('\0'));
-		auto it = fontTypeToEncodingMap.find(fontType);
-		if (it != fontTypeToEncodingMap.end())
-		{
-			std::string utf8String;
-			convert_string_to_utf_8(it->second, value, utf8String);
-			decodedValue = utf8String;
-		}
-	}
+	const String decodedValue = decode_string(text, fontType);
 
 	if (!sourceString->get_option(isobus::StringVTObject::Options::Transparent))
 	{
