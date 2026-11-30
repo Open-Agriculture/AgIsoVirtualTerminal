@@ -1425,6 +1425,10 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 			mParent.languageCommandInterface.set_commanded_volume_units(volumeUnits);
 			mParent.languageCommandInterface.send_language_command();
 			UILanguage::apply(languageCode.toStdString());
+			if (nullptr != mParent.diagnosticsWindow)
+			{
+				mParent.diagnosticsWindow->setName(TRANS("Diagnostics"));
+			}
 			mParent.menuItemsChanged();
 			mParent.repaint();
 
