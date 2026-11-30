@@ -61,10 +61,10 @@ void ButtonComponent::paintOverChildren(Graphics &g)
 		g.setColour(borderColour);
 		g.drawRect(0, 0, get_width(), get_height(), 4);
 
-		// Buttons without a border show no pressed or latched state. While pressed or latched the border is drawn
-		// sunken (dark top and left, light bottom and right), so the button visibly goes down under the finger.
+		// Buttons without a border show no pressed or latched state
 		if ((true == pressed) || ((true == get_option(Options::Latchable)) && (true == get_option(Options::CurrentButtonStateIfLatchable))))
 		{
+			// Sunken border: dark top and left, light bottom and right
 			const float width = static_cast<float>(get_width());
 			const float height = static_cast<float>(get_height());
 			constexpr float BEVEL = 4.0f;
@@ -93,8 +93,7 @@ void ButtonComponent::paintOverChildren(Graphics &g)
 			g.fillPath(bottomRight);
 		}
 
-		// ISO 11783-6 leaves the border's look to the VT. A pool may give the border the button's own colour,
-		// so a thin dark outline shows that it is a button.
+		// A thin outline keeps a border in the button's own colour visible
 		g.setColour(borderColour.interpolatedWith(Colours::black, 0.65f));
 		g.drawRoundedRectangle(0.75f, 0.75f, static_cast<float>(get_width()) - 1.5f, static_cast<float>(get_height()) - 1.5f, 3.0f, 1.5f);
 	}
@@ -106,8 +105,26 @@ void ButtonComponent::paintButton(Graphics &, bool, bool)
 
 void ButtonComponent::set_pressed(bool isPressed)
 {
+	pressHold++;
 	pressed = isPressed;
 	repaint();
+}
+
+void ButtonComponent::release_after_hold()
+{
+	if (pressed)
+	{
+		const auto hold = ++pressHold;
+		Timer::callAfterDelay(PRESS_HOLD_MS, [button = SafePointer<ButtonComponent>(this), hold]() { end_press_hold(button, hold); });
+	}
+}
+
+void ButtonComponent::end_press_hold(Component::SafePointer<ButtonComponent> button, std::uint32_t hold)
+{
+	if ((nullptr != button) && (hold == button->pressHold))
+	{
+		button->set_pressed(false);
+	}
 }
 
 void ButtonComponent::set_options(std::uint8_t value)
