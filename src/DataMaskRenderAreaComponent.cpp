@@ -103,6 +103,21 @@ static int detect_designed_mask_size(int medianMaskExtent, int renderAreaSize)
 	return retVal;
 }
 
+// Only the drawing waits: the release message goes out now
+static void show_button_released(Component &parent, std::uint16_t buttonID)
+{
+	for (auto child : parent.getChildren())
+	{
+		auto button = dynamic_cast<ButtonComponent *>(child);
+
+		if ((nullptr != button) && (buttonID == button->get_id()))
+		{
+			button->release_after_hold();
+		}
+		show_button_released(*child, buttonID);
+	}
+}
+
 // A pool can show the same Button more than once
 static void show_button_pressed(Component &parent, std::uint16_t buttonID, bool pressed)
 {
@@ -426,7 +441,7 @@ void DataMaskRenderAreaComponent::mouseDrag(const MouseEvent &event)
 void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 {
 	const auto releasedButtonID = pressedButtonID;
-	show_button_pressed(*this, pressedButtonID, false);
+	show_button_released(*this, pressedButtonID);
 	pressedButtonID = isobus::NULL_OBJECT_ID;
 
 	if ((!pressCancelled) && (nullptr != parentWorkingSet))
