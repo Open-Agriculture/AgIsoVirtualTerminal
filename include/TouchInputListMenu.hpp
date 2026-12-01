@@ -88,11 +88,16 @@ public:
 	/// @param[in] fieldScreenBounds Where the field is on the screen
 	/// @param[in] owner The component the drop down belongs to
 	/// @param[in] selectedItemID The ID of the row to highlight and scroll to, or 0 for none
-	/// @param[in] callback Called with the chosen row's ID, or 0 if the drop down was cancelled or dismissed
+	/// @param[in] callback Called with the chosen row's ID, or 0 if the drop down was cancelled or dismissed.
+	/// With no rows, only the cancel key can end it.
 	void show(juce::Rectangle<int> fieldScreenBounds, Component *owner, int selectedItemID, std::function<void(int)> callback);
 
 	/// @brief Closes the drop down, if it is showing, as if it was cancelled. Other popup menus stay open.
 	void dismiss();
+
+	/// @brief Closes the drop down without calling the callback, so a new one can take its place
+	/// @returns True if it was closed. False if it is not showing, or confirm or cancel already decided the result, which the callback will still report.
+	bool close_without_result();
 
 	/// @brief Moves the highlight while the drop down is showing, e.g. when the working set changes the value
 	/// @param[in] itemID The ID of the row to highlight, or 0 for none
@@ -128,6 +133,7 @@ private:
 
 	std::vector<Entry> entries; ///< The rows, in list order
 	Component::SafePointer<Panel> shownPanel; ///< The panel while it is showing
+	std::shared_ptr<bool> reportsResult = std::make_shared<bool>(true); ///< Cleared by close_without_result(), read by the menu's callback
 };
 
 #endif // TOUCH_INPUT_LIST_MENU_HPP

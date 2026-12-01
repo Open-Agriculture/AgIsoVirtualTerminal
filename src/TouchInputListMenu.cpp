@@ -3,6 +3,7 @@
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
 #include "TouchInputListMenu.hpp"
+#include "NumericKeypadComponent.hpp"
 
 #include <algorithm>
 
@@ -32,8 +33,11 @@ void TouchInputListItem::resized()
 	const float fittedScale = std::min({ scale,
 	                                     static_cast<float>(std::max(1, getWidth() - 8)) / static_cast<float>(std::max(1, content->getWidth())),
 	                                     static_cast<float>(getHeight()) / static_cast<float>(std::max(1, content->getHeight())) });
-	content->setTransform(AffineTransform::scale(fittedScale));
-	content->setTopLeftPosition(4, std::max(0, roundToInt((getHeight() - content->getHeight() * fittedScale) * 0.5f)));
+	const int top = std::max(0, roundToInt((getHeight() - content->getHeight() * fittedScale) * 0.5f));
+	content->setTopLeftPosition(4, top);
+
+	// Scaled around its top left corner, so the position itself is not scaled
+	content->setTransform(AffineTransform::scale(fittedScale, fittedScale, 4.0f, static_cast<float>(top)));
 }
 
 void TouchInputListItem::paint(Graphics &graphics)
@@ -109,15 +113,16 @@ public:
 		viewport.onMove = [this]() { update_page_keys(); };
 		addAndMakeVisible(viewport);
 
-		addAndMakeVisible(pageUpKey);
-		addAndMakeVisible(pageDownKey);
-		pageUpKey.onClick = [this]() { scroll_by_page(-1); };
-		pageDownKey.onClick = [this]() { scroll_by_page(1); };
+		// The same keys as the number keypad, so the page keys repeat while held
+		add_key(pageUpKey, "Page up", [this]() { scroll_by_page(-1); });
+		add_key(pageDownKey, "Page down", [this]() { scroll_by_page(1); });
+		pageUpKey.setRepeatSpeed(400, 250);
+		pageDownKey.setRepeatSpeed(400, 250);
 
-		addAndMakeVisible(cancelKey);
-		addAndMakeVisible(confirmKey);
-		cancelKey.onClick = [this]() { cancel(); };
-		confirmKey.onClick = [this]() { choose(selectedRow); };
+		add_key(cancelKey, "Cancel", [this]() { cancel(); });
+		add_key(confirmKey, "Confirm", [this]() { choose(selectedRow); });
+		cancelKey.setColour(TextButton::buttonColourId, NumericKeypadComponent::CANCEL_KEY_COLOUR);
+		confirmKey.setColour(TextButton::buttonColourId, NumericKeypadComponent::CONFIRM_KEY_COLOUR);
 
 		for (std::size_t i = 0; i < entries.size(); i++)
 		{
@@ -216,6 +221,13 @@ public:
 		end_input(0);
 	}
 
+	/// @brief Checks if confirm or cancel already decided the result
+	/// @returns True once the result is set, even before the menu's callback ran
+	bool has_ended() const
+	{
+		return ended;
+	}
+
 	/// @brief Highlights the row with an item ID and scrolls to it
 	/// @param[in] itemID The row's ID, or 0 for none. With none, confirm waits until a row is picked.
 	void highlight_item(int itemID)
@@ -239,78 +251,6 @@ public:
 	}
 
 private:
-	/// @brief A large page button: a triangle on the look and feel's button, faded while there is nothing more to show
-	class PageKey : public Button
-	{
-	public:
-		explicit PageKey(bool upwards) :
-		  Button(upwards ? "Page up" : "Page down"),
-		  pointsUp(upwards)
-		{
-			setWantsKeyboardFocus(false);
-			setRepeatSpeed(400, 250);
-		}
-
-		void paintButton(Graphics &graphics, bool isHighlighted, bool isDown) override
-		{
-			getLookAndFeel().drawButtonBackground(graphics, *this, findColour(TextButton::buttonColourId), isHighlighted, isDown);
-
-			const float centreX = getWidth() * 0.5f;
-			const float centreY = getHeight() * 0.5f;
-			const float half = std::min(getWidth(), getHeight()) * 0.3f;
-			const float offset = pointsUp ? (-0.8f * half) : (0.8f * half);
-			Path arrow;
-			arrow.addTriangle(centreX - half, centreY - offset, centreX + half, centreY - offset, centreX, centreY + offset);
-			graphics.setColour(findColour(TextButton::textColourOffId).withMultipliedAlpha(isEnabled() ? 1.0f : 0.25f));
-			graphics.fillPath(arrow);
-		}
-
-	private:
-		bool pointsUp;
-	};
-
-	/// @brief The confirm (green, tick) or cancel (red, cross) key, in the number keypad's colours
-	class ActionKey : public Button
-	{
-	public:
-		explicit ActionKey(bool confirms) :
-		  Button(confirms ? "Confirm" : "Cancel"),
-		  isConfirm(confirms)
-		{
-			setTooltip(getName());
-			setWantsKeyboardFocus(false);
-			setColour(TextButton::buttonColourId, confirms ? Colour(0xff2e7d32) : Colour(0xffc62828));
-		}
-
-		void paintButton(Graphics &graphics, bool isHighlighted, bool isDown) override
-		{
-			getLookAndFeel().drawButtonBackground(graphics, *this, findColour(TextButton::buttonColourId), isHighlighted, isDown);
-
-			const float centreX = getWidth() * 0.5f;
-			const float centreY = getHeight() * 0.5f;
-			const float half = std::min(getWidth(), getHeight()) * 0.22f;
-			Path symbol;
-			if (isConfirm)
-			{
-				symbol.startNewSubPath(centreX - half, centreY);
-				symbol.lineTo(centreX - (0.3f * half), centreY + (0.7f * half));
-				symbol.lineTo(centreX + half, centreY - (0.7f * half));
-			}
-			else
-			{
-				symbol.startNewSubPath(centreX - (0.7f * half), centreY - (0.7f * half));
-				symbol.lineTo(centreX + (0.7f * half), centreY + (0.7f * half));
-				symbol.startNewSubPath(centreX + (0.7f * half), centreY - (0.7f * half));
-				symbol.lineTo(centreX - (0.7f * half), centreY + (0.7f * half));
-			}
-			graphics.setColour(findColour(TextButton::textColourOffId).withMultipliedAlpha(isEnabled() ? 1.0f : 0.25f));
-			graphics.strokePath(symbol, PathStrokeType(4.0f, PathStrokeType::curved, PathStrokeType::rounded));
-		}
-
-	private:
-		bool isConfirm;
-	};
-
 	/// @brief Reports every scroll, including one made by dragging the rows
 	class ListViewport : public Viewport
 	{
@@ -348,6 +288,16 @@ private:
 		}
 	}
 
+	void add_key(TextButton &key, const String &name, std::function<void()> action)
+	{
+		key.setTitle(name);
+		key.setTooltip(name);
+		key.setWantsKeyboardFocus(false);
+		key.setLookAndFeel(&keyLookAndFeel);
+		key.onClick = std::move(action);
+		addAndMakeVisible(key);
+	}
+
 	void highlight_row(int row)
 	{
 		// The end of a drag is not a tap
@@ -380,6 +330,11 @@ private:
 	void move_selection(const KeyPress &key)
 	{
 		const int lastRow = static_cast<int>(entries.size()) - 1;
+
+		if (lastRow < 0)
+		{
+			return;
+		}
 
 		if (key == KeyPress::homeKey)
 		{
@@ -452,10 +407,11 @@ private:
 	Component::SafePointer<Component> menuWindow; ///< The popup window the panel listens to for keys
 	Component rowContainer;
 	ListViewport viewport;
-	PageKey pageUpKey{ true };
-	PageKey pageDownKey{ false };
-	ActionKey cancelKey{ false };
-	ActionKey confirmKey{ true };
+	NumericKeypadComponent::KeyLookAndFeel keyLookAndFeel; ///< Declared before the keys, so it outlives them
+	TextButton pageUpKey{ String::fromUTF8("\xe2\x96\xb2") };
+	TextButton pageDownKey{ String::fromUTF8("\xe2\x96\xbc") };
+	TextButton cancelKey{ String::fromUTF8("\xe2\x9c\x95") };
+	TextButton confirmKey{ String::fromUTF8("\xe2\x9c\x93") };
 };
 
 void TouchInputListMenu::add_item(int itemID, std::unique_ptr<TouchInputListItem> row, const String &title)
@@ -471,13 +427,8 @@ int TouchInputListMenu::get_number_of_items() const
 
 void TouchInputListMenu::show(Rectangle<int> fieldScreenBounds, Component *owner, int selectedItemID, std::function<void(int)> callback)
 {
-	if (entries.empty())
-	{
-		return;
-	}
-
 	const auto *display = Desktop::getInstance().getDisplays().getDisplayForRect(fieldScreenBounds);
-	const auto screenArea = (nullptr != display) ? display->userArea : Rectangle<int>(0, 0, 1024, 768);
+	const auto screenArea = (nullptr != display) ? display->userBounds.getSmallestIntegerContainer() : Rectangle<int>(0, 0, 1024, 768);
 
 	int rowHeight = TouchInputListItem::MINIMUM_HEIGHT;
 	for (auto &entry : entries)
@@ -516,7 +467,12 @@ void TouchInputListMenu::show(Rectangle<int> fieldScreenBounds, Component *owner
 	                       .withInitiallySelectedItem(1)
 	                       .withItemThatMustBeVisible(1);
 
-	popup.showMenuAsync(options, [chosenItemID, callback = std::move(callback)](int menuResult) { report_result(callback, menuResult, *chosenItemID); });
+	popup.showMenuAsync(options, [chosenItemID, reports = reportsResult, callback = std::move(callback)](int menuResult) {
+		if (*reports)
+		{
+			report_result(callback, menuResult, *chosenItemID);
+		}
+	});
 
 	// Keyboard navigation works once the panel has focus
 	MessageManager::callAsync([safePanel = shownPanel]() { focus_panel(safePanel); });
@@ -528,6 +484,19 @@ void TouchInputListMenu::dismiss()
 	{
 		shownPanel->cancel();
 	}
+}
+
+bool TouchInputListMenu::close_without_result()
+{
+	bool retVal = false;
+
+	if ((nullptr != shownPanel) && (!shownPanel->has_ended()))
+	{
+		*reportsResult = false;
+		shownPanel->cancel();
+		retVal = true;
+	}
+	return retVal;
 }
 
 void TouchInputListMenu::highlight_item(int itemID)
