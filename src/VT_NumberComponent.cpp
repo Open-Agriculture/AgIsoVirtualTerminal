@@ -20,7 +20,7 @@ void VT_NumberComponent::paint(Graphics &g)
 
 	font.setHeight(getHeight() / 12);
 	g.setFont(font);
-	g.drawFittedText("VT number", 0, 0, getWidth(), getHeight() / 10, Justification::centred, false);
+	g.drawFittedText(TRANS("VT number"), 0, 0, getWidth(), getHeight() / 10, Justification::centred, false);
 }
 
 void VT_NumberComponent::setVtNumber(std::uint8_t newVtNumber)

@@ -31,10 +31,12 @@ def find_strings():
 
 def main():
     strings = find_strings()
-    text = json.dumps({string: string for string in sorted(strings)}, ensure_ascii=False, indent=4) + "\n"
+    current = SOURCE_FILE.read_text(encoding="utf-8") if SOURCE_FILE.exists() else ""
+    # Keeps English texts refined in Weblate
+    existing = json.loads(current) if current else {}
+    text = json.dumps({string: existing.get(string, string) for string in sorted(strings)}, ensure_ascii=False, indent=4) + "\n"
 
     if "--check" in sys.argv:
-        current = SOURCE_FILE.read_text(encoding="utf-8") if SOURCE_FILE.exists() else ""
         if current != text:
             print(f"{SOURCE_FILE.relative_to(ROOT)} is out of date, run {pathlib.Path(__file__).relative_to(ROOT)}")
             return 1
