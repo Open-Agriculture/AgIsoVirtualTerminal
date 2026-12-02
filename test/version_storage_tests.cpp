@@ -53,8 +53,9 @@ protected:
 	}
 
 	std::filesystem::path root = std::filesystem::path(testing::TempDir()) / ("agisovt_tests_" + std::to_string(std::random_device{}()));
-	std::filesystem::path folder = root / "client";
-	VersionStorage storage{ folder };
+	isobus::NAME clientNAME{ 0xA00082000F01ABCDULL };
+	std::filesystem::path folder = root / "a00082000f01abcd";
+	VersionStorage storage{ root, clientNAME };
 };
 
 TEST_F(VersionStorageTests, EmptyFolderHasNoLabels)
@@ -189,4 +190,14 @@ TEST_F(LegacyVersionStorageTests, RemoveClearsOrphanedLegacyCopies)
 
 	EXPECT_TRUE(storage.remove(LABEL_7));
 	EXPECT_FALSE(file_exists("object_pool_3.iop"));
+}
+
+TEST(VersionStorageFolderNameTests, PadsToSixteenDigits)
+{
+	EXPECT_EQ("00000000000000ab", VersionStorage::get_client_folder_name(isobus::NAME(0xAB)));
+}
+
+TEST(VersionStorageFolderNameTests, UsesAllSixtyFourBits)
+{
+	EXPECT_EQ("ffffffffffffffff", VersionStorage::get_client_folder_name(isobus::NAME(0xFFFFFFFFFFFFFFFFULL)));
 }

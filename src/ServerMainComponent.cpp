@@ -32,9 +32,7 @@ extern "C" __declspec(dllimport) int __stdcall DestroyCaret(void);
 #include <chrono>
 #include <cmath>
 #include <fstream>
-#include <iomanip>
 #include <iterator>
-#include <sstream>
 
 ServerMainComponent::ServerMainComponent(
   std::shared_ptr<isobus::InternalControlFunction> serverControlFunction,
@@ -256,9 +254,7 @@ static void log_retired_versions(const VersionStorage &storage, std::size_t labe
 {
 	for (const auto &label : storage.get_retired_labels(labelLength))
 	{
-		std::ostringstream nameString;
-		nameString << std::hex << std::setfill('0') << std::setw(16) << clientNAME.get_full_name();
-		isobus::CANStackLogger::info("[VT Server]: Not offering version \"" + std::string(label.begin(), label.end()) + "\" of client " + nameString.str() +
+		isobus::CANStackLogger::info("[VT Server]: Not offering version \"" + std::string(label.begin(), label.end()) + "\" of client " + VersionStorage::get_client_folder_name(clientNAME) +
 		                             ", an older version stored it in several files. The client has to upload its object pool again.");
 	}
 }
@@ -266,7 +262,7 @@ static void log_retired_versions(const VersionStorage &storage, std::size_t labe
 std::vector<std::array<std::uint8_t, 7>> ServerMainComponent::get_versions(isobus::NAME clientNAME)
 {
 	std::vector<std::array<std::uint8_t, 7>> retVal;
-	const auto storage = get_version_storage(clientNAME);
+	const auto storage = VersionStorage(isoDataDirectory, clientNAME);
 	log_retired_versions(storage, 7, clientNAME);
 
 	for (const auto &label : storage.get_labels(7))
@@ -278,9 +274,7 @@ std::vector<std::array<std::uint8_t, 7>> ServerMainComponent::get_versions(isobu
 
 	if (retVal.empty())
 	{
-		std::ostringstream nameString;
-		nameString << std::hex << std::setfill('0') << std::setw(16) << clientNAME.get_full_name();
-		isobus::CANStackLogger::info("[VT Server]: No saved object pool data for client: " + nameString.str());
+		isobus::CANStackLogger::info("[VT Server]: No saved object pool data for client: " + VersionStorage::get_client_folder_name(clientNAME));
 	}
 	return retVal;
 }
@@ -288,7 +282,7 @@ std::vector<std::array<std::uint8_t, 7>> ServerMainComponent::get_versions(isobu
 std::vector<std::array<std::uint8_t, 32>> ServerMainComponent::get_extended_versions(isobus::NAME clientNAME)
 {
 	std::vector<std::array<std::uint8_t, 32>> retVal;
-	const auto storage = get_version_storage(clientNAME);
+	const auto storage = VersionStorage(isoDataDirectory, clientNAME);
 	log_retired_versions(storage, 32, clientNAME);
 
 	for (const auto &label : storage.get_labels(32))
@@ -308,22 +302,22 @@ std::vector<std::uint8_t> ServerMainComponent::get_supported_objects() const
 
 std::vector<std::uint8_t> ServerMainComponent::load_version(const std::vector<std::uint8_t> &versionLabel, isobus::NAME clientNAME)
 {
-	return get_version_storage(clientNAME).load(versionLabel);
+	return VersionStorage(isoDataDirectory, clientNAME).load(versionLabel);
 }
 
 bool ServerMainComponent::save_version(const std::vector<std::uint8_t> &objectPool, const std::vector<std::uint8_t> &versionLabel, isobus::NAME clientNAME)
 {
-	return get_version_storage(clientNAME).save(objectPool, versionLabel);
+	return VersionStorage(isoDataDirectory, clientNAME).save(objectPool, versionLabel);
 }
 
 bool ServerMainComponent::delete_version(const std::vector<std::uint8_t> &versionLabel, isobus::NAME clientNAME)
 {
-	return get_version_storage(clientNAME).remove(versionLabel);
+	return VersionStorage(isoDataDirectory, clientNAME).remove(versionLabel);
 }
 
 bool ServerMainComponent::delete_all_versions(std::uint8_t versionLabelLength, isobus::NAME clientNAME)
 {
-	return get_version_storage(clientNAME).remove_all(versionLabelLength);
+	return VersionStorage(isoDataDirectory, clientNAME).remove_all(versionLabelLength);
 }
 
 bool ServerMainComponent::delete_object_pool(isobus::NAME)
@@ -1523,13 +1517,6 @@ ServerMainComponent::VTVersion ServerMainComponent::get_version_from_setting(std
 	return retVal;
 }
 
-VersionStorage ServerMainComponent::get_version_storage(isobus::NAME clientNAME) const
-{
-	std::ostringstream nameString;
-	nameString << std::hex << std::setfill('0') << std::setw(16) << clientNAME.get_full_name();
-	return VersionStorage(std::filesystem::u8path(getAppDataDir()) / ISO_DATA_PATH / nameString.str());
-}
-
 bool ServerMainComponent::timeAndDateCallback(isobus::TimeDateInterface::TimeAndDate &timeAndDate)
 {
 	auto now = std::chrono::system_clock::now();
@@ -1882,9 +1869,7 @@ void ServerMainComponent::object_pool_parse_finished(std::shared_ptr<isobus::Vir
 	{
 		rejectedWorkingSets.erase(workingSet);
 
-		std::ostringstream nameString;
-		nameString << std::hex << std::setfill('0') << std::setw(16) << workingSet->get_control_function()->get_NAME().get_full_name();
-		loadedNames.insert(nameString.str());
+		loadedNames.insert(VersionStorage::get_client_folder_name(workingSet->get_control_function()->get_NAME()));
 
 		// A new pool is a new activation, and Load Version changes the mask without a callback
 		alarmActivationOrder.erase(workingSet);
@@ -2791,10 +2776,7 @@ void ServerMainComponent::release_text_input_focus()
 
 void ServerMainComponent::clear_iso_data()
 {
-	File isoDirectory(getAppDataDir() +
-	                  File::getSeparatorString() +
-	                  ISO_DATA_PATH +
-	                  File::getSeparatorString());
+	File isoDirectory(juce::String(isoDataDirectory.u8string()));
 
 	if (isoDirectory.exists() && isoDirectory.isDirectory())
 	{

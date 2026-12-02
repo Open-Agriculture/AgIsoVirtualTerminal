@@ -252,8 +252,6 @@ private:
 
 	static VTVersion get_version_from_setting(std::uint8_t aVersion);
 
-	VersionStorage get_version_storage(isobus::NAME clientNAME) const;
-
 	bool timeAndDateCallback(isobus::TimeDateInterface::TimeAndDate &timeAndDateToPopulate);
 	void transferred_object_pool_parse_start(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const override;
 
@@ -336,7 +334,7 @@ private:
 
 	static constexpr int CAN_STATUS_INDICATOR_WIDTH = 150;
 	static constexpr juce::int64 UPDATE_CHECK_INTERVAL_MS = 60LL * 60LL * 1000LL;
-	const std::string ISO_DATA_PATH = "iso_data";
+	const std::filesystem::path isoDataDirectory = std::filesystem::u8path(getAppDataDir()) / "iso_data";
 	std::string screenCaptureDirArgument = "";
 	ASCIILogFile &canLog;
 
