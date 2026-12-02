@@ -114,13 +114,13 @@ public:
 		addAndMakeVisible(viewport);
 
 		// The same keys as the number keypad, so the page keys repeat while held
-		add_key(pageUpKey, "Page up", [this]() { scroll_by_page(-1); });
-		add_key(pageDownKey, "Page down", [this]() { scroll_by_page(1); });
+		add_key(pageUpKey, TRANS("Page up"), [this]() { scroll_by_page(-1); });
+		add_key(pageDownKey, TRANS("Page down"), [this]() { scroll_by_page(1); });
 		pageUpKey.setRepeatSpeed(400, 250);
 		pageDownKey.setRepeatSpeed(400, 250);
 
-		add_key(cancelKey, "Cancel", [this]() { cancel(); });
-		add_key(confirmKey, "Confirm", [this]() { choose(selectedRow); });
+		add_key(cancelKey, TRANS("Cancel"), [this]() { cancel(); });
+		add_key(confirmKey, TRANS("Confirm"), [this]() { choose(selectedRow); });
 		cancelKey.setColour(TextButton::buttonColourId, NumericKeypadComponent::CANCEL_KEY_COLOUR);
 		confirmKey.setColour(TextButton::buttonColourId, NumericKeypadComponent::CONFIRM_KEY_COLOUR);
 
@@ -456,7 +456,7 @@ void TouchInputListMenu::show(Rectangle<int> fieldScreenBounds, Component *owner
 	shownPanel = panel.get();
 
 	PopupMenu popup;
-	popup.addCustomItem(1, std::move(panel), nullptr, "Choose a list item");
+	popup.addCustomItem(1, std::move(panel), nullptr, TRANS("Choose a list item"));
 
 	const auto options = PopupMenu::Options()
 	                       .withTargetComponent(owner)

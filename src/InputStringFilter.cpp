@@ -45,12 +45,12 @@ bool InputStringFilter::is_allowed(juce::juce_wchar character) const
 
 juce::String InputStringFilter::get_description() const
 {
-	juce::String description = "Up to " + juce::String(maximumLength) + " characters.";
+	juce::String description = TRANS("Up to {count} characters.").replace("{count}", juce::String(maximumLength));
 
 	if (hasValidation)
 	{
 		description << "\n"
-		            << (charactersAreValid ? "Allowed characters: " : "Characters not allowed: ") << validationCharacters;
+		            << (charactersAreValid ? TRANS("Allowed characters:") : TRANS("Characters not allowed:")) << " " << validationCharacters;
 	}
 	return description;
 }

@@ -35,3 +35,11 @@ jobs:
         run: find . -name CMakeLists.txt | xargs cmake-format -i
       - name: Check cmake-format
         run: git diff --patch-with-stat --exit-code
+  translations:
+    name: translation strings
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Check that en.json matches the TRANS() strings
+        run: python3 tools/translations/extract_strings.py --check
