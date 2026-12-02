@@ -64,7 +64,7 @@ void WorkingSetSelectorComponent::update_drawn_working_sets(std::vector<std::sha
 	{
 		children.push_back({ managedWorkingSetList.at(i) });
 
-		if ((isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined == managedWorkingSetList.at(i)->get_object_pool_processing_state()) ||
+		if ((nullptr != managedWorkingSetList.at(i)->get_working_set_object()) ||
 		    managedWorkingSetList.at(i)->is_object_pool_transfer_in_progress())
 		{
 			children.back().childComponents.push_back(getWorkingSetChildComponent(managedWorkingSetList.at(i), i));
@@ -150,8 +150,7 @@ void WorkingSetSelectorComponent::update_iop_load_indicators()
 {
 	for (auto &child : children)
 	{
-		if (child.workingSet->is_object_pool_transfer_in_progress() &&
-		    child.workingSet->get_object_pool_processing_state() == isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::None)
+		if (child.workingSet->is_object_pool_transfer_in_progress())
 		{
 			for (auto &subChild : child.childComponents)
 			{

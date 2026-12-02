@@ -138,24 +138,24 @@ std::uint8_t TextDrawingComponent::prepare_text_painting(Graphics &g,
 		fontStyleFlags |= Font::FontStyleFlags::underlined;
 	}
 
-	Font juceFont(FontOptions(Font::getDefaultMonospacedFontName(),
-	                          font->get_font_height_pixels(),
-	                          fontStyleFlags)
-	                .withMetricsKind(juce::TypefaceMetricsKind::legacy));
-
-	auto fontWidth = GlyphArrangement::getStringWidth(juceFont, juce::String::fromUTF8(&referenceCharForWidthCalc, 1));
+	const bool isProportional = font->get_style(isobus::FontAttributes::FontStyleBits::ProportionalFontRendering);
 	fontHeight = font->get_font_height_pixels();
 	if (fontHeight == 0)
 	{
 		fontHeight = 8;
 	}
 
-	if (!approximatelyEqual(fontWidth, 0.0f))
+	Font juceFont(FontOptions(isProportional ? Font::getDefaultSansSerifFontName() : Font::getDefaultMonospacedFontName(),
+	                          fontHeight,
+	                          fontStyleFlags)
+	                .withMetricsKind(juce::TypefaceMetricsKind::legacy));
+
+	auto fontWidth = GlyphArrangement::getStringWidth(juceFont, juce::String::fromUTF8(&referenceCharForWidthCalc, 1));
+
+	if ((!isProportional) && (!approximatelyEqual(fontWidth, 0.0f)))
 	{
 		juceFont.setHorizontalScale(static_cast<float>(font->get_font_width_pixels()) / fontWidth);
 	}
-
-	// swap background and draw colors for inverted draw style
 
 	if (font->get_style(isobus::FontAttributes::FontStyleBits::Inverted) || (font->get_style(isobus::FontAttributes::FontStyleBits::Flashing) && !show))
 	{
