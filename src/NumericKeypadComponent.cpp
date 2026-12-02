@@ -8,6 +8,9 @@
 #include <cmath>
 #include <functional>
 
+const Colour NumericKeypadComponent::CONFIRM_KEY_COLOUR(0xff2e7d32);
+const Colour NumericKeypadComponent::CANCEL_KEY_COLOUR(0xffc62828);
+
 NumericKeypadComponent::NumericKeypadComponent(double initialValue,
                                                double minimumValue,
                                                double maximumValue,
@@ -59,7 +62,7 @@ NumericKeypadComponent::NumericKeypadComponent(double initialValue,
 		auto *editKey = add_key(String::fromUTF8(editLabels[row]), editActions[row]);
 		editKey->setTooltip(TRANS(editTooltips[row]));
 	}
-	keys.getLast()->setColour(TextButton::buttonColourId, Colour(0xffc62828));
+	keys.getLast()->setColour(TextButton::buttonColourId, CANCEL_KEY_COLOUR);
 
 	// Bottom row: sign, zero, decimal point and confirm
 	auto *signKey = add_key("+/-", [this]() {
@@ -73,7 +76,7 @@ NumericKeypadComponent::NumericKeypadComponent(double initialValue,
 	add_key(String::charToString(separator), [this]() { append('.'); })->setEnabled(0 != decimals);
 	confirmKey = add_key(String::fromUTF8("\xe2\x9c\x93"), [this]() { confirm(); });
 	confirmKey->setTooltip(TRANS("Confirm"));
-	confirmKey->setColour(TextButton::buttonColourId, Colour(0xff2e7d32));
+	confirmKey->setColour(TextButton::buttonColourId, CONFIRM_KEY_COLOUR);
 
 	setWantsKeyboardFocus(true);
 	refresh_display();
@@ -275,7 +278,8 @@ bool NumericKeypadComponent::keyPressed(const KeyPress &key)
 	return true;
 }
 
-Font NumericKeypadComponent::KeyLookAndFeel::getTextButtonFont(TextButton &, int buttonHeight)
+Font NumericKeypadComponent::KeyLookAndFeel::getTextButtonFont(TextButton &button, int buttonHeight)
 {
-	return Font(FontOptions(static_cast<float>(buttonHeight) * 0.42f).withMetricsKind(TypefaceMetricsKind::legacy));
+	// The shorter side, so a tall narrow key (the input list's page keys) still fits its label
+	return Font(FontOptions(static_cast<float>(std::min(buttonHeight, button.getWidth())) * 0.42f).withMetricsKind(TypefaceMetricsKind::legacy));
 }

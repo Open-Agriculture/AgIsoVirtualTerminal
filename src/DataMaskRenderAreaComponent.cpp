@@ -10,11 +10,14 @@
 #include <limits>
 #include "AppImages.h"
 #include "ButtonComponent.hpp"
+#include "InputListComponent.hpp"
 #include "InputStringFilter.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
 #include "NumberComponent.hpp"
 #include "OutputListComponent.hpp"
 #include "ServerMainComponent.hpp"
+#include "StringDrawingComponent.hpp"
+#include "TouchInputListMenu.hpp"
 #include "isobus/isobus/can_stack_logger.hpp"
 
 constexpr int DESIGNED_MASK_SIZES[] = { 200, 240, 480 };
@@ -99,6 +102,105 @@ static int detect_designed_mask_size(int medianMaskExtent, int renderAreaSize)
 				break;
 			}
 		}
+	}
+	return retVal;
+}
+
+// Only the drawing waits: the release message goes out now
+static void show_button_released(Component &parent, std::uint16_t buttonID)
+{
+	for (auto child : parent.getChildren())
+	{
+		auto button = dynamic_cast<ButtonComponent *>(child);
+
+		if ((nullptr != button) && (buttonID == button->get_id()))
+		{
+			button->release_after_hold();
+		}
+		show_button_released(*child, buttonID);
+	}
+}
+
+// The drop down opens next to the field the operator touched. A pool can show the same Input List more than once.
+static void find_input_list_components(Component &parent, std::uint16_t objectID, juce::Point<int> touchScreenPosition, Component *&firstCopy, Component *&touchedCopy)
+{
+	auto list = dynamic_cast<InputListComponent *>(&parent);
+
+	if ((nullptr != list) && (objectID == list->get_id()))
+	{
+		if (nullptr == firstCopy)
+		{
+			firstCopy = list;
+		}
+		if ((nullptr == touchedCopy) && list->getScreenBounds().contains(touchScreenPosition))
+		{
+			touchedCopy = list;
+		}
+	}
+
+	for (auto child : parent.getChildren())
+	{
+		find_input_list_components(*child, objectID, touchScreenPosition, firstCopy, touchedCopy);
+	}
+}
+
+static Component *find_input_list_component(Component &parent, std::uint16_t objectID, juce::Point<int> touchScreenPosition)
+{
+	Component *firstCopy = nullptr;
+	Component *touchedCopy = nullptr;
+	find_input_list_components(parent, objectID, touchScreenPosition, firstCopy, touchedCopy);
+	return (nullptr != touchedCopy) ? touchedCopy : firstCopy;
+}
+
+// Change List Item can replace any of these while the drop down is open
+static std::vector<std::uint16_t> get_input_list_item_ids(const isobus::InputList &list)
+{
+	std::vector<std::uint16_t> retVal;
+
+	for (std::uint16_t i = 0; i < list.get_number_children(); i++)
+	{
+		retVal.push_back(list.get_child_id(i));
+	}
+	return retVal;
+}
+
+// Drop down item IDs are the list index + 1, 0 when the value matches no item
+static int get_input_list_selected_item_id(const std::shared_ptr<isobus::InputList> &list, const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
+{
+	std::uint32_t selectedIndex = std::numeric_limits<std::uint32_t>::max();
+
+	if (list->get_variable_reference() != isobus::NULL_OBJECT_ID)
+	{
+		auto referencedVariable = list->get_object_by_id(list->get_variable_reference(), workingSet->get_object_tree());
+
+		if ((nullptr != referencedVariable) && (isobus::VirtualTerminalObjectType::NumberVariable == referencedVariable->get_object_type()))
+		{
+			selectedIndex = std::static_pointer_cast<isobus::NumberVariable>(referencedVariable)->get_value();
+		}
+	}
+	else
+	{
+		selectedIndex = list->get_value();
+	}
+	return (selectedIndex < list->get_number_children()) ? static_cast<int>(selectedIndex) + 1 : 0;
+}
+
+// What accessibility tools announce for a drop down row, decoded like the drawn text
+static String get_input_list_item_title(const std::shared_ptr<isobus::VTObject> &item, const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
+{
+	String retVal = "Object " + String(item->get_id());
+
+	if (isobus::VirtualTerminalObjectType::OutputString == item->get_object_type())
+	{
+		auto outputString = std::static_pointer_cast<isobus::OutputString>(item);
+		auto fontType = isobus::FontAttributes::FontType::ISO8859_1;
+		auto font = workingSet->get_object_by_id(outputString->get_font_attributes());
+
+		if ((nullptr != font) && (isobus::VirtualTerminalObjectType::FontAttributes == font->get_object_type()))
+		{
+			fontType = std::static_pointer_cast<isobus::FontAttributes>(font)->get_type();
+		}
+		retVal = StringDrawingComponent::decode_string(outputString->displayed_value(workingSet->get_object_tree()), fontType);
 	}
 	return retVal;
 }
@@ -192,6 +294,10 @@ void DataMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobus::
 	if (maskChanged)
 	{
 		close_input_dialogs();
+	}
+	else
+	{
+		follow_open_input_list();
 	}
 
 	if (isobus::NULL_OBJECT_ID != pressedButtonID)
@@ -296,14 +402,149 @@ bool DataMaskRenderAreaComponent::end_open_input()
 
 void DataMaskRenderAreaComponent::close_input_modals()
 {
+	// Dismissing the input list drop down calls its callback with 0, like Cancel
+	if (nullptr != inputListMenu)
+	{
+		inputListMenu->dismiss();
+	}
+
 	// 0 = Cancel, the same result JUCE gives a window close or Escape
-	for (auto *dialog : { inputListModal.get(), inputNumberModal.get(), inputStringModal.get() })
+	for (auto *dialog : { inputNumberModal.get(), inputStringModal.get() })
 	{
 		if (nullptr != dialog)
 		{
 			dialog->exitModalState(0);
 		}
 	}
+}
+
+void DataMaskRenderAreaComponent::follow_open_input_list()
+{
+	if ((nullptr != inputListMenu) && (nullptr != inputListObject) && (nullptr != parentWorkingSet))
+	{
+		// Change List Item keeps data input open (ISO 11783-6 Table 5), so the drop down is built again with the new rows.
+		// A confirm or cancel already pressed still ends the input through its own callback.
+		if ((get_input_list_item_ids(*inputListObject) != inputListItemIDs) && inputListMenu->close_without_result())
+		{
+			auto list = inputListObject;
+			show_input_list_menu(build_input_list_menu(list, inputListFieldBounds), list, inputListFieldBounds);
+		}
+		else
+		{
+			// Change Numeric Value keeps the input open, and the highlight shows the new value
+			const int selectedItemID = get_input_list_selected_item_id(inputListObject, parentWorkingSet);
+
+			if (selectedItemID != inputListSelectedItemID)
+			{
+				inputListSelectedItemID = selectedItemID;
+				inputListMenu->highlight_item(selectedItemID);
+			}
+		}
+	}
+}
+
+std::unique_ptr<TouchInputListMenu> DataMaskRenderAreaComponent::build_input_list_menu(const std::shared_ptr<isobus::InputList> &list, juce::Rectangle<int> fieldBounds)
+{
+	// Items keep what the working set drew for them, which need not be text, at the scale of the field
+	auto retVal = std::make_unique<TouchInputListMenu>();
+	const float fieldScale = static_cast<float>(fieldBounds.getWidth()) / static_cast<float>(std::max<std::uint16_t>(1, list->get_width()));
+	const int rowHeight = std::max(TouchInputListItem::MINIMUM_HEIGHT, fieldBounds.getHeight());
+	auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(parentWorkingSet->get_working_set_object());
+	auto activeMask = (nullptr != workingSetObject) ? parentWorkingSet->get_object_by_id(workingSetObject->get_active_mask()) : nullptr;
+	const auto maskColour = parentWorkingSet->get_colour((nullptr != activeMask) ? activeMask->get_background_color() : 0);
+	const auto rowBackground = Colour::fromFloatRGBA(maskColour.r, maskColour.g, maskColour.b, 1.0f);
+
+	for (std::uint32_t i = 0; i < list->get_number_children(); i++)
+	{
+		auto child = list->get_object_by_id(list->get_child_id(static_cast<std::uint16_t>(i)), parentWorkingSet->get_object_tree());
+
+		if (nullptr != child)
+		{
+			auto itemComponent = JuceManagedWorkingSetCache::create_component(parentWorkingSet, child);
+
+			if (nullptr != itemComponent)
+			{
+				// Item IDs are the list index + 1, so NULL children, which have no item, cannot shift the selection
+				retVal->add_item(static_cast<int>(i) + 1, std::make_unique<TouchInputListItem>(itemComponent, fieldBounds.getWidth(), rowHeight, fieldScale, rowBackground), get_input_list_item_title(child, parentWorkingSet));
+			}
+		}
+	}
+	return retVal;
+}
+
+void DataMaskRenderAreaComponent::show_input_list_menu(std::unique_ptr<TouchInputListMenu> menu, std::shared_ptr<isobus::InputList> list, juce::Rectangle<int> fieldBounds)
+{
+	const int selectedItemID = get_input_list_selected_item_id(list, parentWorkingSet);
+
+	inputListMenu = std::move(menu);
+	inputListObject = list;
+	inputListItemIDs = get_input_list_item_ids(*list);
+	inputListSelectedItemID = selectedItemID;
+	inputListFieldBounds = fieldBounds;
+	inputListMenu->show(fieldBounds, this, selectedItemID, [this, list, workingSet = parentWorkingSet](int selectedId) { end_input_list(list, workingSet, selectedId); });
+}
+
+void DataMaskRenderAreaComponent::end_input_list(const std::shared_ptr<isobus::InputList> &list, const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, int selectedId)
+{
+	// The result is the chosen item ID, or 0 when the drop down was dismissed. Only a chosen index (0-254) may be sent.
+	inputListMenu.reset();
+	inputListObject.reset();
+	const bool closedByVT = !end_open_input();
+	const int result = (0 != selectedId) ? 1 : 0;
+	std::shared_ptr<isobus::NumberVariable> variable;
+
+	if (isobus::NULL_OBJECT_ID != list->get_variable_reference())
+	{
+		auto child = list->get_object_by_id(list->get_variable_reference(), workingSet->get_object_tree());
+
+		if ((nullptr != child) && (isobus::VirtualTerminalObjectType::NumberVariable == child->get_object_type()))
+		{
+			variable = std::static_pointer_cast<isobus::NumberVariable>(child);
+		}
+	}
+
+	if ((1 == result) && !closedByVT && (0 != selectedId) && ((isobus::NULL_OBJECT_ID == list->get_variable_reference()) || (nullptr != variable)))
+	{
+		const std::uint32_t oldValue = (nullptr != variable) ? variable->get_value() : list->get_value();
+		const std::uint32_t newValue = static_cast<std::uint32_t>(selectedId - 1);
+
+		ownerServer.process_macro(list, isobus::EventID::OnEntryOfAValue, isobus::VirtualTerminalObjectType::InputList, workingSet);
+		if (oldValue != newValue)
+		{
+			ownerServer.process_macro(list, isobus::EventID::OnEntryOfANewValue, isobus::VirtualTerminalObjectType::InputList, workingSet);
+		}
+
+		if (nullptr != variable)
+		{
+			variable->set_value(newValue);
+			ownerServer.send_change_numeric_value_message(variable->get_id(), newValue, ownerServer.get_client_control_function_for_working_set(workingSet));
+			if (oldValue != newValue)
+			{
+				ownerServer.process_macro(variable, isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::NumberVariable, workingSet);
+			}
+		}
+		else
+		{
+			list->set_value(static_cast<std::uint8_t>(newValue));
+			ownerServer.send_change_numeric_value_message(list->get_id(), newValue, ownerServer.get_client_control_function_for_working_set(workingSet));
+			if (oldValue != newValue)
+			{
+				ownerServer.process_macro(list, isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::InputList, workingSet);
+			}
+		}
+	}
+	if (!closedByVT)
+	{
+		if (0 == result)
+		{
+			ownerServer.send_esc_message(list->get_id(), 0, ownerServer.get_client_control_function_for_working_set(workingSet));
+		}
+		ownerServer.send_select_input_object_message(list->get_id(), false, false, ownerServer.get_client_control_function_for_working_set(workingSet));
+	}
+	workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
+	ownerServer.repaint_on_next_update();
+	process_deselection_macro(list, workingSet);
+	repaint();
 }
 
 void DataMaskRenderAreaComponent::process_deselection_macro(std::shared_ptr<isobus::VTObject> input, std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
@@ -426,7 +667,7 @@ void DataMaskRenderAreaComponent::mouseDrag(const MouseEvent &event)
 void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 {
 	const auto releasedButtonID = pressedButtonID;
-	show_button_pressed(*this, pressedButtonID, false);
+	show_button_released(*this, pressedButtonID);
 	pressedButtonID = isobus::NULL_OBJECT_ID;
 
 	if ((!pressCancelled) && (nullptr != parentWorkingSet))
@@ -444,7 +685,7 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 			                                              to_pool_coordinate(relativeEvent.mouseDownPosition.y));
 
 			// A result callback runs after its dialog stops being modal, and would end an input opened before it ran
-			const bool inputDialogPending = (nullptr != inputListModal) || (nullptr != inputNumberModal) || (nullptr != inputStringModal);
+			const bool inputDialogPending = (nullptr != inputListMenu) || (nullptr != inputNumberModal) || (nullptr != inputStringModal);
 
 			if (nullptr != clickedObject)
 			{
@@ -479,129 +720,16 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 						    clickedList->get_option(isobus::InputList::Options::Enabled) &&
 						    (clickedList->get_number_children() > 0))
 						{
-							// Need to display a modal combo selection
-							inputListModal.reset(new AlertWindow(TRANS("Input List Selection"), TRANS("Select a List Item, then press OK."), MessageBoxIconType::QuestionIcon));
-							inputListModal->addComboBox("Input List Combo", StringArray());
-							currentModalComponentCache.clear();
-							currentModalComponentCache.reserve(clickedList->get_number_children());
+							// A drop down next to the field: a tap highlights an item, and confirm or cancel ends the input
+							auto fieldComponent = find_input_list_component(*this, clickedList->get_id(), event.getMouseDownScreenPosition());
+							const auto fieldBounds = (nullptr != fieldComponent) ? fieldComponent->getScreenBounds() : Rectangle<int>(event.getScreenX(), event.getScreenY(), static_cast<int>(clickedList->get_width()), static_cast<int>(clickedList->get_height()));
+							auto menu = build_input_list_menu(clickedList, fieldBounds);
 
-							// In order to handle things that are not strings being allowed in an input list, grab the popup menu itself and shove custom components in there
-							auto combo = inputListModal->getComboBoxComponent("Input List Combo");
-							auto comboPopup = combo->getRootMenu();
-
-							std::uint32_t selectedIndex = std::numeric_limits<std::uint32_t>::max();
-
-							if (clickedList->get_variable_reference() != isobus::NULL_OBJECT_ID)
+							if (0 == menu->get_number_of_items())
 							{
-								auto referencedVariable = clickedList->get_object_by_id(clickedList->get_variable_reference(), parentWorkingSet->get_object_tree());
-
-								if (nullptr != referencedVariable)
-								{
-									if (isobus::VirtualTerminalObjectType::NumberVariable == referencedVariable->get_object_type())
-									{
-										selectedIndex = std::static_pointer_cast<isobus::NumberVariable>(referencedVariable)->get_value();
-									}
-								}
+								break;
 							}
-							else
-							{
-								selectedIndex = clickedList->get_value();
-							}
-
-							for (std::uint32_t i = 0; i < clickedList->get_number_children(); i++)
-							{
-								auto child = clickedList->get_object_by_id(clickedList->get_child_id(static_cast<std::uint16_t>(i)), parentWorkingSet->get_object_tree());
-
-								if (nullptr != child)
-								{
-									currentModalComponentCache.push_back(JuceManagedWorkingSetCache::create_component(parentWorkingSet, child));
-
-									if (nullptr != currentModalComponentCache.back())
-									{
-										auto text = "Object " + std::to_string(clickedList->get_child_id(static_cast<std::uint16_t>(i)));
-										if (child->get_object_type() == isobus::VirtualTerminalObjectType::OutputString)
-										{
-											text = std::static_pointer_cast<isobus::OutputString>(child)->displayed_value(parentWorkingSet->get_object_tree());
-										}
-
-										comboPopup->addCustomItem(i + 1, *currentModalComponentCache.back().get(), currentModalComponentCache.back()->getWidth(), currentModalComponentCache.back()->getHeight(), true, nullptr, text);
-									}
-								}
-							}
-
-							// Item IDs are the list index + 1, so NULL children, which have no item, cannot shift the selection
-							if (selectedIndex < clickedList->get_number_children())
-							{
-								combo->setSelectedId(static_cast<int>(selectedIndex) + 1, dontSendNotification);
-							}
-
-							inputListModal->addButton(TRANS("OK"), 1, KeyPress(KeyPress::returnKey, 0, 0));
-							inputListModal->addButton(TRANS("Cancel"), 0);
-
-							// Only a chosen index (0-254) may be sent, so OK waits for a selection
-							auto okButton = inputListModal->getButton(TRANS("OK"));
-							okButton->setEnabled(0 != combo->getSelectedId());
-							combo->onChange = [okButton, combo]() { okButton->setEnabled(0 != combo->getSelectedId()); };
-							auto resultCallback = [this, clickedList, workingSet = parentWorkingSet](int result) {
-								const bool closedByVT = !end_open_input();
-								const int selectedId = inputListModal->getComboBoxComponent("Input List Combo")->getSelectedId();
-								std::shared_ptr<isobus::NumberVariable> variable;
-
-								if (isobus::NULL_OBJECT_ID != clickedList->get_variable_reference())
-								{
-									auto child = clickedList->get_object_by_id(clickedList->get_variable_reference(), workingSet->get_object_tree());
-
-									if ((nullptr != child) && (isobus::VirtualTerminalObjectType::NumberVariable == child->get_object_type()))
-									{
-										variable = std::static_pointer_cast<isobus::NumberVariable>(child);
-									}
-								}
-
-								if ((1 == result) && !closedByVT && (0 != selectedId) && ((isobus::NULL_OBJECT_ID == clickedList->get_variable_reference()) || (nullptr != variable)))
-								{
-									const std::uint32_t oldValue = (nullptr != variable) ? variable->get_value() : clickedList->get_value();
-									const std::uint32_t newValue = static_cast<std::uint32_t>(selectedId - 1);
-
-									ownerServer.process_macro(clickedList, isobus::EventID::OnEntryOfAValue, isobus::VirtualTerminalObjectType::InputList, workingSet);
-									if (oldValue != newValue)
-									{
-										ownerServer.process_macro(clickedList, isobus::EventID::OnEntryOfANewValue, isobus::VirtualTerminalObjectType::InputList, workingSet);
-									}
-
-									if (nullptr != variable)
-									{
-										variable->set_value(newValue);
-										ownerServer.send_change_numeric_value_message(variable->get_id(), newValue, ownerServer.get_client_control_function_for_working_set(workingSet));
-										if (oldValue != newValue)
-										{
-											ownerServer.process_macro(variable, isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::NumberVariable, workingSet);
-										}
-									}
-									else
-									{
-										clickedList->set_value(static_cast<std::uint8_t>(newValue));
-										ownerServer.send_change_numeric_value_message(clickedList->get_id(), newValue, ownerServer.get_client_control_function_for_working_set(workingSet));
-										if (oldValue != newValue)
-										{
-											ownerServer.process_macro(clickedList, isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::InputList, workingSet);
-										}
-									}
-								}
-								if (!closedByVT)
-								{
-									if (0 == result)
-									{
-										ownerServer.send_esc_message(clickedList->get_id(), 0, ownerServer.get_client_control_function_for_working_set(workingSet));
-									}
-									ownerServer.send_select_input_object_message(clickedList->get_id(), false, false, ownerServer.get_client_control_function_for_working_set(workingSet));
-								}
-								workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
-								ownerServer.repaint_on_next_update();
-								process_deselection_macro(clickedList, workingSet);
-								inputListModal.reset();
-								repaint();
-							};
-							inputListModal->enterModalState(true, ModalCallbackFunction::create(std::move(resultCallback)), false);
+							show_input_list_menu(std::move(menu), clickedList, fieldBounds);
 							begin_open_input(clickedList);
 							ownerServer.send_select_input_object_message(clickedList->get_id(), true, true, ownerServer.get_client_control_function_for_working_set(parentWorkingSet));
 							if (nullptr != parentWorkingSet)
