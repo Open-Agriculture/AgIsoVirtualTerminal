@@ -8,7 +8,7 @@ FetchContent_Declare(
 set(INSTALL_GTEST OFF)
 FetchContent_MakeAvailable(googletest)
 
-add_executable(agisovt_tests version_storage_tests.cpp)
+add_executable(agisovt_tests version_storage_tests.cpp vt_settings_tests.cpp)
 set_target_properties(agisovt_tests PROPERTIES CXX_STANDARD 17)
 target_link_libraries(agisovt_tests PRIVATE GTest::gtest_main AgISOVTCore)
 
