@@ -159,6 +159,12 @@ jobs:
           cmake --build build --config Release
           cd build
           cpack -G DEB
+      - name: Unit tests
+        run: |
+          cmake -S . -B build -DAGISOVT_BUILD_TESTS=ON -Wno-dev
+          cmake --build build --config Release --target agisovt_tests
+          ctest --test-dir build --output-on-failure
+          build/test/agisovt_tests
       - name: 'Upload Ubuntu 24.04 deb package'
         uses: actions/upload-artifact@v7
         with:
