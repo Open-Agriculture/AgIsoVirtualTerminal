@@ -102,7 +102,7 @@ ServerMainComponent::ServerMainComponent(
 	// Make sure you set the size of the component after
 	// you add any child components.
 	// Includes the menu bar, so a new window opens at exactly 100 %
-	setSize(WorkingSetSelectorComponent::WIDTH + get_data_mask_area_size_x_pixels() + softKeyMaskDimensions.total_width(),
+	setSize(WorkingSetSelectorComponent::WIDTH + get_data_mask_area_size_x_pixels() + vtSettings.softKeys.total_width(),
 	        juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight() + minimum_height() + LoggerComponent::HEIGHT);
 
 	logger.setSize(getWidth(), LoggerComponent::HEIGHT);
@@ -150,7 +150,7 @@ bool ServerMainComponent::get_is_enough_memory(std::uint32_t) const
 
 isobus::VirtualTerminalBase::VTVersion ServerMainComponent::get_version() const
 {
-	return versionToReport;
+	return vtSettings.version;
 }
 
 std::uint8_t ServerMainComponent::get_number_of_navigation_soft_keys() const
@@ -160,88 +160,32 @@ std::uint8_t ServerMainComponent::get_number_of_navigation_soft_keys() const
 
 std::uint8_t ServerMainComponent::get_soft_key_descriptor_x_pixel_width() const
 {
-	std::uint8_t retVal = 32;
-
-	if (versionToReport == VTVersion::Version6)
-	{
-		retVal = 60; // 60x60 is the minimum size for VT Version 6+
-	}
-	if (softKeyMaskDimensions.keyWidth > retVal)
-	{
-		retVal = softKeyMaskDimensions.keyWidth;
-	}
-	return retVal;
+	return vtSettings.get_soft_key_descriptor_x_pixel_width();
 }
 
 std::uint8_t ServerMainComponent::get_soft_key_descriptor_y_pixel_height() const
 {
-	// Min: 60 pixels wide
-	std::uint8_t retVal = 60;
-
-	if (softKeyMaskDimensions.keyHeight > retVal)
-	{
-		retVal = softKeyMaskDimensions.keyHeight;
-	}
-	return retVal;
+	return vtSettings.get_soft_key_descriptor_y_pixel_height();
 }
 
 std::uint8_t ServerMainComponent::get_number_of_possible_virtual_soft_keys_in_soft_key_mask() const
 {
-	constexpr std::uint8_t MAX_VIRTUAL_SOFT_KEYS = 64;
-	std::uint8_t retVal = softKeyMaskDimensions.key_count();
-
-	// VT Version 3 and prior shall support a maximum of 64 virtual Soft Keys per Soft Key Mask and shall
-	// support as a minimum the number of reported physical Soft Keys
-	if (versionToReport < VTVersion::Version3)
-	{
-		if (retVal > MAX_VIRTUAL_SOFT_KEYS)
-		{
-			retVal = MAX_VIRTUAL_SOFT_KEYS;
-		}
-		else if (retVal < get_number_of_physical_soft_keys())
-		{
-			retVal = get_number_of_physical_soft_keys();
-		}
-	}
-	else
-	{
-		retVal = MAX_VIRTUAL_SOFT_KEYS; // VT Version 4 and later shall support exactly 64 virtual Soft Keys per Soft Key Mask
-	}
-	return retVal;
+	return vtSettings.get_number_of_possible_virtual_soft_keys_in_soft_key_mask();
 }
+
 std::uint8_t ServerMainComponent::get_number_of_physical_soft_keys() const
 {
-	constexpr std::uint8_t MIN_PHYSICAL_SOFT_KEYS = 6;
-
-	if (versionToReport >= isobus::VirtualTerminalBase::VTVersion::Version4)
-	{
-		// VT Version 4 and later VTs shall provide at least 6 physical Soft Keys.
-		return softKeyMaskDimensions.key_count() < MIN_PHYSICAL_SOFT_KEYS ? MIN_PHYSICAL_SOFT_KEYS : softKeyMaskDimensions.key_count();
-	}
-	else
-	{
-		return softKeyMaskDimensions.key_count();
-	}
-}
-
-std::uint8_t ServerMainComponent::get_physical_soft_key_columns() const
-{
-	return softKeyMaskDimensions.columnCount < 1 ? 1 : softKeyMaskDimensions.columnCount;
-}
-
-std::uint8_t ServerMainComponent::get_physical_soft_key_rows() const
-{
-	return softKeyMaskDimensions.rowCount < 1 ? 1 : softKeyMaskDimensions.rowCount;
+	return vtSettings.get_number_of_physical_soft_keys();
 }
 
 std::uint16_t ServerMainComponent::get_data_mask_area_size_x_pixels() const
 {
-	return dataMaskRenderer.getWidth() != 0 ? dataMaskRenderer.getWidth() : 480;
+	return vtSettings.get_data_mask_area_size();
 }
 
 std::uint16_t ServerMainComponent::get_data_mask_area_size_y_pixels() const
 {
-	return dataMaskRenderer.getHeight() != 0 ? dataMaskRenderer.getHeight() : 480;
+	return vtSettings.get_data_mask_area_size();
 }
 
 void ServerMainComponent::suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> /*workingSet*/,
@@ -536,7 +480,7 @@ void ServerMainComponent::resized()
 	const auto pickerScale = static_cast<float>(working_set_selector_scale());
 	const int dataMaskWidth = get_data_mask_area_size_x_pixels();
 	const int dataMaskHeight = get_data_mask_area_size_y_pixels();
-	const int softKeyWidth = softKeyMaskDimensions.total_width();
+	const int softKeyWidth = vtSettings.softKeys.total_width();
 	const int pickerLeft = juce::roundToInt(WorkingSetSelectorComponent::WIDTH * pickerScale);
 	const int dataMaskLeft = pickerLeft;
 	const int softKeyLeft = dataMaskLeft + juce::roundToInt(dataMaskWidth * scale);
@@ -736,7 +680,7 @@ void ServerMainComponent::getCommandInfo(juce::CommandID commandID, ApplicationC
 
 		case CommandIDs::ScalePoolsToDataMask:
 		{
-			result.setInfo(TRANS("Scale pools to data mask size"), TRANS("Scales object pools drawn for another data mask size to the configured one, which can also enlarge a pool that leaves space on purpose"), "Control", scalePoolsToDataMask ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
+			result.setInfo(TRANS("Scale pools to data mask size"), TRANS("Scales object pools drawn for another data mask size to the configured one, which can also enlarge a pool that leaves space on purpose"), "Control", vtSettings.scalePoolsToDataMask ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
 		}
 		break;
 
@@ -805,7 +749,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 			popupMenu->addComboBox("Version", { TRANS("Version 2 or Older"), TRANS("Version 3"), TRANS("Version 4"), TRANS("Version 5"), TRANS("Version 6") });
 			popupMenu->addButton(TRANS("OK"), 2, KeyPress(KeyPress::returnKey, 0, 0));
 			popupMenu->addButton(TRANS("Cancel"), 0, KeyPress(KeyPress::escapeKey, 0, 0));
-			popupMenu->getComboBoxComponent("Version")->setSelectedItemIndex(static_cast<int>(versionToReport));
+			popupMenu->getComboBoxComponent("Version")->setSelectedItemIndex(static_cast<int>(vtSettings.version));
 			popupMenu->enterModalState(true, ModalCallbackFunction::create(LanguageCommandConfigClosed{ *this }));
 			retVal = true;
 		}
@@ -815,11 +759,11 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 		{
 			popupMenu = std::make_unique<AlertWindow>(TRANS("Configure Reported VT Capabilities"), TRANS("You can use this menu to configure what the server will report to clients in the \"get hardware\" message response, as well as what will be displayed in the data/soft key mask render components of this application. Some of these settings may require you to close and reopen the application to avoid weird discrepancies with connected clients."), MessageBoxIconType::NoIcon);
 			popupMenu->addTextEditor("VT number", String(vtNumber), TRANS("VT number (1-32, only applied on restart)"));
-			popupMenu->addTextEditor("Data Mask Size (height and width)", String(dataMaskRenderer.getWidth()), TRANS("Data Mask Size (height and width)"));
+			popupMenu->addTextEditor("Data Mask Size (height and width)", String(get_data_mask_area_size_x_pixels()), TRANS("Data Mask Size (height and width)"));
 			popupMenu->addTextEditor("Soft Key Designator Height", String(get_soft_key_descriptor_y_pixel_height()), TRANS("Soft Key Designator Height (min 60)"));
 			popupMenu->addTextEditor("Soft Key Designator Width", String(get_soft_key_descriptor_x_pixel_width()), TRANS("Soft Key Designator Width (min 60)"));
-			popupMenu->addTextEditor("Number of Physical Soft Key columns", String(get_physical_soft_key_columns()), TRANS("Number of Physical Soft Key columns (min 1)"));
-			popupMenu->addTextEditor("Number of Physical Soft Key rows", String(get_physical_soft_key_rows()), TRANS("Number of Physical Soft Key rows (min 1)"));
+			popupMenu->addTextEditor("Number of Physical Soft Key columns", String(vtSettings.get_physical_soft_key_columns()), TRANS("Number of Physical Soft Key columns (min 1)"));
+			popupMenu->addTextEditor("Number of Physical Soft Key rows", String(vtSettings.get_physical_soft_key_rows()), TRANS("Number of Physical Soft Key rows (min 1)"));
 
 			popupMenu->getTextEditor("VT number")->setInputRestrictions(2, "1234567890");
 			popupMenu->getTextEditor("Data Mask Size (height and width)")->setInputRestrictions(4, "1234567890");
@@ -1063,7 +1007,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 
 		case static_cast<int>(CommandIDs::ScalePoolsToDataMask):
 		{
-			scalePoolsToDataMask = !scalePoolsToDataMask;
+			vtSettings.scalePoolsToDataMask = !vtSettings.scalePoolsToDataMask;
 			dataMaskRenderer.on_change_active_mask(get_active_working_set());
 			mCommandManager.commandStatusChanged();
 			save_settings();
@@ -1356,7 +1300,7 @@ void ServerMainComponent::set_button_released(std::shared_ptr<isobus::VirtualTer
 
 void ServerMainComponent::release_held_buttons(bool aborted)
 {
-	const auto activationCode = (aborted && (versionToReport >= VTVersion::Version4)) ? KeyActivationCode::ButtonPressAborted : KeyActivationCode::ButtonUnlatchedOrReleased;
+	const auto activationCode = (aborted && (vtSettings.version >= VTVersion::Version4)) ? KeyActivationCode::ButtonPressAborted : KeyActivationCode::ButtonUnlatchedOrReleased;
 
 	for (const auto &button : heldButtons)
 	{
@@ -1439,7 +1383,7 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 		case 2: // Save Version
 		{
 			auto version = mParent.popupMenu->getComboBoxComponent("Version")->getSelectedItemIndex() + 2;
-			mParent.versionToReport = get_version_from_setting(version);
+			mParent.vtSettings.version = get_version_from_setting(version);
 
 			mParent.save_settings();
 		}
@@ -1447,22 +1391,22 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 
 		case 3: // Save Reported Hardware
 		{
-			auto dataMaskSize = mParent.popupMenu->getTextEditorContents("Data Mask Size (height and width)");
-			mParent.dataMaskRenderer.setSize(dataMaskSize.getIntValue(), dataMaskSize.getIntValue());
-			mParent.softKeyMaskRenderer.setTopLeftPosition(100 + dataMaskSize.getIntValue(), 4 + juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight());
+			mParent.vtSettings.dataMaskSize = static_cast<std::uint16_t>(mParent.popupMenu->getTextEditorContents("Data Mask Size (height and width)").getIntValue());
+			mParent.dataMaskRenderer.setSize(mParent.vtSettings.dataMaskSize, mParent.vtSettings.dataMaskSize);
+			mParent.softKeyMaskRenderer.setTopLeftPosition(100 + mParent.vtSettings.dataMaskSize, 4 + juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight());
 
-			mParent.softKeyMaskDimensions.columnCount = mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key columns").getIntValue();
-			mParent.softKeyMaskDimensions.rowCount = mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key rows").getIntValue();
-			if (mParent.get_number_of_physical_soft_keys() != mParent.softKeyMaskDimensions.key_count())
+			mParent.vtSettings.softKeys.columnCount = mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key columns").getIntValue();
+			mParent.vtSettings.softKeys.rowCount = mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key rows").getIntValue();
+			if (mParent.get_number_of_physical_soft_keys() != mParent.vtSettings.softKeys.key_count())
 			{
-				mParent.softKeyMaskDimensions.rowCount = (mParent.get_number_of_physical_soft_keys() / mParent.softKeyMaskDimensions.columnCount);
+				mParent.vtSettings.softKeys.rowCount = (mParent.get_number_of_physical_soft_keys() / mParent.vtSettings.softKeys.columnCount);
 			}
 
-			mParent.softKeyMaskDimensions.keyWidth = mParent.popupMenu->getTextEditorContents("Soft Key Designator Width").getIntValue();
-			mParent.softKeyMaskDimensions.keyHeight = mParent.popupMenu->getTextEditorContents("Soft Key Designator Height").getIntValue();
-			JuceManagedWorkingSetCache::set_softkey_mask_dimension_info(mParent.softKeyMaskDimensions);
+			mParent.vtSettings.softKeys.keyWidth = mParent.popupMenu->getTextEditorContents("Soft Key Designator Width").getIntValue();
+			mParent.vtSettings.softKeys.keyHeight = mParent.popupMenu->getTextEditorContents("Soft Key Designator Height").getIntValue();
+			JuceManagedWorkingSetCache::set_softkey_mask_dimension_info(mParent.vtSettings.softKeys);
 
-			mParent.softKeyMaskRenderer.setSize(mParent.softKeyMaskDimensions.total_width(), dataMaskSize.getIntValue());
+			mParent.softKeyMaskRenderer.setSize(mParent.vtSettings.softKeys.total_width(), mParent.vtSettings.dataMaskSize);
 
 			mParent.vtNumber = mParent.popupMenu->getTextEditorContents("VT number").getIntValue();
 			if (mParent.vtNumber > 32)
@@ -2141,11 +2085,11 @@ void ServerMainComponent::configure_diagnostic_protocol()
 
 	// UT 1 is VT version 2, UT 2 is VT version 3 to 5, UT 3 is VT version 6
 	std::uint8_t generation = 2;
-	if (VTVersion::Version2OrOlder == versionToReport)
+	if (VTVersion::Version2OrOlder == vtSettings.version)
 	{
 		generation = 1;
 	}
-	else if (VTVersion::Version6 == versionToReport)
+	else if (VTVersion::Version6 == vtSettings.version)
 	{
 		generation = 3;
 	}
@@ -2237,32 +2181,32 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 		{
 			if (!child.getProperty("Version").isVoid())
 			{
-				versionToReport = get_version_from_setting(static_cast<std::uint8_t>(static_cast<int>(child.getProperty("Version"))));
+				vtSettings.version = get_version_from_setting(static_cast<std::uint8_t>(static_cast<int>(child.getProperty("Version"))));
 			}
 		}
 		else if (Identifier("Hardware") == child.getType())
 		{
 			if (!child.getProperty("SoftKeyDesignatorWidth").isVoid())
 			{
-				softKeyMaskDimensions.keyWidth = static_cast<std::uint16_t>(static_cast<int>(child.getProperty("SoftKeyDesignatorWidth")));
+				vtSettings.softKeys.keyWidth = static_cast<std::uint16_t>(static_cast<int>(child.getProperty("SoftKeyDesignatorWidth")));
 			}
 			if (!child.getProperty("SoftKeyDesignatorHeight").isVoid())
 			{
-				softKeyMaskDimensions.keyHeight = static_cast<std::uint16_t>(static_cast<int>(child.getProperty("SoftKeyDesignatorHeight")));
+				vtSettings.softKeys.keyHeight = static_cast<std::uint16_t>(static_cast<int>(child.getProperty("SoftKeyDesignatorHeight")));
 			}
 			if (!child.getProperty("SoftkeyColumnCount").isVoid())
 			{
-				softKeyMaskDimensions.columnCount = static_cast<std::uint16_t>(static_cast<int>(child.getProperty("SoftkeyColumnCount")));
+				vtSettings.softKeys.columnCount = static_cast<std::uint16_t>(static_cast<int>(child.getProperty("SoftkeyColumnCount")));
 			}
 			if (!child.getProperty("SoftkeyRowCount").isVoid())
 			{
-				softKeyMaskDimensions.rowCount = static_cast<std::uint16_t>(static_cast<int>(child.getProperty("SoftkeyRowCount")));
+				vtSettings.softKeys.rowCount = static_cast<std::uint16_t>(static_cast<int>(child.getProperty("SoftkeyRowCount")));
 			}
 			if (!child.getProperty("DataMaskRenderAreaSize").isVoid())
 			{
-				dataMaskRenderer.setSize(static_cast<std::uint16_t>(static_cast<int>(child.getProperty("DataMaskRenderAreaSize"))), static_cast<std::uint16_t>(static_cast<int>(child.getProperty("DataMaskRenderAreaSize"))));
-				softKeyMaskRenderer.setSize(softKeyMaskDimensions.total_width(),
-				                            static_cast<int>(child.getProperty("DataMaskRenderAreaSize")));
+				vtSettings.dataMaskSize = static_cast<std::uint16_t>(static_cast<int>(child.getProperty("DataMaskRenderAreaSize")));
+				dataMaskRenderer.setSize(vtSettings.dataMaskSize, vtSettings.dataMaskSize);
+				softKeyMaskRenderer.setSize(vtSettings.softKeys.total_width(), vtSettings.dataMaskSize);
 			}
 #ifdef JUCE_WINDOWS
 			if (!child.getProperty("TouCANSerial").isVoid())
@@ -2293,7 +2237,7 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 			}
 #endif
 			softKeyMaskRenderer.setTopLeftPosition(100 + dataMaskRenderer.getWidth(), 4 + juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight());
-			JuceManagedWorkingSetCache::set_softkey_mask_dimension_info(softKeyMaskDimensions);
+			JuceManagedWorkingSetCache::set_softkey_mask_dimension_info(vtSettings.softKeys);
 		}
 		else if (Identifier("Logging") == child.getType())
 		{
@@ -2377,7 +2321,7 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 
 			if (!child.getProperty("ScalePoolsToDataMask").isVoid())
 			{
-				scalePoolsToDataMask = static_cast<bool>(static_cast<int>(child.getProperty("ScalePoolsToDataMask")));
+				vtSettings.scalePoolsToDataMask = static_cast<bool>(static_cast<int>(child.getProperty("ScalePoolsToDataMask")));
 			}
 		}
 		index++;
@@ -2567,13 +2511,13 @@ void ServerMainComponent::save_settings()
 		languageCommandSettings.setProperty("VolumeUnits", static_cast<int>(languageCommandInterface.get_commanded_volume_units()), nullptr);
 		languageCommandSettings.setProperty("CountryCode", String(languageCommandInterface.get_country_code()), nullptr);
 		languageCommandSettings.setProperty("LanguageCode", String(languageCommandInterface.get_language_code()), nullptr);
-		compatibilitySettings.setProperty("Version", get_vt_version_byte(versionToReport), nullptr);
-		hardwareSettings.setProperty("DataMaskRenderAreaSize", dataMaskRenderer.getWidth(), nullptr);
+		compatibilitySettings.setProperty("Version", get_vt_version_byte(vtSettings.version), nullptr);
+		hardwareSettings.setProperty("DataMaskRenderAreaSize", get_data_mask_area_size_x_pixels(), nullptr);
 		hardwareSettings.setProperty("VT_Number", vtNumber, nullptr);
-		hardwareSettings.setProperty("SoftKeyDesignatorWidth", softKeyMaskDimensions.keyWidth, nullptr);
-		hardwareSettings.setProperty("SoftKeyDesignatorHeight", softKeyMaskDimensions.keyHeight, nullptr);
-		hardwareSettings.setProperty("SoftkeyColumnCount", softKeyMaskDimensions.columnCount, nullptr);
-		hardwareSettings.setProperty("SoftkeyRowCount", softKeyMaskDimensions.rowCount, nullptr);
+		hardwareSettings.setProperty("SoftKeyDesignatorWidth", vtSettings.softKeys.keyWidth, nullptr);
+		hardwareSettings.setProperty("SoftKeyDesignatorHeight", vtSettings.softKeys.keyHeight, nullptr);
+		hardwareSettings.setProperty("SoftkeyColumnCount", vtSettings.softKeys.columnCount, nullptr);
+		hardwareSettings.setProperty("SoftkeyRowCount", vtSettings.softKeys.rowCount, nullptr);
 
 #ifdef JUCE_WINDOWS
 		hardwareSettings.setProperty("TouCANSerial", static_cast<int>(std::static_pointer_cast<isobus::TouCANPlugin>(parentCANDrivers.at(2))->get_serial_number()), nullptr);
@@ -2593,7 +2537,7 @@ void ServerMainComponent::save_settings()
 		controlSettings.setProperty("AutoStart", autostart, nullptr);
 		controlSettings.setProperty("AlwaysOnTop", alwaysOnTop, nullptr);
 		controlSettings.setProperty("FitMasksToWindow", fitMasksToWindow, nullptr);
-		controlSettings.setProperty("ScalePoolsToDataMask", scalePoolsToDataMask, nullptr);
+		controlSettings.setProperty("ScalePoolsToDataMask", vtSettings.scalePoolsToDataMask, nullptr);
 		controlSettings.setProperty("AlarmAckKey", alarmAckKeyCode, nullptr);
 		controlSettings.setProperty("ShowAckButton", showAckButton, nullptr);
 		controlSettings.setProperty("CheckForUpdates", checkForUpdatesOnStartup, nullptr);
@@ -2764,7 +2708,7 @@ int ServerMainComponent::minimum_height() const
 
 bool ServerMainComponent::get_scale_pools_to_data_mask() const
 {
-	return scalePoolsToDataMask;
+	return vtSettings.scalePoolsToDataMask;
 }
 
 double ServerMainComponent::display_scale() const
@@ -2775,7 +2719,7 @@ double ServerMainComponent::display_scale() const
 	}
 
 	// The picker's floored scale is not part of the fit, so in a tiny window it may be slightly wider than assumed
-	const int isoWidth = get_data_mask_area_size_x_pixels() + softKeyMaskDimensions.total_width();
+	const int isoWidth = get_data_mask_area_size_x_pixels() + vtSettings.softKeys.total_width();
 	const int isoHeight = get_data_mask_area_size_y_pixels();
 
 	if ((isoWidth <= 0) || (isoHeight <= 0) || (getWidth() <= 0) || (getHeight() <= 0))
@@ -2811,7 +2755,7 @@ void ServerMainComponent::apply_window_size_limits()
 	const double maskScale = fitMasksToWindow ? MINIMUM_DISPLAY_SCALE : 1.0;
 	const double pickerScale = fitMasksToWindow ? MINIMUM_WORKING_SET_SELECTOR_SCALE : 1.0;
 	const int minimumWidth = juce::roundToInt(WorkingSetSelectorComponent::WIDTH * pickerScale) +
-	  juce::roundToInt((get_data_mask_area_size_x_pixels() + softKeyMaskDimensions.total_width()) * maskScale);
+	  juce::roundToInt((get_data_mask_area_size_x_pixels() + vtSettings.softKeys.total_width()) * maskScale);
 	const int minimumHeight = juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight() +
 	  juce::roundToInt(get_data_mask_area_size_y_pixels() * maskScale);
 

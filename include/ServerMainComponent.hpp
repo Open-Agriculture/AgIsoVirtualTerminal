@@ -18,6 +18,7 @@
 #include "SoftKeyMaskComponent.hpp"
 #include "SoftKeyMaskRenderAreaComponent.hpp"
 #include "UpdateChecker.hpp"
+#include "VTSettings.hpp"
 #include "VT_NumberComponent.hpp"
 #include "VersionStorage.hpp"
 #include "WorkingSetSelectorComponent.hpp"
@@ -52,8 +53,6 @@ public:
 	std::uint8_t get_soft_key_descriptor_y_pixel_height() const override;
 	std::uint8_t get_number_of_possible_virtual_soft_keys_in_soft_key_mask() const override;
 	std::uint8_t get_number_of_physical_soft_keys() const override;
-	std::uint8_t get_physical_soft_key_rows() const;
-	std::uint8_t get_physical_soft_key_columns() const;
 	std::uint16_t get_data_mask_area_size_x_pixels() const override;
 	std::uint16_t get_data_mask_area_size_y_pixels() const override;
 	void suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet,
@@ -229,7 +228,7 @@ private:
 		ShowDiagnostics
 	};
 
-	SoftKeyMaskDimensions softKeyMaskDimensions;
+	VTSettings vtSettings;
 
 	class LanguageCommandConfigClosed
 	{
@@ -380,7 +379,6 @@ private:
 	juce::String ecuHardwareId = "Generic";
 	std::uint8_t vtNumber = 1; // VT number in the range of 1-32
 	std::uint8_t numberOfPoolsToRender = 0;
-	VTVersion versionToReport = VTVersion::Version5;
 	bool needToRepaint = false;
 	bool canAdapterConnected = false;
 	bool canInterfaceRunning = false;
@@ -393,7 +391,6 @@ private:
 	bool checkForUpdatesOnStartup = true;
 	bool alwaysOnTop = false;
 	bool fitMasksToWindow = false; ///< Scale the masks to fill the window instead of drawing them at their reported size
-	bool scalePoolsToDataMask = false; ///< Scale pools drawn for another data mask size to the reported one
 	bool needToApplyAlwaysOnTop = true; ///< Set when the window still has to be told about the setting
 	juce::String savedWindowState; ///< The window geometry loaded from the settings file
 	bool needToApplyWindowState = true; ///< Set until the saved geometry has been given to the window

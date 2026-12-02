@@ -211,7 +211,8 @@ void SoftKeyMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 
 				for (int slot = 0; slot < keyDimensions.key_count(); slot++)
 				{
-					const auto keyBounds = juce::Rectangle<int>(keyDimensions.keyWidth, keyDimensions.keyHeight).withPosition(keyDimensions.key_position(slot));
+					const auto position = keyDimensions.key_position(slot);
+					const auto keyBounds = juce::Rectangle<int>(keyDimensions.keyWidth, keyDimensions.keyHeight).withPosition(position.x, position.y);
 
 					if (keyBounds.contains(relativeEvent.getMouseDownPosition()))
 					{
