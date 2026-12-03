@@ -15,6 +15,10 @@ if(MSVC)
   # program fails to start with no useful message. This has to be set before any
   # target is created for it to take effect on all of them.
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+  # Visual Studio builds compile one file at a time in each project without
+  # this. Set before the dependencies are added, so they get it too.
+  add_compile_options(/MP)
 endif()
 
 set(JUCE_WEB_BROWSER OFF)
@@ -33,6 +37,7 @@ if(WIN32)
     )
   endif()
   list(APPEND CAN_DRIVER "SYS_TEC")
+  list(APPEND CAN_DRIVER "WindowsCandleLight")
 elseif(APPLE)
   set(CAN_DRIVER "MacCANPCAN")
 else()
@@ -66,71 +71,132 @@ juce_add_gui_app(
 
 set_target_properties(AgISOVirtualTerminal PROPERTIES CXX_STANDARD 17)
 
+# MSVC's permissive mode misreads JUCE 9's "std::unique_lock lock (mutex);" as a
+# function declaration
+if(MSVC)
+  target_compile_options(AgISOVirtualTerminal PRIVATE /permissive-)
+endif()
+
 target_compile_definitions(AgISOVirtualTerminal PRIVATE JUCE_USE_CURL=1
                                                         JUCE_WEB_BROWSER=0)
+string(SUBSTRING "${CAN_STACK_GIT_TAG}" 0 7 AGISOSTACK_VERSION)
+target_compile_definitions(AgISOVirtualTerminal
+                           PRIVATE AGISOSTACK_VERSION="${AGISOSTACK_VERSION}")
 
 juce_generate_juce_header(AgISOVirtualTerminal)
 
-target_sources(
-  AgISOVirtualTerminal
-  PRIVATE src/Main.cpp
-          "src/AuxiliaryAssignmentComponent.cpp"
-          "src/ServerMainComponent.cpp"
-          "src/DataMaskComponent.cpp"
-          "src/WorkingSetSelectorComponent.cpp"
-          "src/WorkingSetLoadingIndicatorComponent.cpp"
-          "src/PictureGraphicComponent.cpp"
-          "src/WorkingSetComponent.cpp"
-          "src/AlarmMaskComponent.cpp"
-          "src/DataMaskRenderAreaComponent.cpp"
-          "src/JuceManagedWorkingSetCache.cpp"
-          "src/OutputRectangleComponent.cpp"
-          "src/OutputStringComponent.cpp"
-          "src/ButtonComponent.cpp"
-          "src/ContainerComponent.cpp"
-          "src/ObjectPointerComponent.cpp"
-          "src/OutputNumberComponent.cpp"
-          "src/SoftkeyMaskRenderArea.cpp"
-          "src/SoftKeyPageBar.cpp"
-          "src/KeyComponent.cpp"
-          "src/DesignatorFit.cpp"
-          "src/SoftKeyMaskComponent.cpp"
-          "src/OutputMeterComponent.cpp"
-          "src/InputBooleanComponent.cpp"
-          "src/LoggerComponent.cpp"
-          "src/InputNumberComponent.cpp"
-          "src/OutputEllipseComponent.cpp"
-          "src/OutputLineComponent.cpp"
-          "src/OutputLinearBarGraphComponent.cpp"
-          "src/OutputPolygonComponent.cpp"
-          "src/InputStringComponent.cpp"
-          "src/NumberComponent.cpp"
-          "src/AlarmMaskAudio.cpp"
-          "src/NumericKeypadComponent.cpp"
-          "src/AppImages.cpp"
-          "src/ASCIILogFile.cpp"
-          "src/ConfigureHardwareWindow.cpp"
-          "src/ConfigureHardwareComponent.cpp"
-          "src/StringEncodingConversions.cpp"
-          "src/InputListComponent.cpp"
-          "src/AckSettingsWindow.cpp"
-          "src/Settings.cpp"
-          "src/UpdateChecker.cpp"
-          "src/IndentedToggleButton.cpp"
-          "src/VT_NumberComponent.cpp"
-          "src/TextDrawingComponent.cpp"
-          "src/StringDrawingComponent.cpp"
-          "src/VersionStorage.cpp")
+# The UI translations, kept on Weblate
+file(GLOB AGISOVT_TRANSLATION_FILES CONFIGURE_DEPENDS
+     "${CMAKE_CURRENT_LIST_DIR}/translations/*.json")
+juce_add_binary_data(
+  AgISOVTTranslations
+  HEADER_NAME
+  TranslationFiles.h
+  NAMESPACE
+  TranslationFiles
+  SOURCES
+  ${AGISOVT_TRANSLATION_FILES})
+
+set(AGISOVT_SOURCES
+    "src/ApplicationBuildInfo.cpp"
+    "src/AuxiliaryAssignmentComponent.cpp"
+    "src/ServerMainComponent.cpp"
+    "src/DataMaskComponent.cpp"
+    "src/WorkingSetSelectorComponent.cpp"
+    "src/WorkingSetLoadingIndicatorComponent.cpp"
+    "src/PictureGraphicComponent.cpp"
+    "src/WorkingSetComponent.cpp"
+    "src/AlarmMaskComponent.cpp"
+    "src/DataMaskRenderAreaComponent.cpp"
+    "src/JuceManagedWorkingSetCache.cpp"
+    "src/OutputRectangleComponent.cpp"
+    "src/OutputStringComponent.cpp"
+    "src/ButtonComponent.cpp"
+    "src/ContainerComponent.cpp"
+    "src/ObjectPointerComponent.cpp"
+    "src/OutputNumberComponent.cpp"
+    "src/SoftkeyMaskRenderArea.cpp"
+    "src/SoftKeyPageBar.cpp"
+    "src/KeyComponent.cpp"
+    "src/DesignatorFit.cpp"
+    "src/SoftKeyMaskComponent.cpp"
+    "src/OutputMeterComponent.cpp"
+    "src/InputBooleanComponent.cpp"
+    "src/LoggerComponent.cpp"
+    "src/DiagnosticsComponent.cpp"
+    "src/DiagnosticsWindow.cpp"
+    "src/InputNumberComponent.cpp"
+    "src/OutputEllipseComponent.cpp"
+    "src/OutputLineComponent.cpp"
+    "src/OutputLinearBarGraphComponent.cpp"
+    "src/OutputArchedBarGraphComponent.cpp"
+    "src/OutputPolygonComponent.cpp"
+    "src/InputStringComponent.cpp"
+    "src/NumberComponent.cpp"
+    "src/AlarmMaskAudio.cpp"
+    "src/NumericKeypadComponent.cpp"
+    "src/TouchInputListMenu.cpp"
+    "src/AppImages.cpp"
+    "src/ASCIILogFile.cpp"
+    "src/ConfigureHardwareWindow.cpp"
+    "src/ConfigureHardwareComponent.cpp"
+    "src/StringEncodingConversions.cpp"
+    "src/InputListComponent.cpp"
+    "src/OutputListComponent.cpp"
+    "src/AckSettingsWindow.cpp"
+    "src/Settings.cpp"
+    "src/UpdateChecker.cpp"
+    "src/IndentedToggleButton.cpp"
+    "src/VT_NumberComponent.cpp"
+    "src/TextDrawingComponent.cpp"
+    "src/StringDrawingComponent.cpp"
+    "src/VersionStorage.cpp"
+    "src/InputStringFilter.cpp"
+    "src/UILanguage.cpp")
+target_sources(AgISOVirtualTerminal PRIVATE src/Main.cpp ${AGISOVT_SOURCES})
 
 target_include_directories(AgISOVirtualTerminal
                            PRIVATE ${CMAKE_CURRENT_LIST_DIR}/include)
 
 target_link_libraries(
   AgISOVirtualTerminal
-  PRIVATE juce::juce_gui_extra juce::juce_audio_basics juce::juce_audio_utils
-          isobus::Isobus isobus::HardwareIntegration isobus::Utility
+  PRIVATE juce::juce_gui_extra
+          juce::juce_audio_basics
+          juce::juce_audio_utils
+          AgISOVTTranslations
+          isobus::Isobus
+          isobus::HardwareIntegration
+          isobus::Utility
   PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags
          cmake_git_version_tracking)
+
+option(AGISOVT_BUILD_POOL_RENDERER
+       "Build vt-render, which renders object pools to PNG files and a manifest"
+       OFF)
+if(AGISOVT_BUILD_POOL_RENDERER)
+  juce_add_console_app(VtRender PRODUCT_NAME "vt-render")
+  set_target_properties(VtRender PROPERTIES CXX_STANDARD 17)
+  set_target_properties(VtRender PROPERTIES OUTPUT_NAME vt-render)
+  target_compile_definitions(
+    VtRender PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0 JUCE_USE_XRANDR=0
+                     JUCE_USE_XINERAMA=0)
+  juce_generate_juce_header(VtRender)
+  target_sources(VtRender PRIVATE tools/vt-render/vt_render.cpp
+                                  ${AGISOVT_SOURCES})
+  target_include_directories(VtRender PRIVATE ${CMAKE_CURRENT_LIST_DIR}/include)
+  target_link_libraries(
+    VtRender
+    PRIVATE juce::juce_audio_basics
+            juce::juce_audio_utils
+            juce::juce_gui_extra
+            juce::juce_cryptography
+            AgISOVTTranslations
+            isobus::Isobus
+            isobus::HardwareIntegration
+            isobus::Utility
+            cmake_git_version_tracking
+    PUBLIC juce::juce_recommended_config_flags)
+endif()
 
 if(WIN32)
   add_custom_command(
@@ -181,13 +247,16 @@ if(APPLE)
     BUNDLE DESTINATION . COMPONENT applications)
 else()
   if(UNIX)
-    install(FILES "${CMAKE_SOURCE_DIR}/res/AgISOVirtualTerminal.desktop"
-            DESTINATION share/applications)
+    install(
+      FILES "${CMAKE_SOURCE_DIR}/res/AgISOVirtualTerminal.desktop"
+      DESTINATION share/applications
+      COMPONENT applications)
 
     install(
       FILES "${CMAKE_SOURCE_DIR}/res/AgIsoVT.svg"
       DESTINATION share/icons/hicolor/scalable/apps
-      RENAME AgIsoVT.svg)
+      RENAME AgIsoVT.svg
+      COMPONENT applications)
   endif()
   install(TARGETS AgISOVirtualTerminal RUNTIME DESTINATION bin
                                                COMPONENT applications)
@@ -247,6 +316,12 @@ if(APPLE)
   set(CPACK_SYSTEM_NAME "OSX")
   set(CPACK_PACKAGE_FILE_NAME "${PROJECT_NAME}-${PROJECT_VERSION}")
   set(CPACK_PACKAGE_ICON ${CPACK_NSIS_MUI_ICON})
+endif()
+
+if(UNIX AND NOT APPLE)
+  set(CPACK_INSTALL_CMAKE_PROJECTS
+      "${CMAKE_BINARY_DIR};${PROJECT_NAME};applications;/")
+  set(CPACK_STRIP_FILES ON)
 endif()
 
 # Must be after the last CPACK macros

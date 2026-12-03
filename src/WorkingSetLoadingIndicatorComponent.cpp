@@ -38,15 +38,16 @@ void WorkingSetLoadingIndicatorComponent::paint(Graphics &g)
 	layout.createLayout(attributedText, width);
 	layout.draw(g, juce::Rectangle<float>(0, 0, width, height * 0.75));
 
+	const float loadPercentage = parentWorkingSet->iop_load_percentage();
 	g.setColour(Colours::white);
 	g.fillRect(2, height * 0.75, width - 4, height / 4.0);
 	g.setColour(Colour::fromRGB(57, 255, 20));
-	g.fillRect(4, height * 0.75 + 2, (width - 8) * parentWorkingSet->iop_load_percentage() / 100.0, height / 4.0 - 4);
+	g.fillRect(4, height * 0.75 + 2, (width - 8) * loadPercentage / 100.0, height / 4.0 - 4);
 
 	font.setBold(true);
 	g.setFont(font);
 	g.setColour(Colours::black);
 	std::ostringstream valueText;
-	valueText << std::fixed << std::setprecision(0) << parentWorkingSet->iop_load_percentage() << " %";
+	valueText << std::fixed << std::setprecision(0) << loadPercentage << " %";
 	g.drawText(valueText.str(), 0, height * 0.75 + 2, width, height / 4.0 - 4, Justification::centred, false);
 }

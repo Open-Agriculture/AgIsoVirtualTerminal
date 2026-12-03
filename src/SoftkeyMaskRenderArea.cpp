@@ -7,6 +7,8 @@
 #include "ServerMainComponent.hpp"
 #include "SoftKeyMaskRenderAreaComponent.hpp"
 
+#include <algorithm>
+
 SoftKeyMaskRenderAreaComponent::SoftKeyMaskRenderAreaComponent(ServerMainComponent &parentServer) :
   ownerServer(parentServer)
 {
@@ -14,7 +16,7 @@ SoftKeyMaskRenderAreaComponent::SoftKeyMaskRenderAreaComponent(ServerMainCompone
 	addChildComponent(pageBar);
 }
 
-void SoftKeyMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
+void SoftKeyMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced)
 {
 	std::uint16_t activeMaskID = isobus::NULL_OBJECT_ID;
 	std::shared_ptr<isobus::VTObject> softKeyMask;
@@ -49,7 +51,9 @@ void SoftKeyMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobu
 
 	const std::uint16_t softKeyMaskID = (nullptr != softKeyMask) ? softKeyMask->get_id() : isobus::NULL_OBJECT_ID;
 
-	if ((workingSet != parentWorkingSet) || (activeMaskID != previousActiveMaskID) || (softKeyMaskID != previousSoftKeyMaskID))
+	const bool maskChanged = maskReplaced || (workingSet != parentWorkingSet) || (activeMaskID != previousActiveMaskID) || (softKeyMaskID != previousSoftKeyMaskID);
+
+	if (maskChanged)
 	{
 		currentPage = 0;
 	}
@@ -79,6 +83,18 @@ void SoftKeyMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobu
 		addAndMakeVisible(*childComponents.back());
 	}
 	update_page_bar(pageCount);
+
+	if (!pressedKeyBounds.isEmpty())
+	{
+		const auto keyUnderPress = getClickedChildRecursive(softKeyMask, pressedKeyBounds.getCentreX(), pressedKeyBounds.getCentreY());
+
+		// A Key that a command erased is released now, and its mouseUp sends nothing
+		if (maskChanged || (nullptr == keyUnderPress) || (pressedKeyID != keyUnderPress->get_id()))
+		{
+			pressedKeyBounds = {};
+			ownerServer.release_held_buttons();
+		}
+	}
 	repaint();
 }
 
@@ -110,11 +126,16 @@ void SoftKeyMaskRenderAreaComponent::update_page_bar(int pageCount)
 
 void SoftKeyMaskRenderAreaComponent::paint(Graphics &g)
 {
-	g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
+	paint_area(g, getLocalBounds(), getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId), nullptr != parentWorkingSet);
+}
 
-	if (nullptr != parentWorkingSet)
+void SoftKeyMaskRenderAreaComponent::paint_area(Graphics &g, juce::Rectangle<int> bounds, Colour background, bool hasWorkingSet)
+{
+	g.fillAll(background);
+
+	if (hasWorkingSet)
 	{
-		g.drawRect(0, 0, getWidth(), getHeight(), 1);
+		g.drawRect(bounds, 1);
 	}
 }
 
@@ -195,6 +216,7 @@ void SoftKeyMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 					if (keyBounds.contains(relativeEvent.getMouseDownPosition()))
 					{
 						pressedKeyBounds = keyBounds;
+						pressedKeyID = clickedObject->get_id();
 						repaint();
 					}
 				}
@@ -276,17 +298,20 @@ void SoftKeyMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 	repaint();
 }
 
-std::shared_ptr<isobus::VTObject> SoftKeyMaskRenderAreaComponent::getClickedChildRecursive(std::shared_ptr<isobus::VTObject> object, int x, int y)
+std::shared_ptr<isobus::VTObject> SoftKeyMaskRenderAreaComponent::getClickedChildRecursive(std::shared_ptr<isobus::VTObject> object, int x, int y, std::vector<std::uint16_t> path)
 {
 	std::shared_ptr<isobus::VTObject> retVal;
 	const SoftKeyMaskDimensions &keyDimensions = JuceManagedWorkingSetCache::get_softkey_mask_dimension_info();
 
 	if ((nullptr == object) ||
 	    ((isobus::VirtualTerminalObjectType::ObjectPointer != object->get_object_type()) &&
-	     (0 == object->get_number_children())))
+	     (0 == object->get_number_children())) ||
+	    (path.end() != std::find(path.begin(), path.end(), object->get_id())))
 	{
 		return nullptr;
 	}
+	// Each branch gets its own copy of the path, so a reference cycle stops but an object used twice is still searched
+	path.push_back(object->get_id());
 
 	if (isobus::VirtualTerminalObjectType::ObjectPointer == object->get_object_type())
 	{
@@ -300,7 +325,7 @@ std::shared_ptr<isobus::VTObject> SoftKeyMaskRenderAreaComponent::getClickedChil
 		}
 		else if (!objectCanBeClicked(child))
 		{
-			retVal = getClickedChildRecursive(child, x, y);
+			retVal = getClickedChildRecursive(child, x, y, path);
 		}
 	}
 	else
@@ -321,7 +346,7 @@ std::shared_ptr<isobus::VTObject> SoftKeyMaskRenderAreaComponent::getClickedChil
 			}
 			else if (!objectCanBeClicked(child))
 			{
-				retVal = getClickedChildRecursive(child, x - position.x, y - position.y);
+				retVal = getClickedChildRecursive(child, x - position.x, y - position.y, path);
 
 				if (nullptr != retVal)
 				{

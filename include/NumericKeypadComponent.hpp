@@ -56,6 +56,16 @@ public:
 	std::function<void()> onConfirm; ///< Called by the confirm key, only with a value inside the range
 	std::function<void()> onCancel; ///< Called by the cancel key
 
+	static const Colour CONFIRM_KEY_COLOUR; ///< Behind the confirm key, here and in the input list drop down
+	static const Colour CANCEL_KEY_COLOUR; ///< Behind the cancel key, here and in the input list drop down
+
+	/// @brief Draws the key labels large enough to read at arm's length
+	class KeyLookAndFeel : public LookAndFeel_V4
+	{
+	public:
+		Font getTextButtonFont(TextButton &, int buttonHeight) override;
+	};
+
 private:
 	/// @brief Appends a character to what has been typed, if it makes sense to do so
 	/// @param[in] character The character the operator pressed
@@ -88,13 +98,6 @@ private:
 	static constexpr int DISPLAY_HEIGHT = 72; ///< Height of the entry and range readout
 	static constexpr int NUMBER_OF_COLUMNS = 4; ///< Digits take three columns, edit keys the fourth
 	static constexpr int NUMBER_OF_ROWS = 4; ///< Three digit rows plus the bottom row
-
-	/// @brief Draws the key labels large enough to read at arm's length
-	class KeyLookAndFeel : public LookAndFeel_V4
-	{
-	public:
-		Font getTextButtonFont(TextButton &, int buttonHeight) override;
-	};
 
 	KeyLookAndFeel keyLookAndFeel; ///< Declared before the keys, so it outlives them
 	OwnedArray<TextButton> keys;

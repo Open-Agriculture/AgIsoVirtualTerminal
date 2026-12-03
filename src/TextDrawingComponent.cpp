@@ -138,24 +138,24 @@ std::uint8_t TextDrawingComponent::prepare_text_painting(Graphics &g,
 		fontStyleFlags |= Font::FontStyleFlags::underlined;
 	}
 
-	Font juceFont(FontOptions(Font::getDefaultMonospacedFontName(),
-	                          font->get_font_height_pixels(),
-	                          fontStyleFlags)
-	                .withMetricsKind(juce::TypefaceMetricsKind::legacy));
-
-	auto fontWidth = GlyphArrangement::getStringWidth(juceFont, juce::String::fromUTF8(&referenceCharForWidthCalc, 1));
+	const bool isProportional = font->get_style(isobus::FontAttributes::FontStyleBits::ProportionalFontRendering);
 	fontHeight = font->get_font_height_pixels();
 	if (fontHeight == 0)
 	{
 		fontHeight = 8;
 	}
 
-	if (!approximatelyEqual(fontWidth, 0.0f))
+	Font juceFont(FontOptions(isProportional ? Font::getDefaultSansSerifFontName() : Font::getDefaultMonospacedFontName(),
+	                          fontHeight,
+	                          fontStyleFlags)
+	                .withMetricsKind(juce::TypefaceMetricsKind::legacy));
+
+	auto fontWidth = GlyphArrangement::getStringWidth(juceFont, juce::String::fromUTF8(&referenceCharForWidthCalc, 1));
+
+	if ((!isProportional) && (!approximatelyEqual(fontWidth, 0.0f)))
 	{
 		juceFont.setHorizontalScale(static_cast<float>(font->get_font_width_pixels()) / fontWidth);
 	}
-
-	// swap background and draw colors for inverted draw style
 
 	if (font->get_style(isobus::FontAttributes::FontStyleBits::Inverted) || (font->get_style(isobus::FontAttributes::FontStyleBits::Flashing) && !show))
 	{
@@ -170,32 +170,11 @@ std::uint8_t TextDrawingComponent::prepare_text_painting(Graphics &g,
 	return fontHeight;
 }
 
-void TextDrawingComponent::drawStrikeThrough(Graphics &g, int w, int h, const String &str, isobus::TextualVTObject::HorizontalJustification justification)
+void TextDrawingComponent::drawStrikeThrough(Graphics &g, Rectangle<float> line)
 {
-	auto font = g.getCurrentFont();
-	auto textWidth = GlyphArrangement::getStringWidthInt(font, str);
-	auto lineThickness = h * 0.05f; // set the thickness to 5% of the total text height
-	if (lineThickness < 1.0f)
-	{
-		lineThickness = 1.0f;
-	}
-
-	auto y = h / 2;
-
-	switch (justification)
-	{
-		case isobus::TextualVTObject::HorizontalJustification::PositionLeft:
-			g.drawLine(0, y, textWidth, y, lineThickness);
-			break;
-		case isobus::TextualVTObject::HorizontalJustification::PositionMiddle:
-			g.drawLine(w / 2 - textWidth / 2, y, w / 2 + textWidth / 2, y, lineThickness);
-			break;
-		case isobus::TextualVTObject::HorizontalJustification::PositionRight:
-			g.drawLine(w - textWidth, y, w, y, lineThickness);
-			break;
-		default:
-			break;
-	}
+	// JUCE has no strike-through font style, so draw the line through the middle of the text line
+	const float thickness = std::max(1.0f, std::round(line.getHeight() * 0.05f));
+	g.fillRect(line.getX(), std::floor(line.getCentreY()), line.getWidth(), thickness);
 }
 
 void TextDrawingComponent::visibilityChanged()

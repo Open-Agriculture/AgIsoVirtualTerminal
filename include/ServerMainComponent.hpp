@@ -10,9 +10,11 @@
 #ifndef SERVER_MAIN_COMPONENT_HPP
 #define SERVER_MAIN_COMPONENT_HPP
 
+#include "ASCIILogFile.hpp"
 #include "AuxiliaryAssignmentComponent.hpp"
 #include "ConfigureHardwareWindow.hpp"
 #include "DataMaskRenderAreaComponent.hpp"
+#include "DiagnosticsWindow.hpp"
 #include "LoggerComponent.hpp"
 #include "SoftKeyMaskComponent.hpp"
 #include "SoftKeyMaskRenderAreaComponent.hpp"
@@ -25,6 +27,7 @@
 #include "isobus/isobus/isobus_virtual_terminal_server.hpp"
 
 #include <filesystem>
+#include <map>
 #include <set>
 
 class ServerMainComponent : public juce::Component
@@ -38,7 +41,7 @@ public:
 	ServerMainComponent(std::shared_ptr<isobus::InternalControlFunction> serverControlFunction,
 	                    std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> &canDrivers,
 	                    std::shared_ptr<ValueTree> settings,
-	                    const std::string &canLogPath_,
+	                    ASCIILogFile &canLog_,
 	                    std::uint8_t vtNumberArg = 0,
 	                    std::string screenCaptureDir = "");
 	~ServerMainComponent() override;
@@ -54,7 +57,11 @@ public:
 	std::uint8_t get_physical_soft_key_columns() const;
 	std::uint16_t get_data_mask_area_size_x_pixels() const override;
 	std::uint16_t get_data_mask_area_size_y_pixels() const override;
-	void suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSetWithError) override;
+	void suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet,
+	                         std::uint8_t errorCodes,
+	                         std::uint16_t parentIDOfFaultingObject,
+	                         std::uint16_t faultingObjectID,
+	                         std::uint8_t objectPoolErrorCodes) override;
 	SupportedWideCharsErrorCode get_supported_wide_chars(std::uint8_t codePlane,
 	                                                     std::uint16_t firstWideCharInInquiryRange,
 	                                                     std::uint16_t lastWideCharInInquiryRange,
@@ -127,6 +134,7 @@ public:
 	std::uint8_t get_user_layout_softkeymask_bg_color() const override;
 
 	void timerCallback() override;
+	void on_update_needed() override;
 
 	void paint(juce::Graphics &g) override;
 	void resized() override;
@@ -160,6 +168,8 @@ public:
 	void repaint_on_next_update();
 
 	void save_settings();
+
+	void show_diagnostics_window();
 
 	void identify_vt() override;
 
@@ -223,7 +233,8 @@ private:
 		AutoCheckForUpdates,
 		AlwaysOnTop,
 		FitMasksToWindow,
-		ScalePoolsToDataMask
+		ScalePoolsToDataMask,
+		ShowDiagnostics
 	};
 
 	SoftKeyMaskDimensions softKeyMaskDimensions;
@@ -233,8 +244,6 @@ private:
 	public:
 		void operator()(int result) const noexcept;
 		ServerMainComponent &mParent;
-
-	private:
 	};
 	friend class LanguageCommandConfigClosed;
 
@@ -257,9 +266,18 @@ private:
 	bool timeAndDateCallback(isobus::TimeDateInterface::TimeAndDate &timeAndDateToPopulate);
 	void transferred_object_pool_parse_start(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const override;
 
+	/// @brief Called when a client or a macro changes an active mask, defers the display change to after the command
+	/// @param[in] affectedWorkingSet The working set whose active mask was changed
+	/// @param[in] workingSet The working set object ID
+	/// @param[in] newMask The new active data or alarm mask
 	void on_change_active_mask_callback(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t workingSet, std::uint16_t newMask);
 
-	/// @brief Called from the CAN thread when a client changes a soft key mask, hands the change to the message thread
+	/// @brief Shows the new active mask, or the alarm that outranks it. Runs on the message thread.
+	/// @param[in] affectedWorkingSet The working set whose active mask was changed
+	/// @param[in] newMask The new active data or alarm mask
+	void change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t newMask);
+
+	/// @brief Called when a client or a macro changes a soft key mask, defers the display change to after the command
 	/// @param[in] affectedWorkingSet The working set whose mask was changed
 	/// @param[in] mask The data or alarm mask that was given a new soft key mask
 	/// @param[in] newSoftKeyMask The new soft key mask
@@ -287,10 +305,19 @@ private:
 	/// not inside its window yet at that point.
 	void apply_always_on_top();
 
+	bool can_show_alarm(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const;
+	void record_alarm_activation(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, std::uint16_t mask);
+	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> get_highest_priority_alarm_working_set() const;
+	void show_highest_priority_alarm();
+	void clear_active_working_set();
+	void update_alarm_sound();
 	void repaint_data_and_soft_key_mask();
 	bool is_active_alarm_mask() const;
 	void update_ack_button_visibility();
 	void check_load_settings(std::shared_ptr<ValueTree> settings);
+
+	/// @brief Fills in the ISO 11783-12 identification messages and functionalities
+	void configure_diagnostic_protocol();
 
 	/// @brief Asks GitHub if a newer release is available and tells the user if there is one
 	/// @param[in] reportWhenUpToDate If true, also show a message when this is already the latest release
@@ -332,7 +359,7 @@ private:
 	static constexpr juce::int64 UPDATE_CHECK_INTERVAL_MS = 60LL * 60LL * 1000LL;
 	const std::string ISO_DATA_PATH = "iso_data";
 	std::string screenCaptureDirArgument = "";
-	std::string canLogPath;
+	ASCIILogFile &canLog;
 
 	juce::ApplicationCommandManager mCommandManager;
 	UpdateChecker updateChecker;
@@ -346,12 +373,16 @@ private:
 	VT_NumberComponent vtNumberComponent;
 	static constexpr int RESIZE_GRIP_SIZE = 44; ///< Large enough to drag with a finger
 	std::unique_ptr<juce::ResizableCornerComponent> resizeGrip; ///< Replaces the window's 18 pixel corner resizer
-	SoundPlayer mSoundPlayer;
+	AudioFormatManager alarmFormatManager;
+	std::unique_ptr<AudioFormatReaderSource> alarmSoundSource;
+	AudioTransportSource alarmTransport; ///< Detached with setSource(nullptr), because stop() sleeps until the audio thread has faded out
+	AudioSourcePlayer alarmPlayer;
 	AudioDeviceManager mAudioDeviceManager;
 	std::unique_ptr<isobus::TimeDateInterface> timeServingInterface;
 	std::unique_ptr<isobus::DiagnosticProtocol> diagnosticProtocol;
 	std::unique_ptr<AlertWindow> popupMenu;
 	std::unique_ptr<ConfigureHardwareWindow> configureHardwareWindow;
+	std::unique_ptr<DiagnosticsWindow> diagnosticsWindow;
 	std::shared_ptr<isobus::ControlFunction> alarmAckKeyWs;
 	std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> &parentCANDrivers;
 	std::vector<HeldButtonData> heldButtons;
@@ -360,9 +391,16 @@ private:
 	isobus::EventCallbackHandle auxiliaryAssignmentListener = 0;
 	isobus::EventCallbackHandle auxiliaryInputStatusListener = 0;
 	std::uint32_t alarmAckKeyMaskId = isobus::NULL_OBJECT_ID;
+	std::map<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>, std::pair<std::uint16_t, std::uint32_t>> alarmActivationOrder; ///< Active alarm mask and activation number per working set, for priority ties
+	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> lastDataMaskWorkingSet;
+	std::shared_ptr<isobus::VTObject> soundedAlarmMask;
+	std::uint32_t nextAlarmActivation = 0;
 	int alarmAckKeyCode = juce::KeyPress::escapeKey;
 	juce::int64 lastUpdateCheck = 0;
 	juce::String skippedUpdateVersion;
+	juce::String ecuPartNumber = "AgIsoVirtualTerminal";
+	juce::String ecuSerialNumber; ///< Generated on the first start, so it is unique per install
+	juce::String ecuHardwareId = "Generic";
 	std::uint8_t vtNumber = 1; // VT number in the range of 1-32
 	std::uint8_t numberOfPoolsToRender = 0;
 	VTVersion versionToReport = VTVersion::Version5;
@@ -371,6 +409,7 @@ private:
 	bool canInterfaceRunning = false;
 	bool autostart = false;
 	bool hasStartBeenCalled = false;
+	juce::Component::SafePointer<ServerMainComponent> wakeTarget{ this }; // Made before the CAN thread starts, as JUCE sets up a weak reference holder without a lock
 	bool alarmAckKeyPressed = false;
 	bool showAckButton = false;
 	bool auxiliaryPageShown = false; ///< The assignment screen covers the mask areas, so no working set is active

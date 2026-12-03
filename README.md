@@ -38,7 +38,7 @@ This section is temporary and will be updated as progress is made on the project
 - **Masks:** data masks, alarm masks, and soft key masks
 - **Keys and buttons:** key objects and buttons, including latching buttons
 - **Inputs:** numbers, Booleans, strings, and lists
-- **Outputs:** numbers, strings (partial - font clipping is not compliant), linear bar graphs (without tick marks), and meters
+- **Outputs:** numbers, strings (partial - font clipping is not compliant), linear bar graphs (without tick marks), arched bar graphs, and meters
 - **Graphics:** rectangles, ellipses, polygons, lines, and picture graphics (with and without run-length encoding)
 - **Layout:** containers and object pointers
 - **Macros:** most common macro and extended macro functionality
@@ -50,14 +50,14 @@ This section is temporary and will be updated as progress is made on the project
 
 We are always adding new features.
 
-- **Loaded but not shown:** window masks, key groups, Aux O (type 1), AUX-N control designators, output lists, output arched bar graphs, graphic data, scaled graphics, colour maps, and working set special controls. A pool that contains them still loads.
-- **Not loaded:** animations, graphics contexts, object label reference lists, extended input attributes, external object definitions, external reference NAMEs, external object pointers, and colour palettes. The VT can't load an object pool that contains any of these, so the working set never shows up.
+- **Loaded but not shown:** window masks, key groups, Aux O (type 1), AUX-N control designators, graphic data, scaled graphics, colour maps, working set special controls, extended input attributes, and object label reference lists. A pool that contains them still loads.
+- **Not loaded:** animations, graphics contexts, external object definitions, external reference NAMEs, external object pointers, and colour palettes. The VT can't load an object pool that contains any of these, so the working set never shows up.
 - **Commands:** Get Attribute Value, Change Object Label, Select Colour Map, Lock/Unlock Mask, Graphics Context, and Select Active Working Set are answered with "unsupported VT function" when the VT reports version 5 or later, and are ignored otherwise.
 - **Other:** arbitrary audio control (only the alarm beeps play), pointing events, TAN, and OpenGL rendering (only software rendering is supported, though JUCE's software rendering is very RAM efficient compared to GL). Probably more things, to be honest.
 
 ## Download
 
-If you don't want to compile the software yourself or contribute code to this project, the [releases page](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/releases) has Windows installers, macOS .dmg files, and Ubuntu .deb packages which you can use to easily run this software. Pick the .deb built for your Ubuntu version.
+If you don't want to compile the software yourself or contribute code to this project, the [releases page](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/releases) has Windows installers, macOS .dmg files, Ubuntu .deb packages, a Fedora .rpm package, and a Linux AppImage which you can use to easily run this software. Pick the .deb built for your Ubuntu version. The AppImage runs on most other distros, make it executable with `chmod +x` and run it. The macOS .dmg needs macOS 11 (Big Sur) or newer, on Apple Silicon or Intel.
 
 The application checks GitHub for newer releases on launch, so you'll know when there is a new one.
 
@@ -80,6 +80,11 @@ Each implement shows up in the column on the left once it has uploaded its objec
 - "Configure > Reported Hardware Capabilities" sets the data mask size, the soft key size, and the number of soft key columns and rows that the VT reports to implements.
 - "Control > Fit masks to window" scales the data and soft key masks to fill the window.
 - "Control > Scale pools to data mask size" scales object pools that were drawn for a different data mask size to the one the VT reports.
+- The VT's own menus and dialogs follow the language code in "Configure > Language Command". Languages without a translation are shown in English.
+
+### Translations
+
+Translations are made on [Weblate](https://hosted.weblate.org/projects/agisovirtualterminal/) and kept in `translations/`. `en.json` lists every string to translate. After adding or changing a string in `TRANS()`, run `python tools/translations/extract_strings.py` to update it.
 
 ### Command line options
 
@@ -97,7 +102,7 @@ Settings, logs, and stored object pools are kept in an `Open-Agriculture` folder
 It holds:
 
 - `vt_settings.xml`: your settings
-- `AgISOVirtualTerminalLog.txt`: the log
+- `AgISOVirtualTerminalLog_*.txt`: the log, one file per session. Logs older than 14 days are deleted when the VT starts.
 - `CANLog_*.asc`: CAN traffic logs, written only when turned on in "Configure > Logging". Logs older than 3 days are deleted when the VT starts.
 - `iso_data/`: the object pools implements stored on the VT, in one folder per implement, named after its NAME
 - `screen captures/`: screen captures, unless `--screen-capture-dir` says otherwise
@@ -114,7 +119,7 @@ You can follow the instructions [here](https://git-scm.com/book/en/v2/Getting-St
 Ubuntu / Debian:
 ```
 sudo apt update
-sudo apt install libasound2-dev libjack-jackd2-dev ladspa-sdk libcurl4-openssl-dev libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libglu1-mesa-dev mesa-common-dev build-essential cmake pkg-config
+sudo apt install libasound2-dev libjack-jackd2-dev ladspa-sdk libcurl4-openssl-dev libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libxi-dev libglu1-mesa-dev mesa-common-dev build-essential cmake pkg-config
 ```
 
 Fedora:
@@ -153,6 +158,10 @@ cmake --build build
 ```
 
 The program ends up under `build/AgISOVirtualTerminal_artefacts/`.
+
+### Building vt-render
+
+`vt-render` is a developer tool that renders object pools to PNG files with the VT's own drawing code, for example to compare how `main` and a pull request draw a pool. See [tools/vt-render](tools/vt-render/README.md).
 
 ### Creating a Windows Installer
 
