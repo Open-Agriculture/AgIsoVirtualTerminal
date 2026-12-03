@@ -57,15 +57,45 @@ void ButtonComponent::paintOverChildren(Graphics &g)
 	if (false == get_option(Options::NoBorder) && false == get_option(Options::SuppressBorder))
 	{
 		auto vtColour = parentWorkingSet->get_colour(get_border_colour());
-		auto borderColour = Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f);
+		const auto borderColour = Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f);
+		g.setColour(borderColour);
+		g.drawRect(0, 0, get_width(), get_height(), 4);
 
 		// Buttons without a border show no pressed or latched state
 		if ((true == pressed) || ((true == get_option(Options::Latchable)) && (true == get_option(Options::CurrentButtonStateIfLatchable))))
 		{
-			borderColour = borderColour.contrasting();
+			// Sunken border: dark top and left, light bottom and right
+			const float width = static_cast<float>(get_width());
+			const float height = static_cast<float>(get_height());
+			constexpr float BEVEL = 4.0f;
+
+			Path topLeft;
+			topLeft.startNewSubPath(0.0f, 0.0f);
+			topLeft.lineTo(width, 0.0f);
+			topLeft.lineTo(width - BEVEL, BEVEL);
+			topLeft.lineTo(BEVEL, BEVEL);
+			topLeft.lineTo(BEVEL, height - BEVEL);
+			topLeft.lineTo(0.0f, height);
+			topLeft.closeSubPath();
+
+			Path bottomRight;
+			bottomRight.startNewSubPath(width, 0.0f);
+			bottomRight.lineTo(width, height);
+			bottomRight.lineTo(0.0f, height);
+			bottomRight.lineTo(BEVEL, height - BEVEL);
+			bottomRight.lineTo(width - BEVEL, height - BEVEL);
+			bottomRight.lineTo(width - BEVEL, BEVEL);
+			bottomRight.closeSubPath();
+
+			g.setColour(borderColour.interpolatedWith(Colours::black, 0.45f));
+			g.fillPath(topLeft);
+			g.setColour(borderColour.interpolatedWith(Colours::white, 0.55f));
+			g.fillPath(bottomRight);
 		}
-		g.setColour(borderColour);
-		g.drawRect(0, 0, get_width(), get_height(), 4);
+
+		// A thin outline keeps a border in the button's own colour visible
+		g.setColour(borderColour.interpolatedWith(Colours::black, 0.65f));
+		g.drawRoundedRectangle(0.75f, 0.75f, static_cast<float>(get_width()) - 1.5f, static_cast<float>(get_height()) - 1.5f, 3.0f, 1.5f);
 	}
 }
 
@@ -75,8 +105,26 @@ void ButtonComponent::paintButton(Graphics &, bool, bool)
 
 void ButtonComponent::set_pressed(bool isPressed)
 {
+	pressHold++;
 	pressed = isPressed;
 	repaint();
+}
+
+void ButtonComponent::release_after_hold()
+{
+	if (pressed)
+	{
+		const auto hold = ++pressHold;
+		Timer::callAfterDelay(PRESS_HOLD_MS, [button = SafePointer<ButtonComponent>(this), hold]() { end_press_hold(button, hold); });
+	}
+}
+
+void ButtonComponent::end_press_hold(Component::SafePointer<ButtonComponent> button, std::uint32_t hold)
+{
+	if ((nullptr != button) && (hold == button->pressHold))
+	{
+		button->set_pressed(false);
+	}
 }
 
 void ButtonComponent::set_options(std::uint8_t value)

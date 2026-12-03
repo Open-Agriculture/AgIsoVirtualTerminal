@@ -84,7 +84,7 @@ void DiagnosticsComponent::paint(Graphics &g)
 	if (sources.empty())
 	{
 		g.setColour(Colours::grey);
-		g.drawFittedText("No active DTCs", 4, 0, getWidth() - 4, LINE_HEIGHT, Justification::centredLeft, 1);
+		g.drawFittedText(TRANS("No active DTCs"), 4, 0, getWidth() - 4, LINE_HEIGHT, Justification::centredLeft, 1);
 		return;
 	}
 
@@ -102,7 +102,7 @@ void DiagnosticsComponent::paint(Graphics &g)
 		g.setColour(Colours::grey);
 		g.drawText("SPN", SPN_COLUMN_X, line * LINE_HEIGHT, FMI_COLUMN_X - SPN_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
 		g.drawText("FMI", FMI_COLUMN_X, line * LINE_HEIGHT, COUNT_COLUMN_X - FMI_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
-		g.drawText("Count", COUNT_COLUMN_X, line * LINE_HEIGHT, getWidth() - COUNT_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
+		g.drawText(TRANS("Count"), COUNT_COLUMN_X, line * LINE_HEIGHT, getWidth() - COUNT_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
 		line++;
 
 		g.setColour(Colours::yellow);
@@ -181,17 +181,26 @@ void DiagnosticsComponent::process_dm1_message(const isobus::CANMessage &message
 		entry.activeDTCs.push_back(dtc);
 	}
 
-	const auto mmLock = MessageManagerLock();
+	// DM1 arrives on the CAN thread, and the sources are only touched on the message thread
+	MessageManager::callAsync([safeComponent = SafePointer<DiagnosticsComponent>(component), sourceNAME = source->get_NAME().get_full_name(), entry = std::move(entry)]() mutable {
+		if (nullptr != safeComponent)
+		{
+			safeComponent->update_source(sourceNAME, std::move(entry));
+		}
+	});
+}
 
+void DiagnosticsComponent::update_source(std::uint64_t sourceNAME, SourceEntry entry)
+{
 	if (entry.activeDTCs.empty())
 	{
-		component->sources.erase(source->get_NAME().get_full_name());
+		sources.erase(sourceNAME);
 	}
 	else
 	{
-		component->sources[source->get_NAME().get_full_name()] = std::move(entry);
+		sources[sourceNAME] = std::move(entry);
 	}
-	component->update_content_height();
+	update_content_height();
 }
 
 void DiagnosticsComponent::timerCallback()

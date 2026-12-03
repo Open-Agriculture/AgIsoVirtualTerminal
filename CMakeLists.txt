@@ -15,6 +15,10 @@ if(MSVC)
   # program fails to start with no useful message. This has to be set before any
   # target is created for it to take effect on all of them.
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+  # Visual Studio builds compile one file at a time in each project without
+  # this. Set before the dependencies are added, so they get it too.
+  add_compile_options(/MP)
 endif()
 
 set(JUCE_WEB_BROWSER OFF)
@@ -33,6 +37,7 @@ if(WIN32)
     )
   endif()
   list(APPEND CAN_DRIVER "SYS_TEC")
+  list(APPEND CAN_DRIVER "WindowsCandleLight")
 elseif(APPLE)
   set(CAN_DRIVER "MacCANPCAN")
 else()
@@ -74,8 +79,23 @@ endif()
 
 target_compile_definitions(AgISOVirtualTerminal PRIVATE JUCE_USE_CURL=1
                                                         JUCE_WEB_BROWSER=0)
+string(SUBSTRING "${CAN_STACK_GIT_TAG}" 0 7 AGISOSTACK_VERSION)
+target_compile_definitions(AgISOVirtualTerminal
+                           PRIVATE AGISOSTACK_VERSION="${AGISOSTACK_VERSION}")
 
 juce_generate_juce_header(AgISOVirtualTerminal)
+
+# The UI translations, kept on Weblate
+file(GLOB AGISOVT_TRANSLATION_FILES CONFIGURE_DEPENDS
+     "${CMAKE_CURRENT_LIST_DIR}/translations/*.json")
+juce_add_binary_data(
+  AgISOVTTranslations
+  HEADER_NAME
+  TranslationFiles.h
+  NAMESPACE
+  TranslationFiles
+  SOURCES
+  ${AGISOVT_TRANSLATION_FILES})
 
 set(AGISOVT_SOURCES
     "src/ApplicationBuildInfo.cpp"
@@ -114,6 +134,7 @@ set(AGISOVT_SOURCES
     "src/NumberComponent.cpp"
     "src/AlarmMaskAudio.cpp"
     "src/NumericKeypadComponent.cpp"
+    "src/TouchInputListMenu.cpp"
     "src/AppImages.cpp"
     "src/ASCIILogFile.cpp"
     "src/ConfigureHardwareWindow.cpp"
@@ -129,6 +150,8 @@ set(AGISOVT_SOURCES
     "src/TextDrawingComponent.cpp"
     "src/StringDrawingComponent.cpp"
     "src/VersionStorage.cpp"
+    "src/InputStringFilter.cpp"
+    "src/UILanguage.cpp"
     "src/CollapsedButton.cpp")
 target_sources(AgISOVirtualTerminal PRIVATE src/Main.cpp ${AGISOVT_SOURCES})
 
@@ -137,8 +160,13 @@ target_include_directories(AgISOVirtualTerminal
 
 target_link_libraries(
   AgISOVirtualTerminal
-  PRIVATE juce::juce_gui_extra juce::juce_audio_basics juce::juce_audio_utils
-          isobus::Isobus isobus::HardwareIntegration isobus::Utility
+  PRIVATE juce::juce_gui_extra
+          juce::juce_audio_basics
+          juce::juce_audio_utils
+          AgISOVTTranslations
+          isobus::Isobus
+          isobus::HardwareIntegration
+          isobus::Utility
   PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags
          cmake_git_version_tracking)
 
@@ -162,6 +190,7 @@ if(AGISOVT_BUILD_POOL_RENDERER)
             juce::juce_audio_utils
             juce::juce_gui_extra
             juce::juce_cryptography
+            AgISOVTTranslations
             isobus::Isobus
             isobus::HardwareIntegration
             isobus::Utility
@@ -218,13 +247,16 @@ if(APPLE)
     BUNDLE DESTINATION . COMPONENT applications)
 else()
   if(UNIX)
-    install(FILES "${CMAKE_SOURCE_DIR}/res/AgISOVirtualTerminal.desktop"
-            DESTINATION share/applications)
+    install(
+      FILES "${CMAKE_SOURCE_DIR}/res/AgISOVirtualTerminal.desktop"
+      DESTINATION share/applications
+      COMPONENT applications)
 
     install(
       FILES "${CMAKE_SOURCE_DIR}/res/AgIsoVT.svg"
       DESTINATION share/icons/hicolor/scalable/apps
-      RENAME AgIsoVT.svg)
+      RENAME AgIsoVT.svg
+      COMPONENT applications)
   endif()
   install(TARGETS AgISOVirtualTerminal RUNTIME DESTINATION bin
                                                COMPONENT applications)
@@ -284,6 +316,12 @@ if(APPLE)
   set(CPACK_SYSTEM_NAME "OSX")
   set(CPACK_PACKAGE_FILE_NAME "${PROJECT_NAME}-${PROJECT_VERSION}")
   set(CPACK_PACKAGE_ICON ${CPACK_NSIS_MUI_ICON})
+endif()
+
+if(UNIX AND NOT APPLE)
+  set(CPACK_INSTALL_CMAKE_PROJECTS
+      "${CMAKE_BINARY_DIR};${PROJECT_NAME};applications;/")
+  set(CPACK_STRIP_FILES ON)
 endif()
 
 # Must be after the last CPACK macros
