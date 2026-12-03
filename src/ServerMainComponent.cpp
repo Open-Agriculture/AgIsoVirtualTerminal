@@ -1931,10 +1931,12 @@ void ServerMainComponent::change_active_softkey_mask(std::shared_ptr<isobus::Vir
 
 void ServerMainComponent::object_pool_parse_finished(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool success)
 {
+	managedWorkingSetIopLoadStateMap.erase(workingSet);
+	workingSetSelector.update_drawn_working_sets(managedWorkingSetList);
+
 	if (success)
 	{
 		rejectedWorkingSets.erase(workingSet);
-		workingSetSelector.update_drawn_working_sets(managedWorkingSetList);
 
 		std::ostringstream nameString;
 		nameString << std::hex << std::setfill('0') << std::setw(16) << workingSet->get_control_function()->get_NAME().get_full_name();
