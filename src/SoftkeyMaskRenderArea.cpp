@@ -6,11 +6,12 @@
 #include "JuceManagedWorkingSetCache.hpp"
 #include "ServerMainComponent.hpp"
 #include "SoftKeyMaskRenderAreaComponent.hpp"
+#include "VTCore.hpp"
 
 #include <algorithm>
 
-SoftKeyMaskRenderAreaComponent::SoftKeyMaskRenderAreaComponent(ServerMainComponent &parentServer) :
-  ownerServer(parentServer)
+SoftKeyMaskRenderAreaComponent::SoftKeyMaskRenderAreaComponent(VTCore &parentServer, ServerMainComponent &parentWindow) :
+  ownerServer(parentServer), ownerWindow(parentWindow)
 {
 	pageBar.onPageChange = [this](int delta) { change_page(delta); };
 	addChildComponent(pageBar);
@@ -92,7 +93,7 @@ void SoftKeyMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobu
 		if (maskChanged || (nullptr == keyUnderPress) || (pressedKeyID != keyUnderPress->get_id()))
 		{
 			pressedKeyBounds = {};
-			ownerServer.release_held_buttons();
+			ownerWindow.release_held_buttons();
 		}
 	}
 	repaint();
@@ -201,7 +202,7 @@ void SoftKeyMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 				                                             activeDataOrAlarmMask->get_id(),
 				                                             keyCode,
 				                                             ownerServer.get_active_working_set()->get_control_function());
-				ownerServer.set_button_held(ownerServer.get_active_working_set(),
+				ownerWindow.set_button_held(ownerServer.get_active_working_set(),
 				                            clickedObject->get_id(),
 				                            activeDataOrAlarmMask->get_id(),
 				                            keyCode,
@@ -232,7 +233,7 @@ void SoftKeyMaskRenderAreaComponent::mouseDrag(const MouseEvent &event)
 	{
 		pressedKeyBounds = {};
 		repaint();
-		ownerServer.release_held_buttons(true);
+		ownerWindow.release_held_buttons(true);
 	}
 }
 
@@ -286,13 +287,13 @@ void SoftKeyMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 				                                             activeDataOrAlarmMask->get_id(),
 				                                             keyCode,
 				                                             ownerServer.get_active_working_set()->get_control_function());
-				ownerServer.set_button_released(ownerServer.get_active_working_set(),
+				ownerWindow.set_button_released(ownerServer.get_active_working_set(),
 				                                clickedObject->get_id(),
 				                                activeDataOrAlarmMask->get_id(),
 				                                keyCode,
 				                                true);
 			}
-			ownerServer.release_held_buttons();
+			ownerWindow.release_held_buttons();
 		}
 	}
 	pressedKeyBounds = {};
