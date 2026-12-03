@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <iomanip>
 #include <sstream>
+#include <string>
 
 NumberComponent::NumberComponent(
   std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) :
@@ -21,6 +22,7 @@ void NumberComponent::paintNumber(Graphics &g, bool enabled)
 {
 	bool strikeThrough = false;
 	std::uint8_t fontWidth = 0;
+	bool isProportional = false;
 	auto vtColour = parentWorkingSet->get_colour(vtObject()->get_background_color());
 	juce::Colour backgroundColour = Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f);
 	juce::Colour drawColour = getLookAndFeel().findColour(ListBox::textColourId);
@@ -46,6 +48,7 @@ void NumberComponent::paintNumber(Graphics &g, bool enabled)
 			strikeThrough = font->get_style(isobus::FontAttributes::FontStyleBits::CrossedOut);
 			fontWidth = font->get_font_width_pixels();
 			prepare_text_painting(g, font, '1', drawColour, backgroundColour);
+			isProportional = font->get_style(isobus::FontAttributes::FontStyleBits::ProportionalFontRendering);
 		}
 	}
 
@@ -72,14 +75,31 @@ void NumberComponent::paintNumber(Graphics &g, bool enabled)
 	if ((0.0 != displayedValue) || !sourceNumber->get_option(isobus::NumberVTObject::Options::DisplayZeroAsBlank))
 	{
 		std::ostringstream valueText;
-		if (sourceNumber->get_option(isobus::NumberVTObject::Options::DisplayLeadingZeros) && (0 != fontWidth))
+		if (sourceNumber->get_option(isobus::NumberVTObject::Options::DisplayLeadingZeros) && (!isProportional) && (0 != fontWidth))
 		{
 			valueText << std::internal << std::setfill('0') << std::setw(sourceNumber->get_width() / fontWidth);
 		}
 		valueText << std::fixed << std::setprecision(sourceNumber->get_number_of_decimals()) << displayedValue;
+		std::string text = valueText.str();
+		const Font numberFont = g.getCurrentFont();
+		const float zeroWidth = (sourceNumber->get_option(isobus::NumberVTObject::Options::DisplayLeadingZeros) && isProportional) ? GlyphArrangement::getStringWidth(numberFont, "0") : 0.0f;
+		if (0.0f < zeroWidth)
+		{
+			// Digits and signs differ in width, so zeros go after the sign for as long as the measured text still fits
+			const float boxWidth = static_cast<float>(sourceNumber->get_width());
+			const std::size_t firstDigit = ('-' == text.front()) ? 1 : 0;
+			const float spare = boxWidth - GlyphArrangement::getStringWidth(numberFont, text);
+			std::size_t zeroCount = (0.0f < spare) ? static_cast<std::size_t>(spare / zeroWidth) : 0;
+			text.insert(firstDigit, zeroCount, '0');
+			while ((0 < zeroCount) && (GlyphArrangement::getStringWidth(numberFont, text) > boxWidth))
+			{
+				text.erase(firstDigit, 1);
+				zeroCount--;
+			}
+		}
 		// Not drawText, which drops glyphs that don't fit; ISO 11783-6 4.6.19.2 clips overflow by pixel
 		GlyphArrangement glyphs;
-		glyphs.addLineOfText(g.getCurrentFont(), valueText.str(), 0.0f, 0.0f);
+		glyphs.addLineOfText(numberFont, text, 0.0f, 0.0f);
 		glyphs.justifyGlyphs(0, glyphs.getNumGlyphs(), 0.0f, 0.0f, static_cast<float>(sourceNumber->get_width()), static_cast<float>(sourceNumber->get_height()), convert_justification(sourceNumber->get_horizontal_justification(), sourceNumber->get_vertical_justification()));
 		glyphs.draw(g);
 

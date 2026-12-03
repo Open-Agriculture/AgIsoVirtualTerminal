@@ -6,6 +6,8 @@
 #include "InputListComponent.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
 
+#include <algorithm>
+
 InputListComponent::InputListComponent(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, isobus::InputList sourceObject) :
   isobus::InputList(sourceObject),
   parentWorkingSet(workingSet)
@@ -24,6 +26,31 @@ void InputListComponent::paintOverChildren(Graphics &g)
 	if (!get_option(Options::Enabled))
 	{
 		g.fillAll(Colour::fromFloatRGBA(0.5f, 0.5f, 0.5f, 0.5f));
+	}
+	else if (get_number_children() > 0)
+	{
+		// Add a chevron and an outline to show that this input has choices
+		const float width = static_cast<float>(getWidth());
+		const float height = static_cast<float>(getHeight());
+		const auto dark = Colour(0xff303030);
+		const float half = std::min({ 5.0f, width / 8.0f, (height - 4.0f) / 2.0f });
+
+		if (half >= 2.5f)
+		{
+			const float centreX = width - half - 5.0f;
+			const float centreY = height / 2.0f;
+			const float drop = half * 0.6f;
+			Path chevron;
+			chevron.startNewSubPath(centreX - half, centreY - drop);
+			chevron.lineTo(centreX, centreY + drop);
+			chevron.lineTo(centreX + half, centreY - drop);
+			g.setColour(Colours::white);
+			g.strokePath(chevron, PathStrokeType(4.0f, PathStrokeType::curved, PathStrokeType::rounded));
+			g.setColour(dark);
+			g.strokePath(chevron, PathStrokeType(2.0f, PathStrokeType::curved, PathStrokeType::rounded));
+		}
+		g.setColour(dark.withAlpha(0.7f));
+		g.drawRoundedRectangle(0.75f, 0.75f, width - 1.5f, height - 1.5f, 3.0f, 1.5f);
 	}
 }
 

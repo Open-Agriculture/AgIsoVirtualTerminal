@@ -14,10 +14,10 @@
 #include "isobus/isobus/isobus_virtual_terminal_server_managed_working_set.hpp"
 
 #include "NumericKeypadComponent.hpp"
+#include "TouchInputListMenu.hpp"
 
 #include "JuceHeader.h"
 
-#include <mutex>
 #include <vector>
 
 class ServerMainComponent;
@@ -32,11 +32,6 @@ public:
 	void on_working_set_disconnect(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
 
 	std::uint16_t abort_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
-
-	void close_aborted_input_dialogs();
-
-	/// @returns The object whose deselection was sent, or NULL_OBJECT_ID
-	std::uint16_t close_input_dialogs();
 
 	void close_replaced_input_dialog(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
 
@@ -79,6 +74,13 @@ private:
 
 	void begin_open_input(std::shared_ptr<isobus::VTObject> object);
 	bool end_open_input();
+	/// @returns The object whose deselection was sent, or NULL_OBJECT_ID
+	std::uint16_t close_input_dialogs();
+	void close_input_modals();
+	void follow_open_input_list();
+	std::unique_ptr<TouchInputListMenu> build_input_list_menu(const std::shared_ptr<isobus::InputList> &list, juce::Rectangle<int> fieldBounds);
+	void show_input_list_menu(std::unique_ptr<TouchInputListMenu> menu, std::shared_ptr<isobus::InputList> list, juce::Rectangle<int> fieldBounds);
+	void end_input_list(const std::shared_ptr<isobus::InputList> &list, const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, int selectedId);
 	void process_deselection_macro(std::shared_ptr<isobus::VTObject> input, std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
 
 	std::shared_ptr<isobus::VTObject> getClickedChildRecursive(std::shared_ptr<isobus::VTObject> object, int x, int y, std::vector<std::uint16_t> path = {});
@@ -88,13 +90,15 @@ private:
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> parentWorkingSet;
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> openInputWorkingSet; ///< Cleared when the VT closes the dialog, so its callback sends nothing
 	std::shared_ptr<isobus::VTObject> openInputObject;
-	std::mutex openInputMutex; ///< abort_input() runs on the CAN thread
-	std::unique_ptr<AlertWindow> inputListModal;
+	std::unique_ptr<TouchInputListMenu> inputListMenu; ///< The touch input list drop down, while it is showing
+	std::shared_ptr<isobus::InputList> inputListObject; ///< The list the drop down is open for
+	std::vector<std::uint16_t> inputListItemIDs; ///< The list's items when the drop down was built
+	int inputListSelectedItemID = 0; ///< The drop down item that shows the list's value
+	juce::Rectangle<int> inputListFieldBounds; ///< Where the list's field was on the screen when the drop down opened
 	std::unique_ptr<AlertWindow> inputNumberModal;
 	std::unique_ptr<AlertWindow> inputStringModal;
 	std::unique_ptr<NumericKeypadComponent> inputNumberKeypad;
 	std::vector<std::shared_ptr<Component>> childComponents;
-	std::vector<std::shared_ptr<Component>> currentModalComponentCache;
 	ServerMainComponent &ownerServer;
 	InputNumberListener inputNumberListener;
 	std::shared_ptr<isobus::WorkingSet> measuredWorkingSetObject;
