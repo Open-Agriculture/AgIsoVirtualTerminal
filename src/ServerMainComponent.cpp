@@ -421,9 +421,9 @@ void ServerMainComponent::timerCallback()
 	}
 
 	// VT version 4 and later repeat a held touch every 200 ms
-	if ((nullptr != pointingWorkingSet) && (versionToReport >= VTVersion::Version4) && isobus::SystemTiming::time_expired_ms(pointingTimestamp_ms, 200))
+	if ((nullptr != pointingWorkingSet) && isobus::SystemTiming::time_expired_ms(pointingTimestamp_ms, 200))
 	{
-		send_pointing_event_message(TouchState::Held);
+		send_pointing_event(KeyActivationCode::ButtonStillHeld);
 	}
 
 	bool hasIopLoadInProgress = false;
@@ -1398,7 +1398,7 @@ void ServerMainComponent::press_pointing_event(std::shared_ptr<isobus::VirtualTe
 	pointingMask = mask;
 	pointingX = x;
 	pointingY = y;
-	send_pointing_event_message(TouchState::Pressed);
+	send_pointing_event(KeyActivationCode::ButtonPressedOrLatched);
 	process_macro(mask, isobus::EventID::OnPointingEventPress, isobus::VirtualTerminalObjectType::DataMask, workingSet);
 }
 
@@ -1409,48 +1409,17 @@ void ServerMainComponent::release_pointing_event()
 		const auto workingSet = pointingWorkingSet;
 		const auto mask = pointingMask;
 
-		// VT version 3 and prior only report the press
-		if (versionToReport >= VTVersion::Version4)
-		{
-			send_pointing_event_message(TouchState::Released);
-		}
+		send_pointing_event(KeyActivationCode::ButtonUnlatchedOrReleased);
 		pointingWorkingSet.reset();
 		pointingMask.reset();
 		process_macro(mask, isobus::EventID::OnPointingEventRelease, isobus::VirtualTerminalObjectType::DataMask, workingSet);
 	}
 }
 
-void ServerMainComponent::send_pointing_event_message(TouchState state)
+void ServerMainComponent::send_pointing_event(KeyActivationCode touchState)
 {
-	std::array<std::uint8_t, isobus::CAN_DATA_LENGTH> buffer;
-	buffer[0] = static_cast<std::uint8_t>(Function::PointingEventMessage);
-	buffer[1] = static_cast<std::uint8_t>(pointingX & 0xFF);
-	buffer[2] = static_cast<std::uint8_t>(pointingX >> 8);
-	buffer[3] = static_cast<std::uint8_t>(pointingY & 0xFF);
-	buffer[4] = static_cast<std::uint8_t>(pointingY >> 8);
-	buffer[5] = 0xFF; // Pressed is implied for VT version 3 and prior
-	buffer[6] = 0xFF;
-	buffer[7] = 0xFF;
-
-	if (versionToReport >= VTVersion::Version4)
-	{
-		buffer[5] = static_cast<std::uint8_t>(state);
-	}
-	if (versionToReport >= VTVersion::Version6)
-	{
-		// Each new message gets a new transaction number
-		buffer[5] |= static_cast<std::uint8_t>(pointingTransactionNumber << 4);
-		pointingTransactionNumber = (pointingTransactionNumber + 1) & 0x0F;
-		buffer[6] = static_cast<std::uint8_t>(pointingMask->get_id() & 0xFF);
-		buffer[7] = static_cast<std::uint8_t>(pointingMask->get_id() >> 8);
-	}
-
-	isobus::CANNetworkManager::CANNetwork.send_can_message(static_cast<std::uint32_t>(isobus::CANLibParameterGroupNumber::VirtualTerminalToECU),
-	                                                       buffer.data(),
-	                                                       isobus::CAN_DATA_LENGTH,
-	                                                       get_internal_control_function(),
-	                                                       pointingWorkingSet->get_control_function(),
-	                                                       get_priority());
+	// The stack leaves out what the reported VT version can't carry
+	send_pointing_event_message(touchState, pointingX, pointingY, pointingMask->get_id(), pointingWorkingSet->get_control_function());
 	pointingTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
 }
 

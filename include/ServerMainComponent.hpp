@@ -344,17 +344,9 @@ private:
 	void stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
 	void send_held_button_activation(const HeldButtonData &button, KeyActivationCode activationCode);
 
-	/// @brief Touch states of the Pointing Event message, VT version 4 and later
-	enum class TouchState : std::uint8_t
-	{
-		Released = 0,
-		Pressed = 1,
-		Held = 2
-	};
-
 	/// @brief Sends the Pointing Event message for the current touch, see ISO 11783-6 H.6
-	/// @param[in] state The touch state to report
-	void send_pointing_event_message(TouchState state);
+	/// @param[in] touchState The touch state to report
+	void send_pointing_event(KeyActivationCode touchState);
 	void clear_iso_data();
 
 	static constexpr int CAN_STATUS_INDICATOR_WIDTH = 150;
@@ -392,7 +384,6 @@ private:
 	std::uint32_t pointingTimestamp_ms = 0;
 	std::uint16_t pointingX = 0;
 	std::uint16_t pointingY = 0;
-	std::uint8_t pointingTransactionNumber = 0;
 	std::set<std::string> loadedNames;
 	std::set<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> rejectedWorkingSets; ///< Their last object pool was rejected, so they are never selected automatically
 	std::uint32_t alarmAckKeyMaskId = isobus::NULL_OBJECT_ID;
