@@ -18,13 +18,11 @@
 #include "SoftKeyMaskComponent.hpp"
 #include "SoftKeyMaskRenderAreaComponent.hpp"
 #include "UpdateChecker.hpp"
-#include "VTSettings.hpp"
+#include "VTCore.hpp"
 #include "VT_NumberComponent.hpp"
-#include "VersionStorage.hpp"
 #include "WorkingSetSelectorComponent.hpp"
 #include "isobus/isobus/isobus_diagnostic_protocol.hpp"
 #include "isobus/isobus/isobus_time_date_interface.hpp"
-#include "isobus/isobus/isobus_virtual_terminal_server.hpp"
 
 #include <filesystem>
 #include <map>
@@ -32,7 +30,7 @@
 
 class ServerMainComponent : public juce::Component
   , public juce::KeyListener
-  , public isobus::VirtualTerminalServer
+  , public VTCoreWindow
   , public Timer
   , public ApplicationCommandTarget
   , public MenuBarModel
@@ -46,75 +44,13 @@ public:
 	                    std::string screenCaptureDir = "");
 	~ServerMainComponent() override;
 
-	bool get_is_enough_memory(std::uint32_t requestedMemory) const override;
-	VTVersion get_version() const override;
-	std::uint8_t get_number_of_navigation_soft_keys() const override;
-	std::uint8_t get_soft_key_descriptor_x_pixel_width() const override;
-	std::uint8_t get_soft_key_descriptor_y_pixel_height() const override;
-	std::uint8_t get_number_of_possible_virtual_soft_keys_in_soft_key_mask() const override;
-	std::uint8_t get_number_of_physical_soft_keys() const override;
-	std::uint16_t get_data_mask_area_size_x_pixels() const override;
-	std::uint16_t get_data_mask_area_size_y_pixels() const override;
-	void suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet,
-	                         std::uint8_t errorCodes,
-	                         std::uint16_t parentIDOfFaultingObject,
-	                         std::uint16_t faultingObjectID,
-	                         std::uint8_t objectPoolErrorCodes) override;
-	SupportedWideCharsErrorCode get_supported_wide_chars(std::uint8_t codePlane,
-	                                                     std::uint16_t firstWideCharInInquiryRange,
-	                                                     std::uint16_t lastWideCharInInquiryRange,
-	                                                     std::uint8_t &numberOfRanges,
-	                                                     std::vector<std::uint8_t> &wideCharRangeArray) override;
+	using KeyActivationCode = isobus::VirtualTerminalBase::KeyActivationCode;
+	using VTVersion = isobus::VirtualTerminalBase::VTVersion;
+
+	void join_parsing_threads();
 
 	bool keyPressed(const juce::KeyPress &key, juce::Component *originatingComponent) override;
 	bool keyStateChanged(bool isKeyDown, juce::Component *originatingComponent) override;
-
-	std::vector<std::array<std::uint8_t, 7>> get_versions(isobus::NAME clientNAME) override;
-	std::vector<std::uint8_t> get_supported_objects() const override;
-
-	/// @brief This function is called when the client wants the server to load a previously stored object pool.
-	/// If there exists in the VT's non-volatile memory an object pool matching the provided version label,
-	/// return it. If one does not exist, return an empty vector.
-	/// @param[in] versionLabel The object pool version to load for the given client NAME
-	/// @param[in] clientNAME The client requesting the object pool
-	/// @returns The requested object pool associated with the version label.
-	std::vector<std::uint8_t> load_version(const std::vector<std::uint8_t> &versionLabel, isobus::NAME clientNAME) override;
-
-	/// @brief This function is called when the client wants the server to save an object pool
-	/// to the VT's non-volatile memory.
-	/// If the object pool is saved successfully, return true, otherwise return false.
-	/// @note This is called once per object pool transfer, in transfer order. The server calls delete_version()
-	/// with the same label first, so each call adds the next component of the version.
-	/// @param[in] objectPool The object pool data to save
-	/// @param[in] versionLabel The object pool version to save for the given client NAME
-	/// @param[in] clientNAME The client requesting the object pool
-	/// @returns The requested object pool associated with the version label.
-	bool save_version(const std::vector<std::uint8_t> &objectPool, const std::vector<std::uint8_t> &versionLabel, isobus::NAME clientNAME) override;
-
-	/// @brief This function is called when the client wants the server to delete a stored object pool.
-	/// All object pool files matching the specified version label should then be deleted from the VT's
-	/// non-volatile storage.
-	/// @param[in] versionLabel The version label for the object pool(s) to delete
-	/// @param[in] clientNAME The NAME of the client that is requesting deletion
-	/// @returns True if the version was deleted from VT non-volatile storage, otherwise false.
-	bool delete_version(const std::vector<std::uint8_t> &versionLabel, isobus::NAME clientNAME) override;
-
-	/// @brief Returns the 32 byte version labels stored for a client
-	std::vector<std::array<std::uint8_t, 32>> get_extended_versions(isobus::NAME clientNAME) override;
-
-	/// @brief This function is called when the client wants the server to delete ALL stored object pools of one label length associated to its NAME.
-	/// @param[in] versionLabelLength 7 for the Delete Version command, 32 for the Extended Delete Version command
-	/// @param[in] clientNAME The NAME of the client that is requesting deletion
-	/// @returns True if all relevant object pools were deleted from VT non-volatile storage, otherwise false.
-	bool delete_all_versions(std::uint8_t versionLabelLength, isobus::NAME clientNAME) override;
-
-	/// @brief Nothing to do, the server deletes the pool and then calls object_pool_deleted()
-	/// @param[in] clientNAME The NAME of the client that is requesting deletion
-	/// @returns Always true
-	bool delete_object_pool(isobus::NAME clientNAME) override;
-
-	/// @brief Stops presenting a working set whose master shut down unexpectedly
-	void handle_unexpected_working_set_shutdown(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, UnexpectedShutdownReason) override;
 
 	/// @brief Draws the working set in the selector, and remembers if its object pool was rejected
 	void object_pool_parse_finished(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool success) override;
@@ -122,17 +58,11 @@ public:
 	/// @brief Activates a working set while none is active
 	void select_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
 
-	/// @brief Stops presenting a working set whose object pool the client deleted
-	void object_pool_deleted(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
-
 	/// @brief Closes the input dialog the working set has open, without taking its value
 	std::uint16_t abort_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
 
-	std::uint8_t get_user_layout_datamask_bg_color() const override;
-	std::uint8_t get_user_layout_softkeymask_bg_color() const override;
-
 	void timerCallback() override;
-	void on_update_needed() override;
+	void request_update() override;
 
 	void paint(juce::Graphics &g) override;
 	void resized() override;
@@ -145,8 +75,6 @@ public:
 	StringArray getMenuBarNames() override;
 	PopupMenu getMenuForIndex(int, const juce::String &) override;
 	void menuItemSelected(int, int) override;
-
-	std::shared_ptr<isobus::ControlFunction> get_client_control_function_for_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) const;
 
 	void change_selected_working_set(std::uint8_t index);
 
@@ -164,7 +92,7 @@ public:
 
 	void identify_vt() override;
 
-	void screen_capture(std::uint8_t item, std::uint8_t path, std::shared_ptr<isobus::ControlFunction> requestor) override;
+	ScreenCaptureResult screen_capture(std::uint8_t item, std::uint8_t path) override;
 
 	static std::string getAppDataDir();
 
@@ -189,10 +117,6 @@ public:
 	/// @brief Returns how much the masks are magnified to fit the window, or 1 when that is turned off. Clients still get the reported size.
 	/// @returns The display scale, where 1.0 is the reported size
 	double display_scale() const;
-
-	/// @brief Returns if object pools drawn for another data mask size should be scaled to the reported size
-	/// @returns true when the pools should be scaled, false to draw them exactly as the working set sent them
-	bool get_scale_pools_to_data_mask() const;
 
 	static constexpr double MINIMUM_WORKING_SET_SELECTOR_SCALE = 0.75; ///< Floor for the picker column's own scale
 
@@ -228,7 +152,8 @@ private:
 		ShowDiagnostics
 	};
 
-	VTSettings vtSettings;
+	VTCore core;
+	VTSettings &vtSettings = core.get_settings();
 
 	class LanguageCommandConfigClosed
 	{
@@ -252,10 +177,7 @@ private:
 
 	static VTVersion get_version_from_setting(std::uint8_t aVersion);
 
-	VersionStorage get_version_storage(isobus::NAME clientNAME) const;
-
 	bool timeAndDateCallback(isobus::TimeDateInterface::TimeAndDate &timeAndDateToPopulate);
-	void transferred_object_pool_parse_start(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const override;
 
 	/// @brief Called when a client or a macro changes an active mask, defers the display change to after the command
 	/// @param[in] affectedWorkingSet The working set whose active mask was changed
@@ -330,13 +252,12 @@ private:
 	void start_can_interface();
 
 	/// @brief Removes a working set from the renderers and the selector, and selects another one if none is active
-	void stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
+	void stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
 	void send_held_button_activation(const HeldButtonData &button, KeyActivationCode activationCode);
 	void clear_iso_data();
 
 	static constexpr int CAN_STATUS_INDICATOR_WIDTH = 150;
 	static constexpr juce::int64 UPDATE_CHECK_INTERVAL_MS = 60LL * 60LL * 1000LL;
-	const std::string ISO_DATA_PATH = "iso_data";
 	std::string screenCaptureDirArgument = "";
 	ASCIILogFile &canLog;
 
@@ -387,7 +308,6 @@ private:
 	juce::Component::SafePointer<ServerMainComponent> wakeTarget{ this }; // Made before the CAN thread starts, as JUCE sets up a weak reference holder without a lock
 	bool alarmAckKeyPressed = false;
 	bool showAckButton = false;
-	bool saveIopBeforeParse = false;
 	bool checkForUpdatesOnStartup = true;
 	bool alwaysOnTop = false;
 	bool fitMasksToWindow = false; ///< Scale the masks to fill the window instead of drawing them at their reported size

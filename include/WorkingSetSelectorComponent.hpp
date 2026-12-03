@@ -17,11 +17,12 @@
 #include <vector>
 
 class ServerMainComponent;
+class VTCore;
 
 class WorkingSetSelectorComponent : public Component
 {
 public:
-	explicit WorkingSetSelectorComponent(ServerMainComponent &server);
+	WorkingSetSelectorComponent(VTCore &server, ServerMainComponent &window);
 
 	void update_drawn_working_sets(std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &managedWorkingSetList);
 
@@ -73,7 +74,8 @@ private:
 		std::vector<std::shared_ptr<Component>> childComponents;
 	};
 	std::vector<SELECTOR_CHILD_OBJECTS_STRUCT> children;
-	ServerMainComponent &parentServer;
+	VTCore &parentServer;
+	ServerMainComponent &parentWindow; ///< The window, for the alarm acknowledge and the working set selection
 	AckButton ackButton;
 	bool ackButtonPressed = false;
 

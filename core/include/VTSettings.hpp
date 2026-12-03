@@ -50,6 +50,7 @@ public:
 	std::uint16_t dataMaskSize = 480; ///< 0 when the menu field is left empty; see get_data_mask_area_size()
 	SoftKeyMaskDimensions softKeys; ///< The soft key layout and key sizes
 	bool scalePoolsToDataMask = false; ///< Scale pools drawn for another data mask size to the reported one
+	bool saveIopBeforeParse = false; ///< Save each transferred object pool to debug.iop before it is parsed
 };
 
 #endif // VT_SETTINGS_HPP

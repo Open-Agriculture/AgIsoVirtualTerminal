@@ -18,6 +18,7 @@
 #include "ServerMainComponent.hpp"
 #include "StringDrawingComponent.hpp"
 #include "TouchInputListMenu.hpp"
+#include "VTCore.hpp"
 #include "isobus/isobus/can_stack_logger.hpp"
 
 constexpr int DESIGNED_MASK_SIZES[] = { 200, 240, 480 };
@@ -220,8 +221,8 @@ static void show_button_pressed(Component &parent, std::uint16_t buttonID, bool 
 	}
 }
 
-DataMaskRenderAreaComponent::DataMaskRenderAreaComponent(ServerMainComponent &parentServer) :
-  ownerServer(parentServer)
+DataMaskRenderAreaComponent::DataMaskRenderAreaComponent(VTCore &parentServer, ServerMainComponent &parentWindow) :
+  ownerServer(parentServer), ownerWindow(parentWindow)
 {
 }
 
@@ -258,7 +259,7 @@ void DataMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobus::
 			const int renderAreaSize = ownerServer.get_data_mask_area_size_x_pixels();
 			designedMaskSize = renderAreaSize;
 
-			if (ownerServer.get_scale_pools_to_data_mask())
+			if (ownerServer.get_settings().scalePoolsToDataMask)
 			{
 				// Measured once per pool, so commands that move objects cannot flip the scale. Switching working sets measures again.
 				if (measuredWorkingSetObject != workingSetObject)
@@ -309,7 +310,7 @@ void DataMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobus::
 		{
 			pressedButtonID = isobus::NULL_OBJECT_ID;
 			pressCancelled = true;
-			ownerServer.release_held_buttons();
+			ownerWindow.release_held_buttons();
 		}
 	}
 	// Rebuilt Buttons start unpressed
@@ -542,7 +543,7 @@ void DataMaskRenderAreaComponent::end_input_list(const std::shared_ptr<isobus::I
 		ownerServer.send_select_input_object_message(list->get_id(), false, false, ownerServer.get_client_control_function_for_working_set(workingSet));
 	}
 	workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
-	ownerServer.repaint_on_next_update();
+	ownerWindow.repaint_on_next_update();
 	process_deselection_macro(list, workingSet);
 	repaint();
 }
@@ -629,7 +630,7 @@ void DataMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 
 						if (false == latchable)
 						{
-							ownerServer.set_button_held(ownerServer.get_active_working_set(), clickedObject->get_id(), activeMask->get_id(), keyCode, false);
+							ownerWindow.set_button_held(ownerServer.get_active_working_set(), clickedObject->get_id(), activeMask->get_id(), keyCode, false);
 							show_button_pressed(*this, pressedButtonID, true);
 						}
 					}
@@ -657,7 +658,7 @@ void DataMaskRenderAreaComponent::mouseDrag(const MouseEvent &event)
 				show_button_pressed(*this, pressedButtonID, false);
 				pressedButtonID = isobus::NULL_OBJECT_ID;
 				pressCancelled = true;
-				ownerServer.release_held_buttons(true);
+				ownerWindow.release_held_buttons(true);
 			}
 		}
 	}
@@ -703,7 +704,7 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 							                                           keyCode,
 							                                           ownerServer.get_active_working_set()->get_control_function());
 							ownerServer.process_macro(clickedObject, isobus::EventID::OnKeyRelease, isobus::VirtualTerminalObjectType::Button, parentWorkingSet);
-							ownerServer.set_button_released(ownerServer.get_active_working_set(),
+							ownerWindow.set_button_released(ownerServer.get_active_working_set(),
 							                                clickedObject->get_id(),
 							                                activeMask->get_id(),
 							                                keyCode,
@@ -1022,7 +1023,7 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 			}
 		}
 	}
-	ownerServer.release_held_buttons();
+	ownerWindow.release_held_buttons();
 }
 
 bool DataMaskRenderAreaComponent::needsRepaint() const
