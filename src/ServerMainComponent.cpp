@@ -2421,18 +2421,18 @@ ServerMainComponent::ScreenCaptureResult ServerMainComponent::screen_capture(std
 	bool ok = true;
 	std::uint8_t error = 0;
 
-	if (static_cast<isobus::VirtualTerminalServer::ScreenCaptureItem>(item) != isobus::VirtualTerminalServer::ScreenCaptureItem::ScreenImage)
+	if (static_cast<VTCore::ScreenCaptureItem>(item) != VTCore::ScreenCaptureItem::ScreenImage)
 	{
 		LOG_WARNING("[VT Server]: Only the 'Screen Image' (0) screen capture item is supported");
 		ok = false;
-		error |= static_cast<std::uint8_t>(isobus::VirtualTerminalServer::ScreenCaptureResponseErrorBit::UnsupportedItemRequest);
+		error |= static_cast<std::uint8_t>(VTCore::ScreenCaptureResponseErrorBit::UnsupportedItemRequest);
 	}
 
-	if (static_cast<isobus::VirtualTerminalServer::ScreenCapturePath>(path) != isobus::VirtualTerminalServer::ScreenCapturePath::VT_StorageOrRemovableMedia)
+	if (static_cast<VTCore::ScreenCapturePath>(path) != VTCore::ScreenCapturePath::VT_StorageOrRemovableMedia)
 	{
 		LOG_WARNING("[VT Server]: Only 'VT accessible storage/removable media' (1) screen capture path is supported");
 		ok = false;
-		error |= static_cast<std::uint8_t>(isobus::VirtualTerminalServer::ScreenCaptureResponseErrorBit::UnsupportedPathRequest);
+		error |= static_cast<std::uint8_t>(VTCore::ScreenCaptureResponseErrorBit::UnsupportedPathRequest);
 	}
 
 	if (!saveDir.exists())
@@ -2441,7 +2441,7 @@ ServerMainComponent::ScreenCaptureResult ServerMainComponent::screen_capture(std
 		{
 			LOG_ERROR("[VT Server]: Failed to create screen capture directory: %s", saveDir.getFullPathName().toStdString().c_str());
 			ok = false;
-			error |= static_cast<std::uint8_t>(isobus::VirtualTerminalServer::ScreenCaptureResponseErrorBit::RemovableMediaUnavailable);
+			error |= static_cast<std::uint8_t>(VTCore::ScreenCaptureResponseErrorBit::RemovableMediaUnavailable);
 		}
 	}
 
@@ -2449,7 +2449,7 @@ ServerMainComponent::ScreenCaptureResult ServerMainComponent::screen_capture(std
 	{
 		LOG_ERROR("[VT Server]: The screen capture path is not a directory: %s", saveDir.getFullPathName().toStdString().c_str());
 		ok = false;
-		error |= static_cast<std::uint8_t>(isobus::VirtualTerminalServer::ScreenCaptureResponseErrorBit::RemovableMediaUnavailable);
+		error |= static_cast<std::uint8_t>(VTCore::ScreenCaptureResponseErrorBit::RemovableMediaUnavailable);
 	}
 
 	if (!ok)
@@ -2473,7 +2473,7 @@ ServerMainComponent::ScreenCaptureResult ServerMainComponent::screen_capture(std
 
 	if (saveFileIndex >= 99999)
 	{
-		error = static_cast<std::uint8_t>(isobus::VirtualTerminalServer::ScreenCaptureResponseErrorBit::RemovableMediaUnavailable);
+		error = static_cast<std::uint8_t>(VTCore::ScreenCaptureResponseErrorBit::RemovableMediaUnavailable);
 		return { error, 0 };
 	}
 
@@ -2496,7 +2496,7 @@ ServerMainComponent::ScreenCaptureResult ServerMainComponent::screen_capture(std
 		ok = false;
 	}
 
-	error = ok ? 0 : static_cast<std::uint8_t>(isobus::VirtualTerminalServer::ScreenCaptureResponseErrorBit::AnyOtherError);
+	error = ok ? 0 : static_cast<std::uint8_t>(VTCore::ScreenCaptureResponseErrorBit::AnyOtherError);
 	return { error, static_cast<std::uint16_t>(saveFileIndex) };
 }
 
