@@ -19,11 +19,12 @@
 #include <vector>
 
 class ServerMainComponent;
+class VTCore;
 
 class SoftKeyMaskRenderAreaComponent : public Component
 {
 public:
-	SoftKeyMaskRenderAreaComponent(ServerMainComponent &parentServer);
+	SoftKeyMaskRenderAreaComponent(VTCore &parentServer, ServerMainComponent &parentWindow);
 
 	void on_change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced = false);
 
@@ -59,7 +60,8 @@ private:
 
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> parentWorkingSet;
 	std::vector<std::shared_ptr<Component>> childComponents;
-	ServerMainComponent &ownerServer;
+	VTCore &ownerServer;
+	ServerMainComponent &ownerWindow; ///< The window, for the held button state and the repaint request
 	SoftKeyPageBar pageBar;
 	juce::Rectangle<int> pressedKeyBounds;
 	std::uint16_t pressedKeyID = isobus::NULL_OBJECT_ID;
