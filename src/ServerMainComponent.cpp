@@ -1399,7 +1399,8 @@ bool ServerMainComponent::can_report_focus(std::shared_ptr<isobus::VTObject> obj
 
 void ServerMainComponent::focus_touched_object(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::shared_ptr<isobus::VTObject> object, bool openForInput)
 {
-	if ((nullptr == workingSet) || (nullptr == object))
+	// Below VT version 4 a Button or Key can't be selected, so the focus stays where it is
+	if ((nullptr == workingSet) || (!can_report_focus(object)))
 	{
 		return;
 	}
@@ -1426,7 +1427,7 @@ void ServerMainComponent::focus_touched_object(std::shared_ptr<isobus::VirtualTe
 	touchedFocusWorkingSet = workingSet;
 	touchedFocusObjectID = object->get_id();
 
-	if ((focusMoved || openForInput) && can_report_focus(object))
+	if (focusMoved || openForInput)
 	{
 		send_select_input_object_message(object->get_id(), true, openForInput, destination);
 	}

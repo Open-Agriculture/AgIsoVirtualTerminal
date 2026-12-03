@@ -500,6 +500,7 @@ private:
 
 	void render_working_set(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
 	{
+		renderedWorkingSet = workingSet;
 		for (const auto &entry : workingSet->get_object_tree())
 		{
 			const auto id = entry.first;
@@ -643,7 +644,12 @@ private:
 	void paint_with_focus(Graphics &g, Component &component) const
 	{
 		component.paintEntireComponent(g, true);
-		FocusFrame::paint(g, component, focusObjectID);
+		auto mask = dynamic_cast<isobus::VTObject *>(&component);
+		if ((nullptr != mask) && (nullptr != renderedWorkingSet))
+		{
+			auto vtColour = renderedWorkingSet->get_colour(mask->get_background_color());
+			FocusFrame::paint(g, component, focusObjectID, Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
+		}
 	}
 
 	void paint_screen(Graphics &g, Component &mask, Component *softKeyMask, Colour softKeyBackground, int pageCount)
@@ -913,6 +919,7 @@ private:
 	const Colour background;
 	ErrorCollector &collector;
 	std::uint16_t focusObjectID = isobus::NULL_OBJECT_ID;
+	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> renderedWorkingSet; ///< Its colour table gives the masks' background colours
 	const SoftKeyMaskDimensions dimensions; // the VT's defaults
 	File directory;
 	Array<var> images;

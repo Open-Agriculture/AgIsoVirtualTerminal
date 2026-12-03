@@ -588,7 +588,9 @@ void DataMaskRenderAreaComponent::paintOverChildren(Graphics &g)
 {
 	if (nullptr != parentWorkingSet)
 	{
-		FocusFrame::paint(g, *this, parentWorkingSet->get_object_focus());
+		auto activeMask = parentWorkingSet->get_object_by_id(activeMaskID);
+		auto vtColour = parentWorkingSet->get_colour((nullptr != activeMask) ? activeMask->get_background_color() : 0);
+		FocusFrame::paint(g, *this, parentWorkingSet->get_object_focus(), Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
 	}
 }
 

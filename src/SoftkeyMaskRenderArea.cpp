@@ -151,9 +151,10 @@ void SoftKeyMaskRenderAreaComponent::paintOverChildren(Graphics &g)
 		g.drawRect(pressedKeyBounds.expanded(PRESSED_RING_WIDTH), PRESSED_RING_WIDTH);
 	}
 
-	if (nullptr != parentWorkingSet)
+	if ((nullptr != parentWorkingSet) && (!childComponents.empty()))
 	{
-		FocusFrame::paint(g, *this, parentWorkingSet->get_object_focus());
+		auto vtColour = parentWorkingSet->get_colour(std::static_pointer_cast<SoftKeyMaskComponent>(childComponents.front())->get_background_color());
+		FocusFrame::paint(g, *this, parentWorkingSet->get_object_focus(), Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
 	}
 }
 
@@ -191,10 +192,6 @@ void SoftKeyMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 			auto relativeEvent = event.getEventRelativeTo(this);
 			auto clickedObject = getClickedChildRecursive(softkeyMask, relativeEvent.getMouseDownX(), relativeEvent.getMouseDownY());
 
-			if ((nullptr != clickedObject) && (isobus::VirtualTerminalObjectType::Key == clickedObject->get_object_type()))
-			{
-				ownerServer.focus_touched_object(parentWorkingSet, clickedObject, false);
-			}
 			ownerServer.process_macro(clickedObject, isobus::EventID::OnKeyPress, isobus::VirtualTerminalObjectType::Key, parentWorkingSet);
 
 			std::uint8_t keyCode = 1;
