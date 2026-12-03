@@ -10,6 +10,7 @@
 #ifndef SERVER_MAIN_COMPONENT_HPP
 #define SERVER_MAIN_COMPONENT_HPP
 
+#include "ASCIILogFile.hpp"
 #include "ConfigureHardwareWindow.hpp"
 #include "DataMaskRenderAreaComponent.hpp"
 #include "DiagnosticsWindow.hpp"
@@ -39,7 +40,7 @@ public:
 	ServerMainComponent(std::shared_ptr<isobus::InternalControlFunction> serverControlFunction,
 	                    std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> &canDrivers,
 	                    std::shared_ptr<ValueTree> settings,
-	                    const std::string &canLogPath_,
+	                    ASCIILogFile &canLog_,
 	                    std::uint8_t vtNumberArg = 0,
 	                    std::string screenCaptureDir = "");
 	~ServerMainComponent() override;
@@ -55,7 +56,11 @@ public:
 	std::uint8_t get_physical_soft_key_columns() const;
 	std::uint16_t get_data_mask_area_size_x_pixels() const override;
 	std::uint16_t get_data_mask_area_size_y_pixels() const override;
-	void suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSetWithError) override;
+	void suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet,
+	                         std::uint8_t errorCodes,
+	                         std::uint16_t parentIDOfFaultingObject,
+	                         std::uint16_t faultingObjectID,
+	                         std::uint8_t objectPoolErrorCodes) override;
 	SupportedWideCharsErrorCode get_supported_wide_chars(std::uint8_t codePlane,
 	                                                     std::uint16_t firstWideCharInInquiryRange,
 	                                                     std::uint16_t lastWideCharInInquiryRange,
@@ -128,6 +133,7 @@ public:
 	std::uint8_t get_user_layout_softkeymask_bg_color() const override;
 
 	void timerCallback() override;
+	void on_update_needed() override;
 
 	void paint(juce::Graphics &g) override;
 	void resized() override;
@@ -262,7 +268,7 @@ private:
 	bool timeAndDateCallback(isobus::TimeDateInterface::TimeAndDate &timeAndDateToPopulate);
 	void transferred_object_pool_parse_start(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const override;
 
-	/// @brief Called when a client changes its active mask, from the CAN thread or, for a macro, the message thread
+	/// @brief Called when a client or a macro changes an active mask, defers the display change to after the command
 	/// @param[in] affectedWorkingSet The working set whose active mask was changed
 	/// @param[in] workingSet The working set object ID
 	/// @param[in] newMask The new active data or alarm mask
@@ -273,7 +279,7 @@ private:
 	/// @param[in] newMask The new active data or alarm mask
 	void change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t newMask);
 
-	/// @brief Called from the CAN thread when a client changes a soft key mask, hands the change to the message thread
+	/// @brief Called when a client or a macro changes a soft key mask, defers the display change to after the command
 	/// @param[in] affectedWorkingSet The working set whose mask was changed
 	/// @param[in] mask The data or alarm mask that was given a new soft key mask
 	/// @param[in] newSoftKeyMask The new soft key mask
@@ -311,6 +317,9 @@ private:
 	bool is_active_alarm_mask() const;
 	void update_ack_button_visibility();
 	void check_load_settings(std::shared_ptr<ValueTree> settings);
+
+	/// @brief Fills in the ISO 11783-12 identification messages and functionalities
+	void configure_diagnostic_protocol();
 
 	/// @brief Asks GitHub if a newer release is available and tells the user if there is one
 	/// @param[in] reportWhenUpToDate If true, also show a message when this is already the latest release
@@ -352,7 +361,7 @@ private:
 	static constexpr juce::int64 UPDATE_CHECK_INTERVAL_MS = 60LL * 60LL * 1000LL;
 	const std::string ISO_DATA_PATH = "iso_data";
 	std::string screenCaptureDirArgument = "";
-	std::string canLogPath;
+	ASCIILogFile &canLog;
 
 	juce::ApplicationCommandManager mCommandManager;
 	UpdateChecker updateChecker;
@@ -394,6 +403,9 @@ private:
 	int alarmAckKeyCode = juce::KeyPress::escapeKey;
 	juce::int64 lastUpdateCheck = 0;
 	juce::String skippedUpdateVersion;
+	juce::String ecuPartNumber = "AgIsoVirtualTerminal";
+	juce::String ecuSerialNumber; ///< Generated on the first start, so it is unique per install
+	juce::String ecuHardwareId = "Generic";
 	std::uint8_t vtNumber = 1; // VT number in the range of 1-32
 	std::uint8_t numberOfPoolsToRender = 0;
 	VTVersion versionToReport = VTVersion::Version5;
@@ -402,6 +414,7 @@ private:
 	bool canInterfaceRunning = false;
 	bool autostart = false;
 	bool hasStartBeenCalled = false;
+	juce::Component::SafePointer<ServerMainComponent> wakeTarget{ this }; // Made before the CAN thread starts, as JUCE sets up a weak reference holder without a lock
 	bool alarmAckKeyPressed = false;
 	bool showAckButton = false;
 	bool saveIopBeforeParse = false;
