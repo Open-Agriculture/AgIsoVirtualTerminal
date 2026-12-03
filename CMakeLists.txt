@@ -21,6 +21,8 @@ if(MSVC)
   add_compile_options(/MP)
 endif()
 
+option(AGISOVT_BUILD_TESTS "Build the VT's unit tests" OFF)
+
 set(JUCE_WEB_BROWSER OFF)
 set(BUILD_TESTING OFF)
 
@@ -42,6 +44,10 @@ elseif(APPLE)
   set(CAN_DRIVER "MacCANPCAN")
 else()
   set(CAN_DRIVER "SocketCAN")
+endif()
+
+if(AGISOVT_BUILD_TESTS)
+  list(APPEND CAN_DRIVER "VirtualCAN")
 endif()
 
 find_package(JUCE MODULE)
@@ -200,7 +206,6 @@ if(AGISOVT_BUILD_POOL_RENDERER)
     PUBLIC juce::juce_recommended_config_flags)
 endif()
 
-option(AGISOVT_BUILD_TESTS "Build the VT's unit tests" OFF)
 if(AGISOVT_BUILD_TESTS)
   enable_testing()
   add_subdirectory(test)

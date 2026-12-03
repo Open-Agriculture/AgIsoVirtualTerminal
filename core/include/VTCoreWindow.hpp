@@ -9,10 +9,13 @@
 #ifndef VT_CORE_WINDOW_HPP
 #define VT_CORE_WINDOW_HPP
 
+#include "isobus/isobus/isobus_virtual_terminal_objects.hpp"
 #include "isobus/isobus/isobus_virtual_terminal_server_managed_working_set.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <vector>
 
 /// @brief What the VT core asks of the window that draws the working sets and takes the user's input
 class VTCoreWindow
@@ -45,18 +48,48 @@ public:
 	/// @returns The error bits and the number of the saved image
 	virtual ScreenCaptureResult screen_capture(std::uint8_t item, std::uint8_t path) = 0;
 
-	/// @brief Draws the working set in the selector, and remembers if its object pool was rejected
-	/// @param[in] workingSet The working set whose object pool was parsed
-	/// @param[in] success True if the object pool was accepted
-	virtual void object_pool_parse_finished(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool success) = 0;
+	/// @brief Draws the new active data or alarm mask of a working set
+	/// @param[in] workingSet The working set whose mask is shown
+	/// @param[in] maskReplaced True if the mask on screen is a different one from before
+	virtual void show_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced) = 0;
 
-	/// @brief Activates a working set while none is active
-	/// @param[in] workingSet The working set to activate
-	virtual void select_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) = 0;
+	/// @brief Draws the new active soft key mask of a working set
+	/// @param[in] workingSet The working set whose soft keys are shown
+	/// @param[in] maskReplaced True if the soft key mask on screen is a different one from before
+	virtual void show_active_soft_key_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced) = 0;
 
-	/// @brief Removes a working set from the renderers and the selector, and selects another one if none is active
+	/// @brief Empties the mask areas, as no working set is active anymore
+	virtual void working_set_cleared() = 0;
+
+	/// @brief Redraws the active working set's data mask and soft key mask from their objects
+	virtual void repaint_data_and_soft_key_mask() = 0;
+
+	/// @brief Redraws the working set selector from the list of managed working sets
+	/// @param[in] workingSets The working sets the server manages
+	virtual void update_drawn_working_sets(std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &workingSets) = 0;
+
+	/// @brief Closes the input dialog of a working set whose object pool was replaced, if its input is gone
+	/// @param[in] workingSet The working set whose object pool was replaced
+	virtual void close_replaced_input_dialog(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) = 0;
+
+	/// @brief Forgets what the mask areas keep of a working set that is gone
 	/// @param[in] workingSet The working set that is gone
-	virtual void stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) = 0;
+	virtual void on_working_set_disconnect(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) = 0;
+
+	/// @brief Releases the buttons of a working set that are held down, as held buttons are still kept by the window
+	/// @param[in] workingSet The working set that is gone
+	virtual void release_held_buttons(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) = 0;
+
+	/// @brief Shows the acknowledge button when the active mask is an alarm mask and the setting asks for it
+	virtual void update_ack_button_visibility() = 0;
+
+	/// @brief Plays the alarm clip of the signal, replacing the one that is playing
+	/// @param[in] signal The acoustic signal of the alarm mask now shown, None when no alarm is shown
+	virtual void set_alarm_sound(isobus::AlarmMask::AcousticSignal signal) = 0;
+
+	/// @brief Runs the work later on the thread that owns the core, unless the window is gone by then
+	/// @param[in] work What to run
+	virtual void post(std::function<void()> work) = 0;
 };
 
 #endif // VT_CORE_WINDOW_HPP
