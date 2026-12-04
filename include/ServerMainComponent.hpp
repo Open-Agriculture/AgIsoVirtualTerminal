@@ -62,7 +62,6 @@ public:
 	void update_drawn_working_sets(std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &workingSets) override;
 	void close_replaced_input_dialog(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
 	void on_working_set_disconnect(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
-	void release_held_buttons(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
 	void update_ack_button_visibility() override;
 	void set_alarm_sound(isobus::AlarmMask::AcousticSignal signal) override;
 	void post(std::function<void()> work) override;
@@ -81,14 +80,6 @@ public:
 	StringArray getMenuBarNames() override;
 	PopupMenu getMenuForIndex(int, const juce::String &) override;
 	void menuItemSelected(int, int) override;
-
-	void send_alarm_ack_command(isobus::VirtualTerminalBase::KeyActivationCode activationCode);
-
-	void set_button_held(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey);
-	void set_button_released(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey);
-	void release_held_buttons(bool aborted = false);
-
-	void repaint_on_next_update();
 
 	void save_settings();
 
@@ -167,18 +158,6 @@ private:
 	};
 	friend class LanguageCommandConfigClosed;
 
-	struct HeldButtonData
-	{
-		HeldButtonData(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey);
-		bool operator==(const HeldButtonData &other) const;
-		std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> associatedWorkingSet;
-		std::uint32_t timestamp_ms;
-		std::uint16_t buttonObjectID;
-		std::uint16_t activeMaskObjectID;
-		std::uint8_t buttonKeyCode;
-		bool isSoftKey;
-	};
-
 	static VTVersion get_version_from_setting(std::uint8_t aVersion);
 
 	bool timeAndDateCallback(isobus::TimeDateInterface::TimeAndDate &timeAndDateToPopulate);
@@ -223,7 +202,6 @@ private:
 	/// @brief Starts the CAN interface, and stops it again with an alert if a channel could not be opened
 	void start_can_interface();
 
-	void send_held_button_activation(const HeldButtonData &button, KeyActivationCode activationCode);
 	void clear_iso_data();
 
 	static constexpr int CAN_STATUS_INDICATOR_WIDTH = 150;
@@ -252,10 +230,7 @@ private:
 	std::unique_ptr<AlertWindow> popupMenu;
 	std::unique_ptr<ConfigureHardwareWindow> configureHardwareWindow;
 	std::unique_ptr<DiagnosticsWindow> diagnosticsWindow;
-	std::shared_ptr<isobus::ControlFunction> alarmAckKeyWs;
 	std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> &parentCANDrivers;
-	std::vector<HeldButtonData> heldButtons;
-	std::uint32_t alarmAckKeyMaskId = isobus::NULL_OBJECT_ID;
 	int alarmAckKeyCode = juce::KeyPress::escapeKey;
 	juce::int64 lastUpdateCheck = 0;
 	juce::String skippedUpdateVersion;
