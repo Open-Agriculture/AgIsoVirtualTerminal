@@ -25,8 +25,8 @@
 #include "isobus/isobus/isobus_time_date_interface.hpp"
 
 #include <filesystem>
-#include <map>
-#include <set>
+#include <functional>
+#include <vector>
 
 class ServerMainComponent : public juce::Component
   , public juce::KeyListener
@@ -52,14 +52,20 @@ public:
 	bool keyPressed(const juce::KeyPress &key, juce::Component *originatingComponent) override;
 	bool keyStateChanged(bool isKeyDown, juce::Component *originatingComponent) override;
 
-	/// @brief Draws the working set in the selector, and remembers if its object pool was rejected
-	void object_pool_parse_finished(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool success) override;
-
-	/// @brief Activates a working set while none is active
-	void select_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
-
 	/// @brief Closes the input dialog the working set has open, without taking its value
 	std::uint16_t abort_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
+
+	void show_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced) override;
+	void show_active_soft_key_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced) override;
+	void working_set_cleared() override;
+	void repaint_data_and_soft_key_mask() override;
+	void update_drawn_working_sets(std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &workingSets) override;
+	void close_replaced_input_dialog(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
+	void on_working_set_disconnect(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
+	void release_held_buttons(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
+	void update_ack_button_visibility() override;
+	void set_alarm_sound(isobus::AlarmMask::AcousticSignal signal) override;
+	void post(std::function<void()> work) override;
 
 	void timerCallback() override;
 	void request_update() override;
@@ -75,8 +81,6 @@ public:
 	StringArray getMenuBarNames() override;
 	PopupMenu getMenuForIndex(int, const juce::String &) override;
 	void menuItemSelected(int, int) override;
-
-	void change_selected_working_set(std::uint8_t index);
 
 	void send_alarm_ack_command(isobus::VirtualTerminalBase::KeyActivationCode activationCode);
 
@@ -179,29 +183,6 @@ private:
 
 	bool timeAndDateCallback(isobus::TimeDateInterface::TimeAndDate &timeAndDateToPopulate);
 
-	/// @brief Called when a client or a macro changes an active mask, defers the display change to after the command
-	/// @param[in] affectedWorkingSet The working set whose active mask was changed
-	/// @param[in] workingSet The working set object ID
-	/// @param[in] newMask The new active data or alarm mask
-	void on_change_active_mask_callback(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t workingSet, std::uint16_t newMask);
-
-	/// @brief Shows the new active mask, or the alarm that outranks it. Runs on the message thread.
-	/// @param[in] affectedWorkingSet The working set whose active mask was changed
-	/// @param[in] newMask The new active data or alarm mask
-	void change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t newMask);
-
-	/// @brief Called when a client or a macro changes a soft key mask, defers the display change to after the command
-	/// @param[in] affectedWorkingSet The working set whose mask was changed
-	/// @param[in] mask The data or alarm mask that was given a new soft key mask
-	/// @param[in] newSoftKeyMask The new soft key mask
-	void on_change_active_softkey_mask_callback(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t mask, std::uint16_t newSoftKeyMask);
-
-	/// @brief Redraws the soft keys when the changed mask is the one on screen. Runs on the message thread.
-	/// @param[in] affectedWorkingSet The working set whose mask was changed
-	/// @param[in] mask The data or alarm mask that was given a new soft key mask
-	/// @param[in] newSoftKeyMask The new soft key mask
-	void change_active_softkey_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t mask, std::uint16_t newSoftKeyMask);
-
 	/// @brief Restores the window position, size and maximised state which were saved the last
 	/// time the program ran.
 	/// @attention Like the always on top setting, this cannot be done during construction,
@@ -218,15 +199,6 @@ private:
 	/// not inside its window yet at that point.
 	void apply_always_on_top();
 
-	bool can_show_alarm(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const;
-	void record_alarm_activation(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, std::uint16_t mask);
-	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> get_highest_priority_alarm_working_set() const;
-	void show_highest_priority_alarm();
-	void clear_active_working_set();
-	void update_alarm_sound();
-	void repaint_data_and_soft_key_mask();
-	bool is_active_alarm_mask() const;
-	void update_ack_button_visibility();
 	void check_load_settings(std::shared_ptr<ValueTree> settings);
 
 	/// @brief Fills in the ISO 11783-12 identification messages and functionalities
@@ -251,8 +223,6 @@ private:
 	/// @brief Starts the CAN interface, and stops it again with an alert if a channel could not be opened
 	void start_can_interface();
 
-	/// @brief Removes a working set from the renderers and the selector, and selects another one if none is active
-	void stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
 	void send_held_button_activation(const HeldButtonData &button, KeyActivationCode activationCode);
 	void clear_iso_data();
 
@@ -285,13 +255,7 @@ private:
 	std::shared_ptr<isobus::ControlFunction> alarmAckKeyWs;
 	std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> &parentCANDrivers;
 	std::vector<HeldButtonData> heldButtons;
-	std::set<std::string> loadedNames;
-	std::set<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> rejectedWorkingSets; ///< Their last object pool was rejected, so they are never selected automatically
 	std::uint32_t alarmAckKeyMaskId = isobus::NULL_OBJECT_ID;
-	std::map<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>, std::pair<std::uint16_t, std::uint32_t>> alarmActivationOrder; ///< Active alarm mask and activation number per working set, for priority ties
-	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> lastDataMaskWorkingSet;
-	std::shared_ptr<isobus::VTObject> soundedAlarmMask;
-	std::uint32_t nextAlarmActivation = 0;
 	int alarmAckKeyCode = juce::KeyPress::escapeKey;
 	juce::int64 lastUpdateCheck = 0;
 	juce::String skippedUpdateVersion;

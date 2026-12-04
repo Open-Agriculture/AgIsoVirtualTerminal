@@ -5,53 +5,190 @@
 *******************************************************************************/
 #include "VTCore.hpp"
 
+#include "VersionStorage.hpp"
+#include "isobus/hardware_integration/can_hardware_interface.hpp"
+#include "isobus/hardware_integration/virtual_can_plugin.hpp"
 #include "isobus/isobus/can_network_manager.hpp"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <random>
 #include <string>
 #include <system_error>
+#include <thread>
+#include <utility>
 #include <vector>
 
 using Bytes = std::vector<std::uint8_t>;
+using WorkingSetPtr = std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>;
 
 const Bytes LABEL_7 = { 'M', 'y', 'P', 'o', 'o', 'l', '1' };
 const isobus::NAME SERVER_NAME{ 0x8000000000000000ULL };
 
-class FakeWindow : public VTCoreWindow
+// clang-format off
+const Bytes TEST_POOL = {
+	// Working Set 0: selectable, active mask 1000, no children, macros or languages
+	0x00, 0x00, 0x00, 0x00, 0x01, 0xE8, 0x03, 0x00, 0x00, 0x00,
+	// Data Mask 1000: no soft key mask, no children or macros
+	0xE8, 0x03, 0x01, 0x00, 0xFF, 0xFF, 0x00, 0x00,
+	// Alarm Mask 2000: high priority, highest acoustic signal, no soft key mask, children or macros
+	0xD0, 0x07, 0x02, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,
+	// Alarm Mask 2001: high priority, medium acoustic signal
+	0xD1, 0x07, 0x02, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x00, 0x00,
+	// Alarm Mask 2002: high priority, highest acoustic signal
+	0xD2, 0x07, 0x02, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,
+	// Soft Key Mask 3000: no keys or macros
+	0xB8, 0x0B, 0x04, 0x00, 0x00, 0x00
+};
+// clang-format on
+
+class RecordingWindow : public VTCoreWindow
 {
 public:
+	struct Call
+	{
+		std::string name;
+		WorkingSetPtr workingSet;
+		std::uint32_t value; ///< The bool, signal or object ID that came with the call
+	};
+
 	void request_update() override
 	{
+		updateRequests++;
 	}
 
-	std::uint16_t abort_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>) override
+	std::uint16_t abort_input(WorkingSetPtr workingSet) override
 	{
-		return isobus::NULL_OBJECT_ID;
+		record("abort_input", workingSet, abortedObjectID);
+		return abortedObjectID;
 	}
 
 	void identify_vt() override
 	{
+		record("identify_vt");
 	}
 
 	ScreenCaptureResult screen_capture(std::uint8_t, std::uint8_t) override
 	{
+		record("screen_capture");
 		return { 0, 0 };
 	}
 
-	void object_pool_parse_finished(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>, bool) override
+	void show_active_mask(WorkingSetPtr workingSet, bool maskReplaced) override
 	{
+		record("show_active_mask", workingSet, maskReplaced);
 	}
 
-	void select_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>) override
+	void show_active_soft_key_mask(WorkingSetPtr workingSet, bool maskReplaced) override
 	{
+		record("show_active_soft_key_mask", workingSet, maskReplaced);
 	}
 
-	void stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>) override
+	void working_set_cleared() override
 	{
+		record("working_set_cleared");
+	}
+
+	void repaint_data_and_soft_key_mask() override
+	{
+		record("repaint_data_and_soft_key_mask");
+	}
+
+	void update_drawn_working_sets(std::vector<WorkingSetPtr> &workingSets) override
+	{
+		drawnWorkingSets = workingSets;
+		record("update_drawn_working_sets", nullptr, static_cast<std::uint32_t>(workingSets.size()));
+	}
+
+	void close_replaced_input_dialog(WorkingSetPtr workingSet) override
+	{
+		record("close_replaced_input_dialog", workingSet);
+	}
+
+	void on_working_set_disconnect(WorkingSetPtr workingSet) override
+	{
+		record("on_working_set_disconnect", workingSet);
+	}
+
+	void release_held_buttons(WorkingSetPtr workingSet) override
+	{
+		record("release_held_buttons", workingSet);
+	}
+
+	void update_ack_button_visibility() override
+	{
+		record("update_ack_button_visibility");
+	}
+
+	void set_alarm_sound(isobus::AlarmMask::AcousticSignal signal) override
+	{
+		record("set_alarm_sound", nullptr, static_cast<std::uint32_t>(signal));
+	}
+
+	void post(std::function<void()> work) override
+	{
+		posted.push_back(std::move(work));
+	}
+
+	void run_posted()
+	{
+		while (!posted.empty())
+		{
+			std::vector<std::function<void()>> work;
+			work.swap(posted);
+			for (const auto &item : work)
+			{
+				item();
+			}
+		}
+	}
+
+	std::size_t count(const std::string &name) const
+	{
+		return static_cast<std::size_t>(std::count_if(calls.begin(), calls.end(), [&name](const Call &call) { return name == call.name; }));
+	}
+
+	std::size_t count(const std::string &name, const WorkingSetPtr &workingSet) const
+	{
+		return static_cast<std::size_t>(std::count_if(calls.begin(), calls.end(), [&](const Call &call) { return (name == call.name) && (workingSet == call.workingSet); }));
+	}
+
+	std::ptrdiff_t index_of(const std::string &name, const WorkingSetPtr &workingSet) const
+	{
+		const auto position = std::find_if(calls.begin(), calls.end(), [&](const Call &call) { return (name == call.name) && (workingSet == call.workingSet); });
+		return (calls.end() == position) ? -1 : (position - calls.begin());
+	}
+
+	std::vector<std::uint32_t> values_of(const std::string &name) const
+	{
+		std::vector<std::uint32_t> values;
+		for (const auto &call : calls)
+		{
+			if (name == call.name)
+			{
+				values.push_back(call.value);
+			}
+		}
+		return values;
+	}
+
+	std::vector<Call> calls;
+	std::vector<WorkingSetPtr> drawnWorkingSets; ///< The list the last update_drawn_working_sets call got
+	std::vector<std::function<void()>> posted;
+	std::uint16_t abortedObjectID = isobus::NULL_OBJECT_ID;
+	std::atomic<std::uint32_t> updateRequests{ 0 }; ///< The only call that comes from the CAN thread
+
+private:
+	void record(const std::string &name, WorkingSetPtr workingSet = nullptr, std::uint32_t value = 0)
+	{
+		calls.push_back({ name, std::move(workingSet), value });
 	}
 };
 
@@ -68,7 +205,7 @@ protected:
 	}
 
 	std::filesystem::path appData = std::filesystem::path(testing::TempDir()) / ("agisovt_tests_" + std::to_string(std::random_device{}()));
-	FakeWindow window;
+	RecordingWindow window;
 	std::shared_ptr<isobus::InternalControlFunction> serverControlFunction = isobus::CANNetworkManager::CANNetwork.create_internal_control_function(SERVER_NAME, 0);
 	VTCore core{ serverControlFunction, window, appData };
 	isobus::NAME clientNAME{ 0xA00082000F01ABCDULL };
@@ -100,4 +237,344 @@ TEST_F(VTCoreTests, StoresAndLoadsAVersionUnderIsoData)
 	ASSERT_EQ(1U, versions.size());
 	EXPECT_EQ(LABEL_7, Bytes(versions.front().begin(), versions.front().end()));
 	EXPECT_EQ(pool, core.load_version(LABEL_7, clientNAME));
+}
+
+TEST_F(VTCoreTests, ForwardsIdentifyVtToTheWindow)
+{
+	core.identify_vt();
+
+	EXPECT_EQ(1U, window.count("identify_vt"));
+}
+
+TEST_F(VTCoreTests, AnUpdateNeededRequestsOneUpdateFromTheWindow)
+{
+	core.on_update_needed();
+
+	EXPECT_EQ(1U, window.updateRequests);
+}
+
+class VTCoreBusTests : public VTCoreTests
+{
+protected:
+	void SetUp() override
+	{
+		isobus::CANHardwareInterface::set_number_of_can_channels(1);
+		isobus::CANHardwareInterface::assign_can_channel_frame_handler(0, std::make_shared<isobus::VirtualCANPlugin>());
+		ASSERT_TRUE(isobus::CANHardwareInterface::start());
+		clientBus.open();
+
+		ASSERT_TRUE(wait_for([this] { return serverControlFunction->get_address_valid(); }, std::chrono::seconds(1)));
+	}
+
+	void TearDown() override
+	{
+		isobus::CANHardwareInterface::stop();
+		core.join_parsing_threads();
+		VTCoreTests::TearDown();
+	}
+
+	static bool wait_for(const std::function<bool()> &condition, std::chrono::milliseconds limit)
+	{
+		const auto deadline = std::chrono::steady_clock::now() + limit;
+		bool reached = condition();
+
+		while (!reached && (std::chrono::steady_clock::now() < deadline))
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+			reached = condition();
+		}
+		return reached;
+	}
+
+	bool pump_until(const std::function<bool()> &condition)
+	{
+		return wait_for([this, &condition] {
+			core.update();
+			return condition();
+		},
+		                std::chrono::seconds(2));
+	}
+
+	void send(std::uint8_t clientAddress, const std::array<std::uint8_t, 8> &data)
+	{
+		constexpr std::uint32_t ECU_TO_VT_PRIORITY_AND_PDU_FORMAT = (7U << 26) | (0xE7U << 16);
+		isobus::CANMessageFrame frame = {};
+
+		frame.channel = 0;
+		frame.identifier = ECU_TO_VT_PRIORITY_AND_PDU_FORMAT | (static_cast<std::uint32_t>(serverControlFunction->get_address()) << 8) | clientAddress;
+		frame.isExtendedFrame = true;
+		frame.dataLength = 8;
+		std::copy(data.begin(), data.end(), frame.data);
+		clientBus.write_frame(frame);
+	}
+
+	bool read_from_server(std::uint8_t function, isobus::CANMessageFrame &frame)
+	{
+		constexpr std::uint32_t VT_TO_ECU_PDU_FORMAT = 0xE6;
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(20);
+
+		while (std::chrono::steady_clock::now() < deadline)
+		{
+			// Address claims are on the bus too, and a NAME can start with the function code
+			if (clientBus.read_frame(frame, 5) && (VT_TO_ECU_PDU_FORMAT == ((frame.identifier >> 16) & 0xFF)) && (function == frame.data[0]))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	void send_load_version(std::uint8_t clientAddress)
+	{
+		std::array<std::uint8_t, 8> command = { 0xD1 };
+		std::copy(LABEL_7.begin(), LABEL_7.end(), command.begin() + 1);
+		send(clientAddress, command);
+	}
+
+	// Returns once the deferred display change is queued in the window
+	bool change_active_mask(std::uint8_t clientAddress, std::uint16_t mask)
+	{
+		window.posted.clear();
+		send(clientAddress, { 0xAD, 0x00, 0x00, static_cast<std::uint8_t>(mask), static_cast<std::uint8_t>(mask >> 8), 0xFF, 0xFF, 0xFF });
+		return pump_until([this] { return !window.posted.empty(); });
+	}
+
+	// Returns the client's working set, or nullptr if its object pool did not parse
+	WorkingSetPtr connect_client(std::uint8_t address, const Bytes &pool = TEST_POOL)
+	{
+		const isobus::NAME name{ 0xA00082000F010000ULL | address };
+		isobus::CANMessageFrame claim = {};
+
+		if (!core.save_version(pool, LABEL_7, name))
+		{
+			ADD_FAILURE() << "Could not store the test pool";
+			return nullptr;
+		}
+
+		claim.channel = 0;
+		claim.identifier = 0x18EEFF00U | address;
+		claim.isExtendedFrame = true;
+		claim.dataLength = 8;
+		for (std::uint8_t i = 0; i < 8; i++)
+		{
+			claim.data[i] = static_cast<std::uint8_t>(name.get_full_name() >> (8 * i));
+		}
+		clientBus.write_frame(claim);
+
+		if (!wait_for([address] { return nullptr != isobus::CANNetworkManager::CANNetwork.get_control_function(0, address); }, std::chrono::seconds(1)))
+		{
+			ADD_FAILURE() << "The server did not see the address claim of " << static_cast<int>(address);
+			return nullptr;
+		}
+
+		send(address, { 0xFF, 0x01, 0x05, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+		send_load_version(address);
+
+		// The core remembers a client's name only when its object pool parsed
+		const bool parsedSuccessfully = pump_until([&] { return 0 < core.get_loaded_names().count(VersionStorage::get_client_folder_name(name)); });
+		const auto found = std::find_if(window.drawnWorkingSets.begin(), window.drawnWorkingSets.end(), [address](const WorkingSetPtr &workingSet) { return address == workingSet->get_control_function()->get_address(); });
+
+		return (parsedSuccessfully && (window.drawnWorkingSets.end() != found)) ? *found : nullptr;
+	}
+
+	isobus::VirtualCANPlugin clientBus;
+};
+
+TEST_F(VTCoreBusTests, ReloadingTheActivePoolWithTheSameMaskClosesTheInputDialog)
+{
+	const auto workingSet = connect_client(0x31);
+	ASSERT_NE(nullptr, workingSet);
+	ASSERT_EQ(workingSet, core.get_active_working_set());
+	window.calls.clear();
+
+	send_load_version(0x31);
+	ASSERT_TRUE(pump_until([&] { return 1U <= window.count("repaint_data_and_soft_key_mask"); }));
+
+	const auto closed = window.index_of("close_replaced_input_dialog", workingSet);
+	const auto repainted = window.index_of("repaint_data_and_soft_key_mask", nullptr);
+	EXPECT_LE(0, closed);
+	EXPECT_LT(closed, repainted);
+	EXPECT_LT(repainted, window.index_of("update_ack_button_visibility", nullptr));
+}
+
+TEST_F(VTCoreBusTests, DeletingAnInactivePoolReleasesItsButtonsAndTellsTheRenderers)
+{
+	const auto active = connect_client(0x32);
+	const auto inactive = connect_client(0x33);
+	ASSERT_NE(nullptr, active);
+	ASSERT_NE(nullptr, inactive);
+	ASSERT_EQ(active, core.get_active_working_set());
+	window.calls.clear();
+
+	send(0x33, { 0xB2, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([&] { return 1U <= window.count("on_working_set_disconnect", inactive); }));
+
+	const auto released = window.index_of("release_held_buttons", inactive);
+	EXPECT_LE(0, released);
+	const auto disconnected = window.index_of("on_working_set_disconnect", inactive);
+	EXPECT_LT(released, disconnected);
+	EXPECT_LT(disconnected, window.index_of("update_drawn_working_sets", nullptr));
+	EXPECT_LT(disconnected, window.index_of("update_ack_button_visibility", nullptr));
+	EXPECT_EQ(active, core.get_active_working_set());
+	EXPECT_EQ(0U, window.count("working_set_cleared"));
+}
+
+TEST_F(VTCoreBusTests, DeletingThePoolWhoseAlarmIsShownSilencesItAndShowsTheOtherWorkingSet)
+{
+	const auto none = static_cast<std::uint32_t>(isobus::AlarmMask::AcousticSignal::None);
+	const auto dataWorkingSet = connect_client(0x3A);
+	const auto alarmWorkingSet = connect_client(0x3B);
+	ASSERT_NE(nullptr, dataWorkingSet);
+	ASSERT_NE(nullptr, alarmWorkingSet);
+	ASSERT_TRUE(change_active_mask(0x3B, 2000));
+	window.run_posted();
+	ASSERT_EQ(alarmWorkingSet, core.get_active_working_set());
+	window.calls.clear();
+
+	send(0x3B, { 0xB2, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([&] { return 1U <= window.count("on_working_set_disconnect", alarmWorkingSet); }));
+
+	EXPECT_EQ(dataWorkingSet, core.get_active_working_set());
+	EXPECT_EQ(1U, window.count("show_active_mask", dataWorkingSet));
+	EXPECT_EQ((std::vector<std::uint32_t>{ none }), window.values_of("set_alarm_sound"));
+}
+
+TEST_F(VTCoreBusTests, SwitchingBetweenAudibleAlarmsRestartsTheRightClip)
+{
+	const auto highest = static_cast<std::uint32_t>(isobus::AlarmMask::AcousticSignal::Highest);
+	const auto medium = static_cast<std::uint32_t>(isobus::AlarmMask::AcousticSignal::Medium);
+	const auto none = static_cast<std::uint32_t>(isobus::AlarmMask::AcousticSignal::None);
+	const auto workingSet = connect_client(0x34);
+	ASSERT_NE(nullptr, workingSet);
+	window.calls.clear();
+
+	ASSERT_TRUE(change_active_mask(0x34, 2000));
+	EXPECT_EQ(0U, window.count("set_alarm_sound"));
+	window.run_posted();
+	EXPECT_EQ((std::vector<std::uint32_t>{ highest }), window.values_of("set_alarm_sound"));
+
+	ASSERT_TRUE(change_active_mask(0x34, 2001));
+	window.run_posted();
+	EXPECT_EQ((std::vector<std::uint32_t>{ highest, medium }), window.values_of("set_alarm_sound"));
+
+	ASSERT_TRUE(change_active_mask(0x34, 2002));
+	window.run_posted();
+	EXPECT_EQ((std::vector<std::uint32_t>{ highest, medium, highest }), window.values_of("set_alarm_sound"));
+
+	ASSERT_TRUE(change_active_mask(0x34, 1000));
+	window.run_posted();
+	EXPECT_EQ((std::vector<std::uint32_t>{ highest, medium, highest, none }), window.values_of("set_alarm_sound"));
+	EXPECT_EQ((std::vector<std::uint32_t>{ 1, 1, 1, 1 }), window.values_of("show_active_mask"));
+	EXPECT_EQ(4U, window.count("update_ack_button_visibility"));
+}
+
+TEST_F(VTCoreBusTests, OfTwoEqualAlarmsTheFirstStaysShownUntilItEnds)
+{
+	const auto first = connect_client(0x3C);
+	const auto second = connect_client(0x3D);
+	ASSERT_NE(nullptr, first);
+	ASSERT_NE(nullptr, second);
+
+	ASSERT_TRUE(change_active_mask(0x3C, 2000));
+	window.run_posted();
+	ASSERT_EQ(first, core.get_active_working_set());
+
+	ASSERT_TRUE(change_active_mask(0x3D, 2000));
+	window.run_posted();
+	EXPECT_EQ(first, core.get_active_working_set());
+
+	ASSERT_TRUE(change_active_mask(0x3C, 2000));
+	window.run_posted();
+	EXPECT_EQ(first, core.get_active_working_set());
+
+	ASSERT_TRUE(change_active_mask(0x3C, 1000));
+	window.run_posted();
+	EXPECT_EQ(second, core.get_active_working_set());
+}
+
+TEST_F(VTCoreBusTests, SelectingAnotherWorkingSetShowsItsMask)
+{
+	const auto first = connect_client(0x36);
+	const auto second = connect_client(0x37);
+	ASSERT_NE(nullptr, first);
+	ASSERT_NE(nullptr, second);
+	ASSERT_EQ(first, core.get_active_working_set());
+	const auto index = std::find(window.drawnWorkingSets.begin(), window.drawnWorkingSets.end(), second) - window.drawnWorkingSets.begin();
+	window.calls.clear();
+
+	core.change_selected_working_set(static_cast<std::uint8_t>(index));
+
+	EXPECT_EQ(second, core.get_active_working_set());
+	EXPECT_EQ(1U, window.count("show_active_mask", second));
+	EXPECT_EQ((std::vector<std::uint32_t>{ 0 }), window.values_of("show_active_mask"));
+	EXPECT_EQ(1U, window.count("update_ack_button_visibility"));
+}
+
+TEST_F(VTCoreBusTests, ChangingTheShownSoftKeyMaskRedrawsTheSoftKeys)
+{
+	const auto workingSet = connect_client(0x38);
+	ASSERT_NE(nullptr, workingSet);
+	window.calls.clear();
+	window.posted.clear();
+
+	send(0x38, { 0xAE, 0x01, 0xE8, 0x03, 0xB8, 0x0B, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([this] { return !window.posted.empty(); }));
+	EXPECT_EQ(0U, window.count("show_active_soft_key_mask"));
+	window.run_posted();
+
+	EXPECT_EQ(1U, window.count("show_active_soft_key_mask", workingSet));
+	EXPECT_EQ((std::vector<std::uint32_t>{ 1 }), window.values_of("show_active_soft_key_mask"));
+}
+
+TEST_F(VTCoreBusTests, AMaskChangeQueuedBeforeThePoolWasDeletedIsIgnored)
+{
+	const auto workingSet = connect_client(0x3E);
+	ASSERT_NE(nullptr, workingSet);
+	ASSERT_TRUE(change_active_mask(0x3E, 2000));
+
+	send(0x3E, { 0xB2, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([&] { return 1U <= window.count("on_working_set_disconnect", workingSet); }));
+	window.calls.clear();
+	window.run_posted();
+
+	EXPECT_EQ(0U, window.count("show_active_mask"));
+	EXPECT_EQ(0U, window.count("set_alarm_sound"));
+}
+
+TEST_F(VTCoreBusTests, TheEndOfAnUnselectableWorkingSetsAlarmClearsTheScreen)
+{
+	core.get_settings().version = isobus::VirtualTerminalBase::VTVersion::Version6;
+	Bytes unselectablePool = TEST_POOL;
+	unselectablePool.at(4) = 0x00;
+	const auto workingSet = connect_client(0x39, unselectablePool);
+	ASSERT_NE(nullptr, workingSet);
+	ASSERT_EQ(nullptr, core.get_active_working_set());
+
+	ASSERT_TRUE(change_active_mask(0x39, 2000));
+	window.run_posted();
+	ASSERT_EQ(workingSet, core.get_active_working_set());
+	window.calls.clear();
+
+	ASSERT_TRUE(change_active_mask(0x39, 1000));
+	window.run_posted();
+
+	EXPECT_EQ(nullptr, core.get_active_working_set());
+	const auto cleared = window.index_of("working_set_cleared", nullptr);
+	EXPECT_LE(0, cleared);
+	EXPECT_LT(cleared, window.index_of("update_ack_button_visibility", nullptr));
+}
+
+TEST_F(VTCoreBusTests, AnEscReturnsTheAbortedObjectId)
+{
+	const auto workingSet = connect_client(0x35);
+	ASSERT_NE(nullptr, workingSet);
+	window.abortedObjectID = 3;
+	isobus::CANMessageFrame response = {};
+
+	send(0x35, { 0x92, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+
+	ASSERT_TRUE(pump_until([&] { return read_from_server(0x92, response); }));
+	EXPECT_EQ(3, response.data[1]);
+	EXPECT_EQ(0, response.data[2]);
+	EXPECT_EQ(0, response.data[3]);
 }
