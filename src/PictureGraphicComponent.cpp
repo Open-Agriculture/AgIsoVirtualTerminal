@@ -114,27 +114,36 @@ void PictureGraphicComponent::generate_and_store_image()
 	std::size_t pixelIndex = 0;
 	bool transparencyEnabled = get_option(Options::Transparent);
 
-	for (std::uint_fast16_t i = 0; i < get_actual_height(); i++)
+	// Every rebuild of a mask decodes its pictures again. Image::setPixelAt() maps the image for each pixel, which is
+	// very slow for a native image on Windows, so the pixels are written through one BitmapData of a software image,
+	// which is converted once at the end.
+	Image decodedImage(Image::PixelFormat::ARGB, get_actual_width(), get_actual_height(), true, SoftwareImageType());
 	{
-		for (std::uint_fast16_t j = 0; j < get_actual_width(); j++)
+		Image::BitmapData pixels(decodedImage, Image::BitmapData::writeOnly);
+
+		for (std::uint_fast16_t i = 0; i < get_actual_height(); i++)
 		{
-			auto vtColour = parentWorkingSet->get_colour(rawPictureGraphicData.at(pixelIndex));
-			if (transparencyEnabled)
+			for (std::uint_fast16_t j = 0; j < get_actual_width(); j++)
 			{
-				reconstructedImage.setPixelAt(j, i, Colour(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, rawPictureGraphicData.at(pixelIndex) == this->get_transparency_colour() ? 0.0f : 1.0f)));
+				auto vtColour = parentWorkingSet->get_colour(rawPictureGraphicData.at(pixelIndex));
+				if (transparencyEnabled)
+				{
+					pixels.setPixelColour(j, i, Colour(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, rawPictureGraphicData.at(pixelIndex) == this->get_transparency_colour() ? 0.0f : 1.0f)));
+				}
+				else
+				{
+					pixels.setPixelColour(j, i, Colour(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f)));
+				}
+				pixelIndex++;
 			}
-			else
-			{
-				reconstructedImage.setPixelAt(j, i, Colour(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f)));
-			}
-			pixelIndex++;
 		}
 	}
 
 	if ((get_actual_height() != get_height()) || (get_actual_width() != get_width()))
 	{
-		reconstructedImage = reconstructedImage.rescaled(get_width(), get_height());
+		decodedImage = decodedImage.rescaled(get_width(), get_height());
 	}
+	reconstructedImage = get_image_type().convert(decodedImage);
 }
 
 void PictureGraphicComponent::paint(Graphics &g)
