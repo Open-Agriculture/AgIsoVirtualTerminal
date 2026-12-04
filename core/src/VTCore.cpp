@@ -269,6 +269,18 @@ void VTCore::on_update_needed()
 
 void VTCore::identify_vt()
 {
+	for (const auto &ws : managedWorkingSetList)
+	{
+		if (activeWorkingSetMasterAddress == ws->get_control_function()->get_address())
+		{
+			const auto activeMask = ws->get_object_by_id(std::static_pointer_cast<isobus::WorkingSet>(ws->get_working_set_object())->get_active_mask());
+			if (nullptr != activeMask && isobus::VirtualTerminalObjectType::AlarmMask == activeMask->get_object_type())
+			{
+				return;
+			}
+		}
+	}
+
 	window.identify_vt();
 }
 
@@ -403,6 +415,152 @@ bool VTCore::is_active_alarm_mask() const
 const std::set<std::string> &VTCore::get_loaded_names() const
 {
 	return loadedNames;
+}
+
+void VTCore::set_button_held(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey)
+{
+	const HeldButtonData buttonData(workingSet, objectID, maskObjectID, keyCode, isSoftKey);
+	bool alreadyHeld = false;
+
+	for (auto &button : heldButtons)
+	{
+		if (buttonData == button)
+		{
+			button.timestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+			alreadyHeld = true;
+		}
+	}
+
+	if (!alreadyHeld)
+	{
+		heldButtons.push_back(buttonData);
+	}
+}
+
+void VTCore::set_button_released(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey)
+{
+	const HeldButtonData buttonData(workingSet, objectID, maskObjectID, keyCode, isSoftKey);
+
+	auto found = std::find(heldButtons.begin(), heldButtons.end(), buttonData);
+	if (heldButtons.end() != found)
+	{
+		heldButtons.erase(found);
+	}
+}
+
+void VTCore::release_held_buttons(bool aborted)
+{
+	const auto activationCode = (aborted && (settings.version >= VTVersion::Version4)) ? KeyActivationCode::ButtonPressAborted : KeyActivationCode::ButtonUnlatchedOrReleased;
+
+	for (const auto &button : heldButtons)
+	{
+		send_held_button_activation(button, activationCode);
+	}
+	heldButtons.clear();
+}
+
+void VTCore::repeat_held_buttons()
+{
+	for (const auto &ws : managedWorkingSetList)
+	{
+		if (isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined == ws->get_object_pool_processing_state())
+		{
+			for (auto &heldButton : heldButtons)
+			{
+				if (isobus::SystemTiming::time_expired_ms(heldButton.timestamp_ms, 200))
+				{
+					bool sentMessage = false;
+
+					if (heldButton.isSoftKey)
+					{
+						sentMessage = send_soft_key_activation_message(KeyActivationCode::ButtonStillHeld, heldButton.buttonObjectID, heldButton.activeMaskObjectID, heldButton.buttonKeyCode, heldButton.associatedWorkingSet->get_control_function());
+					}
+					else
+					{
+						sentMessage = send_button_activation_message(KeyActivationCode::ButtonStillHeld, heldButton.buttonObjectID, heldButton.activeMaskObjectID, heldButton.buttonKeyCode, heldButton.associatedWorkingSet->get_control_function());
+					}
+
+					if (sentMessage)
+					{
+						heldButton.timestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+					}
+				}
+			}
+		}
+	}
+}
+
+void VTCore::send_alarm_ack_command(KeyActivationCode activationCode)
+{
+	if (KeyActivationCode::ButtonUnlatchedOrReleased == activationCode)
+	{
+		if (nullptr != alarmAckKeyWs)
+		{
+			send_soft_key_activation_message(activationCode, isobus::NULL_OBJECT_ID, alarmAckKeyMaskId, 0, alarmAckKeyWs);
+			alarmAckKeyMaskId = isobus::NULL_OBJECT_ID;
+			alarmAckKeyWs.reset();
+		}
+		return;
+	}
+
+	for (const auto &ws : managedWorkingSetList)
+	{
+		if (activeWorkingSetMasterAddress == ws->get_control_function()->get_address())
+		{
+			alarmAckKeyMaskId = std::static_pointer_cast<isobus::WorkingSet>(ws->get_working_set_object())->get_active_mask();
+			alarmAckKeyWs = ws->get_control_function();
+			send_soft_key_activation_message(activationCode, isobus::NULL_OBJECT_ID, alarmAckKeyMaskId, 0, alarmAckKeyWs);
+			return;
+		}
+	}
+}
+
+bool VTCore::has_loaded_object_pool() const
+{
+	return std::any_of(managedWorkingSetList.begin(), managedWorkingSetList.end(), [](const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &ws) {
+		return isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined == ws->get_object_pool_processing_state();
+	});
+}
+
+bool VTCore::update_object_pool_transfers()
+{
+	bool hasIopLoadInProgress = false;
+
+	for (const auto &ws : managedWorkingSetList)
+	{
+		if ((isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined != ws->get_object_pool_processing_state()) &&
+		    ws->is_object_pool_transfer_in_progress())
+		{
+			if (!managedWorkingSetIopLoadStateMap[ws])
+			{
+				window.update_drawn_working_sets(managedWorkingSetList);
+				managedWorkingSetIopLoadStateMap[ws] = true;
+			}
+			else
+			{
+				hasIopLoadInProgress = true;
+			}
+		}
+	}
+	return hasIopLoadInProgress;
+}
+
+VTCore::HeldButtonData::HeldButtonData(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey) :
+  isSoftKey(isSoftKey),
+  associatedWorkingSet(workingSet),
+  timestamp_ms(isobus::SystemTiming::get_timestamp_ms()),
+  buttonObjectID(objectID),
+  activeMaskObjectID(maskObjectID),
+  buttonKeyCode(keyCode)
+{
+}
+
+bool VTCore::HeldButtonData::operator==(const HeldButtonData &other) const
+{
+	return ((other.activeMaskObjectID == activeMaskObjectID) &&
+	        (other.associatedWorkingSet == associatedWorkingSet) &&
+	        (other.buttonObjectID == buttonObjectID) &&
+	        (other.buttonKeyCode == buttonKeyCode));
 }
 
 void VTCore::on_change_active_mask_callback(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t, std::uint16_t newMask)
@@ -647,7 +805,9 @@ void VTCore::stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminal
 	{
 		lastDataMaskWorkingSet.reset();
 	}
-	window.release_held_buttons(workingSet);
+	const auto removedButtons = std::stable_partition(heldButtons.begin(), heldButtons.end(), [&workingSet](const HeldButtonData &button) { return workingSet != button.associatedWorkingSet; });
+	std::for_each(removedButtons, heldButtons.end(), [this](const HeldButtonData &button) { send_held_button_activation(button, KeyActivationCode::ButtonUnlatchedOrReleased); });
+	heldButtons.erase(removedButtons, heldButtons.end());
 	window.on_working_set_disconnect(workingSet);
 
 	// The stack already cleared activeWorkingSet if this one was active
@@ -666,4 +826,24 @@ void VTCore::stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminal
 	window.update_drawn_working_sets(managedWorkingSetList);
 	window.update_ack_button_visibility();
 	update_alarm_sound();
+}
+
+void VTCore::send_held_button_activation(const HeldButtonData &button, KeyActivationCode activationCode)
+{
+	if (button.isSoftKey)
+	{
+		send_soft_key_activation_message(activationCode,
+		                                 button.buttonObjectID,
+		                                 button.activeMaskObjectID,
+		                                 button.buttonKeyCode,
+		                                 button.associatedWorkingSet->get_control_function());
+	}
+	else
+	{
+		send_button_activation_message(activationCode,
+		                               button.buttonObjectID,
+		                               button.activeMaskObjectID,
+		                               button.buttonKeyCode,
+		                               button.associatedWorkingSet->get_control_function());
+	}
 }

@@ -17,6 +17,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 
 /// @brief The VT server: what it reports, where it stores object pools, and what it asks of its window
 class VTCore : public isobus::VirtualTerminalServer
@@ -29,6 +30,12 @@ public:
 	VTCore(std::shared_ptr<isobus::InternalControlFunction> serverControlFunction, VTCoreWindow &window, const std::filesystem::path &appDataDirectory);
 
 	using isobus::VirtualTerminalServer::update;
+
+	// The window reads these, and the stack declares them protected
+	using isobus::VirtualTerminalServer::get_vt_version_byte;
+	using isobus::VirtualTerminalServer::ScreenCaptureItem;
+	using isobus::VirtualTerminalServer::ScreenCapturePath;
+	using isobus::VirtualTerminalServer::ScreenCaptureResponseErrorBit;
 
 	bool get_is_enough_memory(std::uint32_t requestedMemory) const override;
 	VTVersion get_version() const override;
@@ -145,10 +152,54 @@ public:
 	/// @returns The folder names of the clients whose object pool was loaded, for the log package
 	const std::set<std::string> &get_loaded_names() const;
 
+	/// @brief Remembers a button that the user is holding down, so its activation repeats while it is held
+	/// @param[in] workingSet The working set the button belongs to
+	/// @param[in] objectID The object ID of the button or soft key
+	/// @param[in] maskObjectID The object ID of the active mask when it was pressed
+	/// @param[in] keyCode The key code of the button or soft key
+	/// @param[in] isSoftKey True if it is a soft key, false if it is a button
+	void set_button_held(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey);
+
+	/// @brief Forgets a held button, as the user let go of it. The caller sends the release itself.
+	/// @param[in] workingSet The working set the button belongs to
+	/// @param[in] objectID The object ID of the button or soft key
+	/// @param[in] maskObjectID The object ID of the active mask when it was pressed
+	/// @param[in] keyCode The key code of the button or soft key
+	/// @param[in] isSoftKey True if it is a soft key, false if it is a button
+	void set_button_released(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey);
+
+	/// @brief Sends the release of every held button and forgets them
+	/// @param[in] aborted True if the press was aborted, which a version 4 or later VT reports as such
+	void release_held_buttons(bool aborted = false);
+
+	/// @brief Sends Still Held for each held button that was last sent 200 ms ago, once an object pool is loaded.
+	/// @details The window's timer calls this, not update(), so a wake never repeats early.
+	void repeat_held_buttons();
+
+	/// @brief Sends the press or release of the alarm acknowledge key to the active working set
+	/// @details The release goes to the working set and mask of the press.
+	/// @param[in] activationCode Pressed or released
+	void send_alarm_ack_command(KeyActivationCode activationCode);
+
+	/// @returns True if any managed working set has finished loading its object pool
+	bool has_loaded_object_pool() const;
+
+	/// @brief Has the window draw the load indicator of each working set whose object pool transfer just started
+	/// @returns True if a transfer that the selector already shows is still running, so its indicator needs redrawing
+	bool update_object_pool_transfers();
+
 private:
-	// ServerMainComponent still reads the server's protected state for the alarm acknowledge key, the held button
-	// repeat, the load indicator and identify_vt
-	friend class ServerMainComponent;
+	struct HeldButtonData
+	{
+		HeldButtonData(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey);
+		bool operator==(const HeldButtonData &other) const;
+		std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> associatedWorkingSet;
+		std::uint32_t timestamp_ms;
+		std::uint16_t buttonObjectID;
+		std::uint16_t activeMaskObjectID;
+		std::uint8_t buttonKeyCode;
+		bool isSoftKey;
+	};
 
 	/// @brief Called when a client or a macro changes an active mask, defers the display change to after the command
 	/// @param[in] affectedWorkingSet The working set whose active mask was changed
@@ -183,6 +234,8 @@ private:
 	/// @brief Removes a working set from the renderers and the selector, and selects another one if none is active
 	void stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
 
+	void send_held_button_activation(const HeldButtonData &button, KeyActivationCode activationCode);
+
 	VTCoreWindow &window;
 	VTSettings settings;
 	const std::filesystem::path isoDataDirectory;
@@ -192,6 +245,9 @@ private:
 	std::map<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>, std::pair<std::uint16_t, std::uint32_t>> alarmActivationOrder; ///< Active alarm mask and activation number per working set, for priority ties
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> lastDataMaskWorkingSet;
 	std::shared_ptr<isobus::VTObject> soundedAlarmMask;
+	std::shared_ptr<isobus::ControlFunction> alarmAckKeyWs;
+	std::vector<HeldButtonData> heldButtons;
+	std::uint32_t alarmAckKeyMaskId = isobus::NULL_OBJECT_ID;
 	std::uint32_t nextAlarmActivation = 0;
 };
 
