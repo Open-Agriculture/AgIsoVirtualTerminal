@@ -327,17 +327,22 @@ protected:
 		                std::chrono::seconds(2));
 	}
 
-	void send(std::uint8_t clientAddress, const std::array<std::uint8_t, 8> &data)
+	void send_to_server(std::uint32_t pduFormat, std::uint8_t clientAddress, const std::array<std::uint8_t, 8> &data)
 	{
-		constexpr std::uint32_t ECU_TO_VT_PRIORITY_AND_PDU_FORMAT = (7U << 26) | (0xE7U << 16);
 		isobus::CANMessageFrame frame = {};
 
 		frame.channel = 0;
-		frame.identifier = ECU_TO_VT_PRIORITY_AND_PDU_FORMAT | (static_cast<std::uint32_t>(serverControlFunction->get_address()) << 8) | clientAddress;
+		frame.identifier = (7U << 26) | (pduFormat << 16) | (static_cast<std::uint32_t>(serverControlFunction->get_address()) << 8) | clientAddress;
 		frame.isExtendedFrame = true;
 		frame.dataLength = 8;
 		std::copy(data.begin(), data.end(), frame.data);
 		clientBus.write_frame(frame);
+	}
+
+	void send(std::uint8_t clientAddress, const std::array<std::uint8_t, 8> &data)
+	{
+		constexpr std::uint32_t ECU_TO_VT_PDU_FORMAT = 0xE7;
+		send_to_server(ECU_TO_VT_PDU_FORMAT, clientAddress, data);
 	}
 
 	// The network manager only handles received frames once the time moved 4 ms, so send everything before this
@@ -399,6 +404,41 @@ protected:
 		return false;
 	}
 
+	// Returns once the server has acknowledged the whole message
+	bool send_over_tp(std::uint8_t clientAddress, const Bytes &message)
+	{
+		constexpr std::uint32_t TP_CM_PDU_FORMAT = 0xEC;
+		constexpr std::uint32_t TP_DT_PDU_FORMAT = 0xEB;
+		constexpr std::uint8_t CLEAR_TO_SEND = 0x11;
+		constexpr std::uint8_t END_OF_MESSAGE_ACK = 0x13;
+		const auto size = static_cast<std::uint16_t>(message.size());
+		bool acknowledged = false;
+
+		send_to_server(TP_CM_PDU_FORMAT, clientAddress, { 0x10, static_cast<std::uint8_t>(size), static_cast<std::uint8_t>(size >> 8), static_cast<std::uint8_t>((message.size() + 6) / 7), 0xFF, 0x00, 0xE7, 0x00 });
+
+		pump_until([&] {
+			isobus::CANMessageFrame frame = {};
+
+			while (!acknowledged && clientBus.read_frame(frame, 5) && (TP_CM_PDU_FORMAT == ((frame.identifier >> 16) & 0xFF)))
+			{
+				acknowledged = (END_OF_MESSAGE_ACK == frame.data[0]);
+				if (CLEAR_TO_SEND == frame.data[0])
+				{
+					for (std::uint8_t packet = frame.data[2]; packet < (frame.data[2] + frame.data[1]); packet++)
+					{
+						std::array<std::uint8_t, 8> data = { packet, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+						const std::size_t offset = static_cast<std::size_t>(packet - 1) * 7;
+
+						std::copy(message.begin() + offset, message.begin() + std::min(offset + 7, message.size()), data.begin() + 1);
+						send_to_server(TP_DT_PDU_FORMAT, clientAddress, data);
+					}
+				}
+			}
+			return acknowledged;
+		});
+		return acknowledged;
+	}
+
 	void send_load_version(std::uint8_t clientAddress)
 	{
 		std::array<std::uint8_t, 8> command = { 0xD1 };
@@ -414,17 +454,15 @@ protected:
 		return pump_until([this] { return !window.posted.empty(); });
 	}
 
-	// Returns the client's working set, or nullptr if its object pool did not parse
-	WorkingSetPtr connect_client(std::uint8_t address, const Bytes &pool = TEST_POOL)
+	static isobus::NAME client_name(std::uint8_t address)
 	{
-		const isobus::NAME name{ 0xA00082000F010000ULL | address };
-		isobus::CANMessageFrame claim = {};
+		return isobus::NAME{ 0xA00082000F010000ULL | address };
+	}
 
-		if (!core.save_version(pool, LABEL_7, name))
-		{
-			ADD_FAILURE() << "Could not store the test pool";
-			return nullptr;
-		}
+	bool start_client(std::uint8_t address)
+	{
+		const isobus::NAME name = client_name(address);
+		isobus::CANMessageFrame claim = {};
 
 		claim.channel = 0;
 		claim.identifier = 0x18EEFF00U | address;
@@ -439,10 +477,28 @@ protected:
 		if (!wait_for([address] { return nullptr != isobus::CANNetworkManager::CANNetwork.get_control_function(0, address); }, std::chrono::seconds(1)))
 		{
 			ADD_FAILURE() << "The server did not see the address claim of " << static_cast<int>(address);
-			return nullptr;
+			return false;
 		}
 
 		send(address, { 0xFF, 0x01, 0x05, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+		return true;
+	}
+
+	// Returns the client's working set, or nullptr if its object pool did not parse
+	WorkingSetPtr connect_client(std::uint8_t address, const Bytes &pool = TEST_POOL)
+	{
+		const isobus::NAME name = client_name(address);
+
+		if (!core.save_version(pool, LABEL_7, name))
+		{
+			ADD_FAILURE() << "Could not store the test pool";
+			return nullptr;
+		}
+
+		if (!start_client(address))
+		{
+			return nullptr;
+		}
 		send_load_version(address);
 
 		// The core remembers a client's name only when its object pool parsed
@@ -839,4 +895,56 @@ TEST_F(VTCoreBusTests, IdentifyVtIsSkippedWhileAnAlarmIsShown)
 	core.identify_vt();
 
 	EXPECT_EQ(0U, window.count("identify_vt"));
+}
+
+TEST_F(VTCoreBusTests, AnUploadedPoolIsParsedShownAndStored)
+{
+	constexpr std::uint8_t ADDRESS = 0x40;
+	Bytes transfer = { 0x11 };
+	transfer.insert(transfer.end(), TEST_POOL.begin(), TEST_POOL.end());
+	const auto size = static_cast<std::uint32_t>(transfer.size());
+	isobus::CANMessageFrame response = {};
+
+	ASSERT_TRUE(start_client(ADDRESS));
+	send(ADDRESS, { 0xC0, 0xFF, static_cast<std::uint8_t>(size), static_cast<std::uint8_t>(size >> 8), static_cast<std::uint8_t>(size >> 16), static_cast<std::uint8_t>(size >> 24), 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([&] { return read_from_server(0xC0, response); }));
+	EXPECT_EQ(ADDRESS, destination_of(response));
+	EXPECT_EQ(0, response.data[2]);
+
+	ASSERT_TRUE(send_over_tp(ADDRESS, transfer));
+
+	EXPECT_FALSE(core.has_loaded_object_pool());
+	window.calls.clear();
+	bool transferRunning = true;
+	// The server queues the finished transfer after it sent the acknowledgement
+	ASSERT_TRUE(pump_until([&] {
+		transferRunning = core.update_object_pool_transfers();
+		return 1U <= window.count("update_drawn_working_sets");
+	}));
+	EXPECT_FALSE(transferRunning);
+	EXPECT_EQ(1U, window.count("update_drawn_working_sets"));
+	EXPECT_TRUE(core.update_object_pool_transfers());
+	EXPECT_EQ(1U, window.count("update_drawn_working_sets"));
+
+	send(ADDRESS, { 0x12, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([&] { return read_from_server(0x12, response); }));
+	EXPECT_EQ(ADDRESS, destination_of(response));
+	EXPECT_EQ(0, response.data[1]);
+	EXPECT_EQ(0, response.data[6]);
+	ASSERT_TRUE(pump_until([this] { return core.has_loaded_object_pool() && (nullptr != core.get_active_working_set()); }));
+	EXPECT_EQ(ADDRESS, core.get_active_working_set()->get_control_function()->get_address());
+	EXPECT_EQ(1U, window.count("show_active_mask", core.get_active_working_set()));
+
+	std::array<std::uint8_t, 8> store = { 0xD0 };
+	std::copy(LABEL_7.begin(), LABEL_7.end(), store.begin() + 1);
+	send(ADDRESS, store);
+	ASSERT_TRUE(pump_until([&] { return read_from_server(0xD0, response); }));
+	EXPECT_EQ(ADDRESS, destination_of(response));
+	EXPECT_EQ(0, response.data[5]);
+
+	const isobus::NAME name = client_name(ADDRESS);
+	const auto versions = core.get_versions(name);
+	ASSERT_EQ(1U, versions.size());
+	EXPECT_EQ(LABEL_7, Bytes(versions.front().begin(), versions.front().end()));
+	EXPECT_EQ(TEST_POOL, core.load_version(LABEL_7, name));
 }
