@@ -152,7 +152,8 @@ set(AGISOVT_SOURCES
     "src/StringDrawingComponent.cpp"
     "src/VersionStorage.cpp"
     "src/InputStringFilter.cpp"
-    "src/UILanguage.cpp")
+    "src/UILanguage.cpp"
+    "src/CollapsedButton.cpp")
 target_sources(AgISOVirtualTerminal PRIVATE src/Main.cpp ${AGISOVT_SOURCES})
 
 target_include_directories(AgISOVirtualTerminal
