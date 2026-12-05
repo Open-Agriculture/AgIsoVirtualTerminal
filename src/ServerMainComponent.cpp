@@ -98,7 +98,7 @@ ServerMainComponent::ServerMainComponent(
 	vtNumber = vtNumberArg;
 	menuBar.setModel(this);
 	addAndMakeVisible(menuBar);
-	collapseButton.setTooltip(TRANS("Hides the VT behind a small button, which brings it back when tapped"));
+	collapseButton.setButtonText(TRANS("Collapse"));
 	collapseButton.onClick = [this]() { collapse_window(); };
 	addAndMakeVisible(collapseButton);
 
@@ -1324,7 +1324,7 @@ juce::Point<int> ServerMainComponent::get_collapsed_button_position() const
 	}
 
 	// Kept on a screen that exists, for when the saved one is no longer connected
-	const auto *display = juce::Desktop::getInstance().getDisplays().getDisplayForPoint(bounds.getCentre());
+	const auto *display = juce::Desktop::getInstance().getDisplays().getDisplayForRect(bounds);
 
 	if (nullptr != display)
 	{
@@ -1539,6 +1539,7 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 			{
 				mParent.diagnosticsWindow->setName(TRANS("Diagnostics"));
 			}
+			mParent.collapseButton.setButtonText(TRANS("Collapse"));
 			mParent.menuItemsChanged();
 			mParent.repaint();
 

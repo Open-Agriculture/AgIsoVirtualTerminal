@@ -369,7 +369,7 @@ private:
 	static constexpr int RESIZE_GRIP_SIZE = 44; ///< Large enough to drag with a finger
 	std::unique_ptr<juce::ResizableCornerComponent> resizeGrip; ///< Replaces the window's 18 pixel corner resizer
 	static constexpr int COLLAPSE_BUTTON_WIDTH = 80;
-	juce::TextButton collapseButton{ "Collapse" };
+	juce::TextButton collapseButton;
 	std::unique_ptr<CollapsedButton> collapsedButton; ///< On the desktop while the window is collapsed
 	std::optional<juce::Point<int>> collapsedButtonPosition; ///< Where the operator dragged the collapsed button
 	AudioFormatManager alarmFormatManager;
