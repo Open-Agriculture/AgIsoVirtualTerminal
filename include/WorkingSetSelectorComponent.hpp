@@ -75,7 +75,7 @@ private:
 	};
 	std::vector<SELECTOR_CHILD_OBJECTS_STRUCT> children;
 	VTCore &parentServer;
-	ServerMainComponent &parentWindow; ///< The window, for the alarm acknowledge and the working set selection
+	ServerMainComponent &parentWindow; ///< The window, for the alarm acknowledge
 	AckButton ackButton;
 	bool ackButtonPressed = false;
 

@@ -226,7 +226,7 @@ void WorkingSetSelectorComponent::mouseUp(const MouseEvent &event)
 
 		if (workingSetIndex <= 255)
 		{
-			parentWindow.change_selected_working_set(static_cast<std::uint8_t>(workingSetIndex));
+			parentServer.change_selected_working_set(static_cast<std::uint8_t>(workingSetIndex));
 		}
 		redraw();
 	}
