@@ -7,6 +7,7 @@
 #include "DesignatorFit.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
 #include "ServerMainComponent.hpp"
+#include "VTCore.hpp"
 #include "WorkingSetLoadingIndicatorComponent.hpp"
 
 WorkingSetSelectorComponent::AckButton::AckButton() :
@@ -37,8 +38,8 @@ void WorkingSetSelectorComponent::AckButton::paintButton(juce::Graphics &g, bool
 	g.drawText(getButtonText(), textBounds, juce::Justification::centred, false);
 }
 
-WorkingSetSelectorComponent::WorkingSetSelectorComponent(ServerMainComponent &server) :
-  parentServer(server)
+WorkingSetSelectorComponent::WorkingSetSelectorComponent(VTCore &server, ServerMainComponent &window) :
+  parentServer(server), parentWindow(window)
 {
 	setOpaque(false);
 
@@ -49,7 +50,7 @@ WorkingSetSelectorComponent::WorkingSetSelectorComponent(ServerMainComponent &se
 		if (ackButtonPressed != isPressed)
 		{
 			ackButtonPressed = isPressed;
-			parentServer.send_alarm_ack_command(isPressed ? isobus::VirtualTerminalBase::KeyActivationCode::ButtonPressedOrLatched : isobus::VirtualTerminalBase::KeyActivationCode::ButtonUnlatchedOrReleased);
+			parentWindow.send_alarm_ack_command(isPressed ? isobus::VirtualTerminalBase::KeyActivationCode::ButtonPressedOrLatched : isobus::VirtualTerminalBase::KeyActivationCode::ButtonUnlatchedOrReleased);
 		}
 	};
 	addAndMakeVisible(ackButton);
@@ -165,7 +166,7 @@ void WorkingSetSelectorComponent::set_ack_button_visible(bool shouldBeVisible)
 	if (!shouldBeVisible && ackButtonPressed)
 	{
 		ackButtonPressed = false;
-		parentServer.send_alarm_ack_command(isobus::VirtualTerminalBase::KeyActivationCode::ButtonUnlatchedOrReleased);
+		parentWindow.send_alarm_ack_command(isobus::VirtualTerminalBase::KeyActivationCode::ButtonUnlatchedOrReleased);
 	}
 	ackButton.setVisible(shouldBeVisible);
 	update_ack_button_bounds();
@@ -225,7 +226,7 @@ void WorkingSetSelectorComponent::mouseUp(const MouseEvent &event)
 
 		if (workingSetIndex <= 255)
 		{
-			parentServer.change_selected_working_set(static_cast<std::uint8_t>(workingSetIndex));
+			parentWindow.change_selected_working_set(static_cast<std::uint8_t>(workingSetIndex));
 		}
 		redraw();
 	}

@@ -21,11 +21,12 @@
 #include <vector>
 
 class ServerMainComponent;
+class VTCore;
 
 class DataMaskRenderAreaComponent : public Component
 {
 public:
-	DataMaskRenderAreaComponent(ServerMainComponent &parentServer);
+	DataMaskRenderAreaComponent(VTCore &parentServer, ServerMainComponent &parentWindow);
 
 	void on_change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced = false);
 
@@ -95,7 +96,8 @@ private:
 	std::unique_ptr<AlertWindow> inputStringModal;
 	std::unique_ptr<NumericKeypadComponent> inputNumberKeypad;
 	std::vector<std::shared_ptr<Component>> childComponents;
-	ServerMainComponent &ownerServer;
+	VTCore &ownerServer;
+	ServerMainComponent &ownerWindow; ///< The window, for the held button state and the repaint request
 	InputNumberListener inputNumberListener;
 	std::shared_ptr<isobus::WorkingSet> measuredWorkingSetObject;
 	int medianMaskExtent = 0;

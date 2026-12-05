@@ -9,6 +9,8 @@
 #include <cctype>
 #include <cstring>
 #include <fstream>
+#include <iomanip>
+#include <sstream>
 #include <string>
 #include <system_error>
 
@@ -133,9 +135,16 @@ VersionStorage::LabelContents VersionStorage::get_label_contents(const std::vect
 	return retVal;
 }
 
-VersionStorage::VersionStorage(std::filesystem::path clientDirectory) :
-  directory(std::move(clientDirectory))
+VersionStorage::VersionStorage(const std::filesystem::path &isoDataDirectory, isobus::NAME clientNAME) :
+  directory(isoDataDirectory / get_client_folder_name(clientNAME))
 {
+}
+
+std::string VersionStorage::get_client_folder_name(isobus::NAME clientNAME)
+{
+	std::ostringstream retVal;
+	retVal << std::hex << std::setfill('0') << std::setw(16) << clientNAME.get_full_name();
+	return retVal.str();
 }
 
 std::vector<std::vector<std::uint8_t>> VersionStorage::get_labels(std::size_t labelLength) const
