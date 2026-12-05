@@ -11,6 +11,8 @@
 [![Last Commit](https://img.shields.io/github/last-commit/Open-Agriculture/AgIsoVirtualTerminal?display_timestamp=committer)](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/commits/main)
 [![License](https://img.shields.io/github/license/Open-Agriculture/AgIsoVirtualTerminal)](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/blob/main/LICENSE)
 
+⭐ Using AgIsoVirtualTerminal? [Tell us how in the AgIsoStack++ discussion](https://github.com/Open-Agriculture/AgIsoStack-plus-plus/discussions/1035), and give it a star if it is useful for you!
+
 </div>
 
 ## About
