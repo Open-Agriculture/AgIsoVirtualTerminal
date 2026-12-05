@@ -10,6 +10,7 @@
 #include <limits>
 #include "AppImages.h"
 #include "ButtonComponent.hpp"
+#include "FocusFrame.hpp"
 #include "InputListComponent.hpp"
 #include "InputStringFilter.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
@@ -293,7 +294,7 @@ void DataMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobus::
 	// Every repaint comes through here, so only a new mask or working set ends the edit
 	if (maskChanged)
 	{
-		close_input_dialogs();
+		ownerServer.drop_touched_focus(previousWorkingSet, close_input_dialogs());
 	}
 	else
 	{
@@ -341,7 +342,7 @@ std::uint16_t DataMaskRenderAreaComponent::abort_input(std::shared_ptr<isobus::V
 	return abortedObjectID;
 }
 
-void DataMaskRenderAreaComponent::close_input_dialogs()
+std::uint16_t DataMaskRenderAreaComponent::close_input_dialogs()
 {
 	const auto workingSet = std::move(openInputWorkingSet);
 	const std::uint16_t objectID = (nullptr != openInputObject) ? openInputObject->get_id() : isobus::NULL_OBJECT_ID;
@@ -361,6 +362,7 @@ void DataMaskRenderAreaComponent::close_input_dialogs()
 	}
 
 	close_input_modals();
+	return objectID;
 }
 
 void DataMaskRenderAreaComponent::close_replaced_input_dialog(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
@@ -539,11 +541,15 @@ void DataMaskRenderAreaComponent::end_input_list(const std::shared_ptr<isobus::I
 		{
 			ownerServer.send_esc_message(list->get_id(), 0, ownerServer.get_client_control_function_for_working_set(workingSet));
 		}
-		ownerServer.send_select_input_object_message(list->get_id(), false, false, ownerServer.get_client_control_function_for_working_set(workingSet));
+		// It keeps the focus until the operator touches something else
+		ownerServer.send_select_input_object_message(list->get_id(), true, false, ownerServer.get_client_control_function_for_working_set(workingSet));
 	}
-	workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
+	else
+	{
+		workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
+		process_deselection_macro(list, workingSet);
+	}
 	ownerServer.repaint_on_next_update();
-	process_deselection_macro(list, workingSet);
 	repaint();
 }
 
@@ -578,6 +584,16 @@ void DataMaskRenderAreaComponent::paint(Graphics &g)
 	}
 }
 
+void DataMaskRenderAreaComponent::paintOverChildren(Graphics &g)
+{
+	if (nullptr != parentWorkingSet)
+	{
+		auto activeMask = parentWorkingSet->get_object_by_id(activeMaskID);
+		auto vtColour = parentWorkingSet->get_colour((nullptr != activeMask) ? activeMask->get_background_color() : 0);
+		FocusFrame::paint(g, *this, parentWorkingSet->get_object_focus(), Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
+	}
+}
+
 void DataMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 {
 	pressCancelled = false;
@@ -604,6 +620,7 @@ void DataMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 
 					if (false == clickedButton->get_option(isobus::Button::Options::Disabled))
 					{
+						ownerServer.focus_touched_object(parentWorkingSet, clickedObject, false);
 						const bool latchable = clickedButton->get_option(isobus::Button::Options::Latchable);
 						// Latched is sent as pressed and unlatched as released, with no repeats
 						const bool pressed = (false == latchable) || (false == clickedButton->get_option(isobus::Button::Options::CurrentButtonStateIfLatchable));
@@ -738,12 +755,7 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 							}
 							show_input_list_menu(std::move(menu), clickedList, fieldBounds);
 							begin_open_input(clickedList);
-							ownerServer.send_select_input_object_message(clickedList->get_id(), true, true, ownerServer.get_client_control_function_for_working_set(parentWorkingSet));
-							if (nullptr != parentWorkingSet)
-							{
-								parentWorkingSet->set_object_focus(clickedObject->get_id());
-							}
-							ownerServer.process_macro(clickedObject, isobus::EventID::OnInputFieldSelection, isobus::VirtualTerminalObjectType::InputList, parentWorkingSet);
+							ownerServer.focus_touched_object(parentWorkingSet, clickedObject, true);
 						}
 					}
 					break;
@@ -862,20 +874,19 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 								}
 								if (!closedByVT)
 								{
-									ownerServer.send_select_input_object_message(clickedNumber->get_id(), false, false, ownerServer.get_client_control_function_for_working_set(workingSet));
+									// It keeps the focus until the operator touches something else
+									ownerServer.send_select_input_object_message(clickedNumber->get_id(), true, false, ownerServer.get_client_control_function_for_working_set(workingSet));
 								}
-								workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
-								process_deselection_macro(clickedNumber, workingSet);
+								else
+								{
+									workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
+									process_deselection_macro(clickedNumber, workingSet);
+								}
 							};
 							inputNumberModal->enterModalState(true, ModalCallbackFunction::create(std::move(resultCallback)), false);
 							begin_open_input(clickedNumber);
 							inputNumberKeypad->grabKeyboardFocus();
-							ownerServer.send_select_input_object_message(clickedNumber->get_id(), true, true, ownerServer.get_client_control_function_for_working_set(parentWorkingSet));
-							if (parentWorkingSet)
-							{
-								parentWorkingSet->set_object_focus(clickedObject->get_id());
-							}
-							ownerServer.process_macro(clickedObject, isobus::EventID::OnInputFieldSelection, isobus::VirtualTerminalObjectType::InputNumber, parentWorkingSet);
+							ownerServer.focus_touched_object(parentWorkingSet, clickedObject, true);
 						}
 					}
 					break;
@@ -886,6 +897,7 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 
 						if (clickedBool->get_enabled())
 						{
+							ownerServer.focus_touched_object(parentWorkingSet, clickedObject, false);
 							bool hasNumberVariable = false;
 							ownerServer.process_macro(clickedBool, isobus::EventID::OnEntryOfAValue, isobus::VirtualTerminalObjectType::InputBoolean, parentWorkingSet);
 							ownerServer.process_macro(clickedBool, isobus::EventID::OnEntryOfANewValue, isobus::VirtualTerminalObjectType::InputBoolean, parentWorkingSet);
@@ -1000,7 +1012,8 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 								}
 								if (!closedByVT)
 								{
-									ownerServer.send_select_input_object_message(clickedString->get_id(), false, false, ownerServer.get_client_control_function_for_working_set(workingSet));
+									// It keeps the focus until the operator touches something else
+									ownerServer.send_select_input_object_message(clickedString->get_id(), true, false, ownerServer.get_client_control_function_for_working_set(workingSet));
 								}
 								inputStringModal.reset();
 								repaint();
@@ -1008,17 +1021,16 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 								// Make sure no text caret survives the dialog, otherwise Windows
 								// keeps re-invoking the touch keyboard on every later tap
 								ServerMainComponent::release_text_input_focus();
-								workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
-								process_deselection_macro(clickedString, workingSet);
+
+								if (closedByVT)
+								{
+									workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
+									process_deselection_macro(clickedString, workingSet);
+								}
 							};
 							inputStringModal->enterModalState(true, ModalCallbackFunction::create(std::move(resultCallback)), false);
 							begin_open_input(clickedString);
-							ownerServer.send_select_input_object_message(clickedString->get_id(), true, true, ownerServer.get_client_control_function_for_working_set(parentWorkingSet));
-							if (parentWorkingSet)
-							{
-								parentWorkingSet->set_object_focus(clickedObject->get_id());
-							}
-							ownerServer.process_macro(clickedObject, isobus::EventID::OnInputFieldSelection, isobus::VirtualTerminalObjectType::InputString, parentWorkingSet);
+							ownerServer.focus_touched_object(parentWorkingSet, clickedObject, true);
 						}
 					}
 					break;
