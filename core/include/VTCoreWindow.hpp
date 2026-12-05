@@ -76,10 +76,6 @@ public:
 	/// @param[in] workingSet The working set that is gone
 	virtual void on_working_set_disconnect(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) = 0;
 
-	/// @brief Releases the buttons of a working set that are held down, as held buttons are still kept by the window
-	/// @param[in] workingSet The working set that is gone
-	virtual void release_held_buttons(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) = 0;
-
 	/// @brief Shows the acknowledge button when the active mask is an alarm mask and the setting asks for it
 	virtual void update_ack_button_visibility() = 0;
 

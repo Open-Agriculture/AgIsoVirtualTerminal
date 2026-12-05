@@ -221,8 +221,8 @@ static void show_button_pressed(Component &parent, std::uint16_t buttonID, bool 
 	}
 }
 
-DataMaskRenderAreaComponent::DataMaskRenderAreaComponent(VTCore &parentServer, ServerMainComponent &parentWindow) :
-  ownerServer(parentServer), ownerWindow(parentWindow)
+DataMaskRenderAreaComponent::DataMaskRenderAreaComponent(VTCore &parentServer) :
+  ownerServer(parentServer)
 {
 }
 
@@ -310,7 +310,7 @@ void DataMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobus::
 		{
 			pressedButtonID = isobus::NULL_OBJECT_ID;
 			pressCancelled = true;
-			ownerWindow.release_held_buttons();
+			ownerServer.release_held_buttons();
 		}
 	}
 	// Rebuilt Buttons start unpressed
@@ -543,7 +543,7 @@ void DataMaskRenderAreaComponent::end_input_list(const std::shared_ptr<isobus::I
 		ownerServer.send_select_input_object_message(list->get_id(), false, false, ownerServer.get_client_control_function_for_working_set(workingSet));
 	}
 	workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
-	ownerWindow.repaint_on_next_update();
+	needToRepaintActiveArea = true;
 	process_deselection_macro(list, workingSet);
 	repaint();
 }
@@ -630,7 +630,7 @@ void DataMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 
 						if (false == latchable)
 						{
-							ownerWindow.set_button_held(ownerServer.get_active_working_set(), clickedObject->get_id(), activeMask->get_id(), keyCode, false);
+							ownerServer.set_button_held(ownerServer.get_active_working_set(), clickedObject->get_id(), activeMask->get_id(), keyCode, false);
 							show_button_pressed(*this, pressedButtonID, true);
 						}
 					}
@@ -658,7 +658,7 @@ void DataMaskRenderAreaComponent::mouseDrag(const MouseEvent &event)
 				show_button_pressed(*this, pressedButtonID, false);
 				pressedButtonID = isobus::NULL_OBJECT_ID;
 				pressCancelled = true;
-				ownerWindow.release_held_buttons(true);
+				ownerServer.release_held_buttons(true);
 			}
 		}
 	}
@@ -704,7 +704,7 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 							                                           keyCode,
 							                                           ownerServer.get_active_working_set()->get_control_function());
 							ownerServer.process_macro(clickedObject, isobus::EventID::OnKeyRelease, isobus::VirtualTerminalObjectType::Button, parentWorkingSet);
-							ownerWindow.set_button_released(ownerServer.get_active_working_set(),
+							ownerServer.set_button_released(ownerServer.get_active_working_set(),
 							                                clickedObject->get_id(),
 							                                activeMask->get_id(),
 							                                keyCode,
@@ -1023,7 +1023,7 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 			}
 		}
 	}
-	ownerWindow.release_held_buttons();
+	ownerServer.release_held_buttons();
 }
 
 bool DataMaskRenderAreaComponent::needsRepaint() const
