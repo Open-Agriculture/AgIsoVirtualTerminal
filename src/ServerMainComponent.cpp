@@ -420,6 +420,12 @@ void ServerMainComponent::timerCallback()
 		repaint(getWidth() - CAN_STATUS_INDICATOR_WIDTH, 0, CAN_STATUS_INDICATOR_WIDTH, juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight());
 	}
 
+	// VT version 4 and later repeat a held touch every 200 ms
+	if ((nullptr != pointingWorkingSet) && isobus::SystemTiming::time_expired_ms(pointingTimestamp_ms, 200))
+	{
+		send_pointing_event(KeyActivationCode::ButtonStillHeld);
+	}
+
 	bool hasIopLoadInProgress = false;
 	for (auto &ws : managedWorkingSetList)
 	{
@@ -1385,6 +1391,38 @@ void ServerMainComponent::send_held_button_activation(const HeldButtonData &butt
 	}
 }
 
+void ServerMainComponent::press_pointing_event(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::shared_ptr<isobus::VTObject> mask, std::uint16_t x, std::uint16_t y)
+{
+	release_pointing_event();
+	pointingWorkingSet = workingSet;
+	pointingMask = mask;
+	pointingX = x;
+	pointingY = y;
+	send_pointing_event(KeyActivationCode::ButtonPressedOrLatched);
+	process_macro(mask, isobus::EventID::OnPointingEventPress, isobus::VirtualTerminalObjectType::DataMask, workingSet);
+}
+
+void ServerMainComponent::release_pointing_event()
+{
+	if (nullptr != pointingWorkingSet)
+	{
+		const auto workingSet = pointingWorkingSet;
+		const auto mask = pointingMask;
+
+		send_pointing_event(KeyActivationCode::ButtonUnlatchedOrReleased);
+		pointingWorkingSet.reset();
+		pointingMask.reset();
+		process_macro(mask, isobus::EventID::OnPointingEventRelease, isobus::VirtualTerminalObjectType::DataMask, workingSet);
+	}
+}
+
+void ServerMainComponent::send_pointing_event(KeyActivationCode touchState)
+{
+	// The stack leaves out what the reported VT version can't carry
+	send_pointing_event_message(touchState, pointingX, pointingY, pointingMask->get_id(), pointingWorkingSet->get_control_function());
+	pointingTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+}
+
 void ServerMainComponent::repaint_on_next_update()
 {
 	needToRepaint = true;
@@ -2070,6 +2108,11 @@ void ServerMainComponent::stop_presenting_working_set(std::shared_ptr<isobus::Vi
 	auto removedButtons = std::stable_partition(heldButtons.begin(), heldButtons.end(), [&workingSet](const HeldButtonData &button) { return workingSet != button.associatedWorkingSet; });
 	std::for_each(removedButtons, heldButtons.end(), [this](const HeldButtonData &button) { send_held_button_activation(button, KeyActivationCode::ButtonUnlatchedOrReleased); });
 	heldButtons.erase(removedButtons, heldButtons.end());
+	if (pointingWorkingSet == workingSet)
+	{
+		pointingWorkingSet.reset();
+		pointingMask.reset();
+	}
 	dataMaskRenderer.on_working_set_disconnect(workingSet);
 	softKeyMaskRenderer.on_working_set_disconnect(workingSet);
 
