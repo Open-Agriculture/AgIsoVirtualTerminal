@@ -676,7 +676,6 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 	const auto releasedButtonID = pressedButtonID;
 	show_button_released(*this, pressedButtonID);
 	pressedButtonID = isobus::NULL_OBJECT_ID;
-	ownerServer.release_pointing_event();
 
 	if ((!pressCancelled) && (nullptr != parentWorkingSet))
 	{
@@ -1031,6 +1030,8 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 		}
 	}
 	ownerServer.release_held_buttons();
+	// After the hit test, as the release macro can change the active mask
+	ownerServer.release_pointing_event();
 }
 
 bool DataMaskRenderAreaComponent::needsRepaint() const
