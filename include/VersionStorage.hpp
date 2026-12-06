@@ -58,12 +58,6 @@ private:
 		bool isLegacy = false; ///< Named object_pool_with_label_<N>.iopx or .iopx32
 	};
 
-	struct StoredLabel
-	{
-		std::vector<std::uint8_t> label;
-		std::filesystem::file_time_type writeTime; ///< Of its newest file
-	};
-
 	struct LabelContents
 	{
 		std::size_t legacyFiles = 0;
@@ -76,9 +70,6 @@ private:
 
 	/// @brief Leaves out the retired and incomplete versions
 	static std::vector<StoredFile> find_loadable_files(const std::vector<StoredFile> &files);
-
-	/// @brief Adds the file's label, or updates its newest write time if it is already there
-	static void add_stored_label(std::vector<StoredLabel> &storedLabels, const StoredFile &file);
 
 	static LabelContents get_label_contents(const std::vector<StoredFile> &files, const std::vector<std::uint8_t> &label);
 

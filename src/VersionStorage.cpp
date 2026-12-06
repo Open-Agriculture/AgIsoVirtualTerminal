@@ -141,7 +141,6 @@ VersionStorage::VersionStorage(std::filesystem::path clientDirectory) :
 std::vector<std::vector<std::uint8_t>> VersionStorage::get_labels(std::size_t labelLength) const
 {
 	std::vector<StoredFile> storedFiles;
-	std::vector<StoredLabel> storedLabels;
 	std::vector<std::vector<std::uint8_t>> retVal;
 
 	if (!find_stored_files(storedFiles))
@@ -149,35 +148,21 @@ std::vector<std::vector<std::uint8_t>> VersionStorage::get_labels(std::size_t la
 		return {};
 	}
 
-	for (const auto &file : find_loadable_files(storedFiles))
+	auto loadableFiles = find_loadable_files(storedFiles);
+
+	// A Store removes the label first, so its files are new
+	std::stable_sort(loadableFiles.begin(), loadableFiles.end(), [](const StoredFile &first, const StoredFile &second) { return first.writeTime < second.writeTime; });
+
+	for (const auto &file : loadableFiles)
 	{
 		if (labelLength == file.label.size())
 		{
-			add_stored_label(storedLabels, file);
+			// Each label ends up where its newest file is
+			retVal.erase(std::remove(retVal.begin(), retVal.end(), file.label), retVal.end());
+			retVal.push_back(file.label);
 		}
-	}
-
-	// A Store removes the label first, so its files are new
-	std::stable_sort(storedLabels.begin(), storedLabels.end(), [](const StoredLabel &first, const StoredLabel &second) { return first.writeTime < second.writeTime; });
-
-	for (const auto &storedLabel : storedLabels)
-	{
-		retVal.push_back(storedLabel.label);
 	}
 	return retVal;
-}
-
-void VersionStorage::add_stored_label(std::vector<StoredLabel> &storedLabels, const StoredFile &file)
-{
-	for (auto &storedLabel : storedLabels)
-	{
-		if (storedLabel.label == file.label)
-		{
-			storedLabel.writeTime = std::max(storedLabel.writeTime, file.writeTime);
-			return;
-		}
-	}
-	storedLabels.push_back({ file.label, file.writeTime });
 }
 
 std::vector<std::vector<std::uint8_t>> VersionStorage::get_retired_labels(std::size_t labelLength) const
@@ -351,7 +336,9 @@ bool VersionStorage::find_stored_files(std::vector<StoredFile> &files) const
 			std::string legacyNumber;
 			StoredFile file;
 			file.path = entry->path();
-			file.writeTime = entry->last_write_time(entryError);
+			std::error_code timeError;
+			// A time that can't be read only sorts the label first, so it must not fail the folder
+			file.writeTime = entry->last_write_time(timeError);
 
 			if (strip_prefix(stem, LEGACY_FILE_PREFIX, legacyNumber) &&
 			    parse_index(legacyNumber, file.index))
