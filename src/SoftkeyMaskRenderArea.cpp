@@ -3,6 +3,7 @@
 ** @author     Adrian Del Grosso
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
+#include "FocusFrame.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
 #include "ServerMainComponent.hpp"
 #include "SoftKeyMaskRenderAreaComponent.hpp"
@@ -16,7 +17,7 @@ SoftKeyMaskRenderAreaComponent::SoftKeyMaskRenderAreaComponent(ServerMainCompone
 	addChildComponent(pageBar);
 }
 
-void SoftKeyMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
+void SoftKeyMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced)
 {
 	std::uint16_t activeMaskID = isobus::NULL_OBJECT_ID;
 	std::shared_ptr<isobus::VTObject> softKeyMask;
@@ -51,7 +52,9 @@ void SoftKeyMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobu
 
 	const std::uint16_t softKeyMaskID = (nullptr != softKeyMask) ? softKeyMask->get_id() : isobus::NULL_OBJECT_ID;
 
-	if ((workingSet != parentWorkingSet) || (activeMaskID != previousActiveMaskID) || (softKeyMaskID != previousSoftKeyMaskID))
+	const bool maskChanged = maskReplaced || (workingSet != parentWorkingSet) || (activeMaskID != previousActiveMaskID) || (softKeyMaskID != previousSoftKeyMaskID);
+
+	if (maskChanged)
 	{
 		currentPage = 0;
 	}
@@ -81,6 +84,18 @@ void SoftKeyMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobu
 		addAndMakeVisible(*childComponents.back());
 	}
 	update_page_bar(pageCount);
+
+	if (!pressedKeyBounds.isEmpty())
+	{
+		const auto keyUnderPress = getClickedChildRecursive(softKeyMask, pressedKeyBounds.getCentreX(), pressedKeyBounds.getCentreY());
+
+		// A Key that a command erased is released now, and its mouseUp sends nothing
+		if (maskChanged || (nullptr == keyUnderPress) || (pressedKeyID != keyUnderPress->get_id()))
+		{
+			pressedKeyBounds = {};
+			ownerServer.release_held_buttons();
+		}
+	}
 	repaint();
 }
 
@@ -134,6 +149,12 @@ void SoftKeyMaskRenderAreaComponent::paintOverChildren(Graphics &g)
 
 		g.setColour(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f).contrasting());
 		g.drawRect(pressedKeyBounds.expanded(PRESSED_RING_WIDTH), PRESSED_RING_WIDTH);
+	}
+
+	if ((nullptr != parentWorkingSet) && (!childComponents.empty()))
+	{
+		auto vtColour = parentWorkingSet->get_colour(std::static_pointer_cast<SoftKeyMaskComponent>(childComponents.front())->get_background_color());
+		FocusFrame::paint(g, *this, parentWorkingSet->get_object_focus(), Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
 	}
 }
 
@@ -202,6 +223,7 @@ void SoftKeyMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 					if (keyBounds.contains(relativeEvent.getMouseDownPosition()))
 					{
 						pressedKeyBounds = keyBounds;
+						pressedKeyID = clickedObject->get_id();
 						repaint();
 					}
 				}

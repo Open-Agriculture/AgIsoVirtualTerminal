@@ -10,6 +10,7 @@
 #ifndef SERVER_MAIN_COMPONENT_HPP
 #define SERVER_MAIN_COMPONENT_HPP
 
+#include "ASCIILogFile.hpp"
 #include "ConfigureHardwareWindow.hpp"
 #include "DataMaskRenderAreaComponent.hpp"
 #include "DiagnosticsWindow.hpp"
@@ -39,7 +40,7 @@ public:
 	ServerMainComponent(std::shared_ptr<isobus::InternalControlFunction> serverControlFunction,
 	                    std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> &canDrivers,
 	                    std::shared_ptr<ValueTree> settings,
-	                    const std::string &canLogPath_,
+	                    ASCIILogFile &canLog_,
 	                    std::uint8_t vtNumberArg = 0,
 	                    std::string screenCaptureDir = "");
 	~ServerMainComponent() override;
@@ -56,7 +57,11 @@ public:
 	std::uint16_t get_data_mask_area_size_x_pixels() const override;
 	std::uint16_t get_data_mask_area_size_y_pixels() const override;
 	std::uint8_t get_supported_font_styles_bitfield() const override;
-	void suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSetWithError) override;
+	void suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet,
+	                         std::uint8_t errorCodes,
+	                         std::uint16_t parentIDOfFaultingObject,
+	                         std::uint16_t faultingObjectID,
+	                         std::uint8_t objectPoolErrorCodes) override;
 	SupportedWideCharsErrorCode get_supported_wide_chars(std::uint8_t codePlane,
 	                                                     std::uint16_t firstWideCharInInquiryRange,
 	                                                     std::uint16_t lastWideCharInInquiryRange,
@@ -129,6 +134,7 @@ public:
 	std::uint8_t get_user_layout_softkeymask_bg_color() const override;
 
 	void timerCallback() override;
+	void on_update_needed() override;
 
 	void paint(juce::Graphics &g) override;
 	void resized() override;
@@ -152,7 +158,28 @@ public:
 	void set_button_released(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey);
 	void release_held_buttons(bool aborted = false);
 
+	/// @brief Reports a touch on a Data Mask outside its Buttons and input fields, and runs its macro
+	/// @param[in] workingSet The working set that owns the mask
+	/// @param[in] mask The touched Data Mask
+	/// @param[in] x X position in Data Mask area pixels
+	/// @param[in] y Y position in Data Mask area pixels
+	void press_pointing_event(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::shared_ptr<isobus::VTObject> mask, std::uint16_t x, std::uint16_t y);
+
+	/// @brief Ends a touch started with press_pointing_event(), if there is one
+	void release_pointing_event();
+
 	void repaint_on_next_update();
+
+	/// @brief Gives the object the operator touched the focus, as navigating to it does in ISO 11783-6 Table 5
+	/// @param[in] workingSet The working set that owns the object
+	/// @param[in] object The input object, Button or Key that was touched
+	/// @param[in] openForInput True if the object is also opened for data input
+	void focus_touched_object(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::shared_ptr<isobus::VTObject> object, bool openForInput);
+
+	/// @brief Removes the focus the operator gave, once its mask or working set is no longer shown
+	/// @param[in] workingSet The working set whose mask was replaced
+	/// @param[in] reportedObjectID An object whose deselection was already sent, or NULL_OBJECT_ID
+	void drop_touched_focus(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t reportedObjectID);
 
 	void save_settings();
 
@@ -201,6 +228,9 @@ public:
 	void apply_window_size_limits();
 
 private:
+	// VT version 3 and prior can't report a Button or Key as selected (ISO 11783-6 4.6.17)
+	bool can_report_focus(std::shared_ptr<isobus::VTObject> object) const;
+
 	enum class CommandIDs : int
 	{
 		NoCommand = 0, /// 0 Is an invalid command ID
@@ -253,9 +283,18 @@ private:
 	bool timeAndDateCallback(isobus::TimeDateInterface::TimeAndDate &timeAndDateToPopulate);
 	void transferred_object_pool_parse_start(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const override;
 
+	/// @brief Called when a client or a macro changes an active mask, defers the display change to after the command
+	/// @param[in] affectedWorkingSet The working set whose active mask was changed
+	/// @param[in] workingSet The working set object ID
+	/// @param[in] newMask The new active data or alarm mask
 	void on_change_active_mask_callback(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t workingSet, std::uint16_t newMask);
 
-	/// @brief Called from the CAN thread when a client changes a soft key mask, hands the change to the message thread
+	/// @brief Shows the new active mask, or the alarm that outranks it. Runs on the message thread.
+	/// @param[in] affectedWorkingSet The working set whose active mask was changed
+	/// @param[in] newMask The new active data or alarm mask
+	void change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t newMask);
+
+	/// @brief Called when a client or a macro changes a soft key mask, defers the display change to after the command
 	/// @param[in] affectedWorkingSet The working set whose mask was changed
 	/// @param[in] mask The data or alarm mask that was given a new soft key mask
 	/// @param[in] newSoftKeyMask The new soft key mask
@@ -294,6 +333,9 @@ private:
 	void update_ack_button_visibility();
 	void check_load_settings(std::shared_ptr<ValueTree> settings);
 
+	/// @brief Fills in the ISO 11783-12 identification messages and functionalities
+	void configure_diagnostic_protocol();
+
 	/// @brief Asks GitHub if a newer release is available and tells the user if there is one
 	/// @param[in] reportWhenUpToDate If true, also show a message when this is already the latest release
 	void check_for_update(bool reportWhenUpToDate);
@@ -316,13 +358,17 @@ private:
 	/// @brief Removes a working set from the renderers and the selector, and selects another one if none is active
 	void stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
 	void send_held_button_activation(const HeldButtonData &button, KeyActivationCode activationCode);
+
+	/// @brief Sends the Pointing Event message for the current touch, see ISO 11783-6 H.6
+	/// @param[in] touchState The touch state to report
+	void send_pointing_event(KeyActivationCode touchState);
 	void clear_iso_data();
 
 	static constexpr int CAN_STATUS_INDICATOR_WIDTH = 150;
 	static constexpr juce::int64 UPDATE_CHECK_INTERVAL_MS = 60LL * 60LL * 1000LL;
 	const std::string ISO_DATA_PATH = "iso_data";
 	std::string screenCaptureDirArgument = "";
-	std::string canLogPath;
+	ASCIILogFile &canLog;
 
 	juce::ApplicationCommandManager mCommandManager;
 	UpdateChecker updateChecker;
@@ -348,16 +394,26 @@ private:
 	std::shared_ptr<isobus::ControlFunction> alarmAckKeyWs;
 	std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> &parentCANDrivers;
 	std::vector<HeldButtonData> heldButtons;
+	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> pointingWorkingSet; ///< Set while a Data Mask is touched
+	std::shared_ptr<isobus::VTObject> pointingMask;
+	std::uint32_t pointingTimestamp_ms = 0;
+	std::uint16_t pointingX = 0;
+	std::uint16_t pointingY = 0;
 	std::set<std::string> loadedNames;
 	std::set<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> rejectedWorkingSets; ///< Their last object pool was rejected, so they are never selected automatically
 	std::uint32_t alarmAckKeyMaskId = isobus::NULL_OBJECT_ID;
 	std::map<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>, std::pair<std::uint16_t, std::uint32_t>> alarmActivationOrder; ///< Active alarm mask and activation number per working set, for priority ties
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> lastDataMaskWorkingSet;
+	std::weak_ptr<isobus::VirtualTerminalServerManagedWorkingSet> touchedFocusWorkingSet; ///< The working set whose focus the operator set
+	std::uint16_t touchedFocusObjectID = isobus::NULL_OBJECT_ID; ///< The object the operator gave the focus
 	std::shared_ptr<isobus::VTObject> soundedAlarmMask;
 	std::uint32_t nextAlarmActivation = 0;
 	int alarmAckKeyCode = juce::KeyPress::escapeKey;
 	juce::int64 lastUpdateCheck = 0;
 	juce::String skippedUpdateVersion;
+	juce::String ecuPartNumber = "AgIsoVirtualTerminal";
+	juce::String ecuSerialNumber; ///< Generated on the first start, so it is unique per install
+	juce::String ecuHardwareId = "Generic";
 	std::uint8_t vtNumber = 1; // VT number in the range of 1-32
 	std::uint8_t numberOfPoolsToRender = 0;
 	VTVersion versionToReport = VTVersion::Version5;
@@ -366,6 +422,7 @@ private:
 	bool canInterfaceRunning = false;
 	bool autostart = false;
 	bool hasStartBeenCalled = false;
+	juce::Component::SafePointer<ServerMainComponent> wakeTarget{ this }; // Made before the CAN thread starts, as JUCE sets up a weak reference holder without a lock
 	bool alarmAckKeyPressed = false;
 	bool showAckButton = false;
 	bool saveIopBeforeParse = false;

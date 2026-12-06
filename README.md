@@ -11,6 +11,8 @@
 [![Last Commit](https://img.shields.io/github/last-commit/Open-Agriculture/AgIsoVirtualTerminal?display_timestamp=committer)](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/commits/main)
 [![License](https://img.shields.io/github/license/Open-Agriculture/AgIsoVirtualTerminal)](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/blob/main/LICENSE)
 
+⭐ Using AgIsoVirtualTerminal? [Tell us how in the AgIsoStack++ discussion](https://github.com/Open-Agriculture/AgIsoStack-plus-plus/discussions/1035), and give it a star if it is useful for you!
+
 </div>
 
 ## About
@@ -56,7 +58,7 @@ We are always adding new features.
 
 ## Download
 
-If you don't want to compile the software yourself or contribute code to this project, the [releases page](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/releases) has Windows installers, macOS .dmg files, and Ubuntu .deb packages which you can use to easily run this software. Pick the .deb built for your Ubuntu version.
+If you don't want to compile the software yourself or contribute code to this project, the [releases page](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/releases) has Windows installers, macOS .dmg files, Ubuntu .deb packages, a Fedora .rpm package, and a Linux AppImage which you can use to easily run this software. Pick the .deb built for your Ubuntu version. The AppImage runs on most other distros, make it executable with `chmod +x` and run it. The macOS .dmg needs macOS 11 (Big Sur) or newer, on Apple Silicon or Intel.
 
 The application checks GitHub for newer releases on launch, so you'll know when there is a new one.
 
@@ -79,6 +81,11 @@ Each implement shows up in the column on the left once it has uploaded its objec
 - "Configure > Reported Hardware Capabilities" sets the data mask size, the soft key size, and the number of soft key columns and rows that the VT reports to implements.
 - "Control > Fit masks to window" scales the data and soft key masks to fill the window.
 - "Control > Scale pools to data mask size" scales object pools that were drawn for a different data mask size to the one the VT reports.
+- The VT's own menus and dialogs follow the language code in "Configure > Language Command". Languages without a translation are shown in English.
+
+### Translations
+
+Translations are made on [Weblate](https://hosted.weblate.org/projects/agisovirtualterminal/) and kept in `translations/`. `en.json` lists every string to translate. After adding or changing a string in `TRANS()`, run `python tools/translations/extract_strings.py` to update it.
 
 ### Command line options
 
