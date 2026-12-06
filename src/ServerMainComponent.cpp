@@ -244,6 +244,11 @@ std::uint16_t ServerMainComponent::get_data_mask_area_size_y_pixels() const
 	return dataMaskRenderer.getHeight() != 0 ? dataMaskRenderer.getHeight() : 480;
 }
 
+std::uint8_t ServerMainComponent::get_supported_font_styles_bitfield() const
+{
+	return 0xFF;
+}
+
 void ServerMainComponent::suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> /*workingSet*/,
                                               std::uint8_t /*errorCodes*/,
                                               std::uint16_t /*parentIDOfFaultingObject*/,
@@ -418,6 +423,12 @@ void ServerMainComponent::timerCallback()
 		canAdapterConnected = isAdapterConnected;
 		canInterfaceRunning = isInterfaceRunning;
 		repaint(getWidth() - CAN_STATUS_INDICATOR_WIDTH, 0, CAN_STATUS_INDICATOR_WIDTH, juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight());
+	}
+
+	// VT version 4 and later repeat a held touch every 200 ms
+	if ((nullptr != pointingWorkingSet) && isobus::SystemTiming::time_expired_ms(pointingTimestamp_ms, 200))
+	{
+		send_pointing_event(KeyActivationCode::ButtonStillHeld);
 	}
 
 	bool hasIopLoadInProgress = false;
@@ -1385,9 +1396,108 @@ void ServerMainComponent::send_held_button_activation(const HeldButtonData &butt
 	}
 }
 
+void ServerMainComponent::press_pointing_event(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::shared_ptr<isobus::VTObject> mask, std::uint16_t x, std::uint16_t y)
+{
+	release_pointing_event();
+	pointingWorkingSet = workingSet;
+	pointingMask = mask;
+	pointingX = x;
+	pointingY = y;
+	send_pointing_event(KeyActivationCode::ButtonPressedOrLatched);
+	process_macro(mask, isobus::EventID::OnPointingEventPress, isobus::VirtualTerminalObjectType::DataMask, workingSet);
+}
+
+void ServerMainComponent::release_pointing_event()
+{
+	if (nullptr != pointingWorkingSet)
+	{
+		const auto workingSet = pointingWorkingSet;
+		const auto mask = pointingMask;
+
+		send_pointing_event(KeyActivationCode::ButtonUnlatchedOrReleased);
+		pointingWorkingSet.reset();
+		pointingMask.reset();
+		process_macro(mask, isobus::EventID::OnPointingEventRelease, isobus::VirtualTerminalObjectType::DataMask, workingSet);
+	}
+}
+
+void ServerMainComponent::send_pointing_event(KeyActivationCode touchState)
+{
+	// The stack leaves out what the reported VT version can't carry
+	send_pointing_event_message(touchState, pointingX, pointingY, pointingMask->get_id(), pointingWorkingSet->get_control_function());
+	pointingTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+}
+
 void ServerMainComponent::repaint_on_next_update()
 {
 	needToRepaint = true;
+}
+
+bool ServerMainComponent::can_report_focus(std::shared_ptr<isobus::VTObject> object) const
+{
+	return (nullptr != object) &&
+	  ((versionToReport >= VTVersion::Version4) ||
+	   ((isobus::VirtualTerminalObjectType::Button != object->get_object_type()) && (isobus::VirtualTerminalObjectType::Key != object->get_object_type())));
+}
+
+void ServerMainComponent::focus_touched_object(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::shared_ptr<isobus::VTObject> object, bool openForInput)
+{
+	// Below VT version 4 a Button or Key can't be selected, so the focus stays where it is
+	if ((nullptr == workingSet) || (!can_report_focus(object)))
+	{
+		return;
+	}
+	const auto destination = get_client_control_function_for_working_set(workingSet);
+	const std::uint16_t previousID = workingSet->get_object_focus();
+	const bool focusMoved = (previousID != object->get_id());
+
+	if (focusMoved && (isobus::NULL_OBJECT_ID != previousID))
+	{
+		const auto previous = workingSet->get_object_by_id(previousID);
+
+		if (can_report_focus(previous))
+		{
+			send_select_input_object_message(previousID, false, false, destination);
+		}
+		workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
+
+		if (nullptr != previous)
+		{
+			process_macro(previous, isobus::EventID::OnInputFieldDeselection, previous->get_object_type(), workingSet);
+		}
+	}
+	workingSet->set_object_focus(object->get_id());
+	touchedFocusWorkingSet = workingSet;
+	touchedFocusObjectID = object->get_id();
+
+	if (focusMoved || openForInput)
+	{
+		send_select_input_object_message(object->get_id(), true, openForInput, destination);
+	}
+
+	// Opening an object that already has focus runs no selection macro (ISO 11783-6 Table A.3)
+	if (focusMoved)
+	{
+		process_macro(object, isobus::EventID::OnInputFieldSelection, object->get_object_type(), workingSet);
+	}
+	repaint_on_next_update();
+}
+
+void ServerMainComponent::drop_touched_focus(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t reportedObjectID)
+{
+	// A focus the working set set with Select Input Object is its own to keep
+	if ((nullptr == workingSet) || (touchedFocusWorkingSet.lock() != workingSet) || (workingSet->get_object_focus() != touchedFocusObjectID))
+	{
+		return;
+	}
+
+	if ((reportedObjectID != touchedFocusObjectID) && can_report_focus(workingSet->get_object_by_id(touchedFocusObjectID)))
+	{
+		send_select_input_object_message(touchedFocusObjectID, false, false, get_client_control_function_for_working_set(workingSet));
+	}
+	workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
+	touchedFocusWorkingSet.reset();
+	touchedFocusObjectID = isobus::NULL_OBJECT_ID;
 }
 
 void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) const noexcept
@@ -2003,6 +2113,11 @@ void ServerMainComponent::stop_presenting_working_set(std::shared_ptr<isobus::Vi
 	auto removedButtons = std::stable_partition(heldButtons.begin(), heldButtons.end(), [&workingSet](const HeldButtonData &button) { return workingSet != button.associatedWorkingSet; });
 	std::for_each(removedButtons, heldButtons.end(), [this](const HeldButtonData &button) { send_held_button_activation(button, KeyActivationCode::ButtonUnlatchedOrReleased); });
 	heldButtons.erase(removedButtons, heldButtons.end());
+	if (pointingWorkingSet == workingSet)
+	{
+		pointingWorkingSet.reset();
+		pointingMask.reset();
+	}
 	dataMaskRenderer.on_working_set_disconnect(workingSet);
 	softKeyMaskRenderer.on_working_set_disconnect(workingSet);
 
