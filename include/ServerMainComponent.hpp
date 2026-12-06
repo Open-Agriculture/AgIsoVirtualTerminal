@@ -11,6 +11,7 @@
 #define SERVER_MAIN_COMPONENT_HPP
 
 #include "ASCIILogFile.hpp"
+#include "CollapsedButton.hpp"
 #include "ConfigureHardwareWindow.hpp"
 #include "DataMaskRenderAreaComponent.hpp"
 #include "DiagnosticsWindow.hpp"
@@ -27,6 +28,7 @@
 
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <set>
 
 class ServerMainComponent : public juce::Component
@@ -56,6 +58,7 @@ public:
 	std::uint8_t get_physical_soft_key_columns() const;
 	std::uint16_t get_data_mask_area_size_x_pixels() const override;
 	std::uint16_t get_data_mask_area_size_y_pixels() const override;
+	std::uint8_t get_supported_font_styles_bitfield() const override;
 	void suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet,
 	                         std::uint8_t errorCodes,
 	                         std::uint16_t parentIDOfFaultingObject,
@@ -157,6 +160,16 @@ public:
 	void set_button_released(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey);
 	void release_held_buttons(bool aborted = false);
 
+	/// @brief Reports a touch on a Data Mask outside its Buttons and input fields, and runs its macro
+	/// @param[in] workingSet The working set that owns the mask
+	/// @param[in] mask The touched Data Mask
+	/// @param[in] x X position in Data Mask area pixels
+	/// @param[in] y Y position in Data Mask area pixels
+	void press_pointing_event(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::shared_ptr<isobus::VTObject> mask, std::uint16_t x, std::uint16_t y);
+
+	/// @brief Ends a touch started with press_pointing_event(), if there is one
+	void release_pointing_event();
+
 	void repaint_on_next_update();
 
 	/// @brief Gives the object the operator touched the focus, as navigating to it does in ISO 11783-6 Table 5
@@ -171,6 +184,15 @@ public:
 	void drop_touched_focus(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t reportedObjectID);
 
 	void save_settings();
+
+	/// @brief Hides the VT window and shows a small button that brings it back
+	void collapse_window();
+
+	/// @brief Shows the VT window again, in front, if it was collapsed or minimised
+	void expand_window();
+
+	/// @brief Keeps the dragged collapsed button on screen and saves its position
+	void on_collapsed_button_moved();
 
 	void show_diagnostics_window();
 
@@ -240,7 +262,9 @@ private:
 		AlwaysOnTop,
 		FitMasksToWindow,
 		ScalePoolsToDataMask,
-		ShowDiagnostics
+		ShowDiagnostics,
+		CollapseWindow,
+		RestoreOnAlarm
 	};
 
 	SoftKeyMaskDimensions softKeyMaskDimensions;
@@ -311,6 +335,9 @@ private:
 	/// not inside its window yet at that point.
 	void apply_always_on_top();
 
+	/// @brief Returns where the collapsed button goes: its saved position, or the window's top right corner
+	juce::Point<int> get_collapsed_button_position() const;
+
 	bool can_show_alarm(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const;
 	void record_alarm_activation(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, std::uint16_t mask);
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> get_highest_priority_alarm_working_set() const;
@@ -347,6 +374,10 @@ private:
 	/// @brief Removes a working set from the renderers and the selector, and selects another one if none is active
 	void stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
 	void send_held_button_activation(const HeldButtonData &button, KeyActivationCode activationCode);
+
+	/// @brief Sends the Pointing Event message for the current touch, see ISO 11783-6 H.6
+	/// @param[in] touchState The touch state to report
+	void send_pointing_event(KeyActivationCode touchState);
 	void clear_iso_data();
 
 	static constexpr int CAN_STATUS_INDICATOR_WIDTH = 150;
@@ -366,6 +397,10 @@ private:
 	VT_NumberComponent vtNumberComponent;
 	static constexpr int RESIZE_GRIP_SIZE = 44; ///< Large enough to drag with a finger
 	std::unique_ptr<juce::ResizableCornerComponent> resizeGrip; ///< Replaces the window's 18 pixel corner resizer
+	static constexpr int COLLAPSE_BUTTON_WIDTH = 80;
+	juce::TextButton collapseButton;
+	std::unique_ptr<CollapsedButton> collapsedButton; ///< On the desktop while the window is collapsed
+	std::optional<juce::Point<int>> collapsedButtonPosition; ///< Where the operator dragged the collapsed button
 	AudioFormatManager alarmFormatManager;
 	std::unique_ptr<AudioFormatReaderSource> alarmSoundSource;
 	AudioTransportSource alarmTransport; ///< Detached with setSource(nullptr), because stop() sleeps until the audio thread has faded out
@@ -379,6 +414,11 @@ private:
 	std::shared_ptr<isobus::ControlFunction> alarmAckKeyWs;
 	std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> &parentCANDrivers;
 	std::vector<HeldButtonData> heldButtons;
+	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> pointingWorkingSet; ///< Set while a Data Mask is touched
+	std::shared_ptr<isobus::VTObject> pointingMask;
+	std::uint32_t pointingTimestamp_ms = 0;
+	std::uint16_t pointingX = 0;
+	std::uint16_t pointingY = 0;
 	std::set<std::string> loadedNames;
 	std::set<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> rejectedWorkingSets; ///< Their last object pool was rejected, so they are never selected automatically
 	std::uint32_t alarmAckKeyMaskId = isobus::NULL_OBJECT_ID;
@@ -408,6 +448,7 @@ private:
 	bool saveIopBeforeParse = false;
 	bool checkForUpdatesOnStartup = true;
 	bool alwaysOnTop = false;
+	bool restoreOnAlarm = true; ///< Bring the window back when an alarm mask is shown
 	bool fitMasksToWindow = false; ///< Scale the masks to fill the window instead of drawing them at their reported size
 	bool scalePoolsToDataMask = false; ///< Scale pools drawn for another data mask size to the reported one
 	bool needToApplyAlwaysOnTop = true; ///< Set when the window still has to be told about the setting
