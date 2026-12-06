@@ -25,6 +25,7 @@ public:
 	explicit VersionStorage(std::filesystem::path clientDirectory);
 
 	/// @brief Returns each label of one length, 7 or 32, with a version that can be loaded
+	/// @details In the order they were stored, the last stored one last, as a blank label refers to it (ISO 11783-6:2018, E.4 to E.8)
 	std::vector<std::vector<std::uint8_t>> get_labels(std::size_t labelLength) const;
 
 	/// @brief Returns each label of one length, 7 or 32, whose version is retired
@@ -53,6 +54,7 @@ private:
 		std::vector<std::uint8_t> label; ///< Empty for an older file too short to hold one
 		std::size_t labelLength = 0; ///< Known from the name, so a file without a label is still removed
 		std::uint64_t index = 0;
+		std::filesystem::file_time_type writeTime; ///< When the .iopx file was written
 		bool isLegacy = false; ///< Named object_pool_with_label_<N>.iopx or .iopx32
 	};
 
