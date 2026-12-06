@@ -148,11 +148,17 @@ std::vector<std::vector<std::uint8_t>> VersionStorage::get_labels(std::size_t la
 		return {};
 	}
 
-	for (const auto &file : find_loadable_files(storedFiles))
+	auto loadableFiles = find_loadable_files(storedFiles);
+
+	// A Store removes the label first, so its files are new
+	std::stable_sort(loadableFiles.begin(), loadableFiles.end(), [](const StoredFile &first, const StoredFile &second) { return first.writeTime < second.writeTime; });
+
+	for (const auto &file : loadableFiles)
 	{
-		if ((labelLength == file.label.size()) &&
-		    (retVal.end() == std::find(retVal.begin(), retVal.end(), file.label)))
+		if (labelLength == file.label.size())
 		{
+			// Each label ends up where its newest file is
+			retVal.erase(std::remove(retVal.begin(), retVal.end(), file.label), retVal.end());
 			retVal.push_back(file.label);
 		}
 	}
@@ -330,6 +336,9 @@ bool VersionStorage::find_stored_files(std::vector<StoredFile> &files) const
 			std::string legacyNumber;
 			StoredFile file;
 			file.path = entry->path();
+			std::error_code timeError;
+			// A time that can't be read only sorts the label first, so it must not fail the folder
+			file.writeTime = entry->last_write_time(timeError);
 
 			if (strip_prefix(stem, LEGACY_FILE_PREFIX, legacyNumber) &&
 			    parse_index(legacyNumber, file.index))
