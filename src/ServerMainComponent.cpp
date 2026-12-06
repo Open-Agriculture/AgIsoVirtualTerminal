@@ -244,6 +244,11 @@ std::uint16_t ServerMainComponent::get_data_mask_area_size_y_pixels() const
 	return dataMaskRenderer.getHeight() != 0 ? dataMaskRenderer.getHeight() : 480;
 }
 
+std::uint8_t ServerMainComponent::get_supported_font_styles_bitfield() const
+{
+	return 0xFF;
+}
+
 void ServerMainComponent::suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> /*workingSet*/,
                                               std::uint8_t /*errorCodes*/,
                                               std::uint16_t /*parentIDOfFaultingObject*/,
