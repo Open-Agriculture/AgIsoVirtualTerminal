@@ -1328,7 +1328,7 @@ juce::Point<int> ServerMainComponent::get_collapsed_button_position() const
 
 	if (nullptr != display)
 	{
-		bounds = bounds.constrainedWithin(display->userArea);
+		bounds = bounds.constrainedWithin(display->userBounds.getSmallestIntegerContainer());
 	}
 	return bounds.getPosition();
 }
