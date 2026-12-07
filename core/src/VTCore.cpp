@@ -13,38 +13,6 @@
 #include <fstream>
 #include <iterator>
 
-static bool is_alarm_mask(const std::shared_ptr<isobus::VTObject> &mask)
-{
-	return (nullptr != mask) && (isobus::VirtualTerminalObjectType::AlarmMask == mask->get_object_type());
-}
-
-static std::shared_ptr<isobus::VTObject> get_active_mask(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
-{
-	std::shared_ptr<isobus::VTObject> retVal;
-	auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(workingSet->get_working_set_object());
-
-	if (nullptr != workingSetObject)
-	{
-		retVal = workingSet->get_object_by_id(workingSetObject->get_active_mask());
-	}
-	return retVal;
-}
-
-static std::uint16_t get_soft_key_mask(const std::shared_ptr<isobus::VTObject> &mask)
-{
-	std::uint16_t retVal = isobus::NULL_OBJECT_ID;
-
-	if (is_alarm_mask(mask))
-	{
-		retVal = std::static_pointer_cast<isobus::AlarmMask>(mask)->get_soft_key_mask();
-	}
-	else if ((nullptr != mask) && (isobus::VirtualTerminalObjectType::DataMask == mask->get_object_type()))
-	{
-		retVal = std::static_pointer_cast<isobus::DataMask>(mask)->get_soft_key_mask();
-	}
-	return retVal;
-}
-
 VTCore::VTCore(std::shared_ptr<isobus::InternalControlFunction> serverControlFunction, VTCoreWindow &window, const std::filesystem::path &appDataDirectory) :
   VirtualTerminalServer(serverControlFunction), window(window), isoDataDirectory(appDataDirectory / "iso_data"), debugIopPath(appDataDirectory / "debug.iop")
 {
@@ -676,4 +644,36 @@ void VTCore::log_retired_versions(const VersionStorage &storage, std::size_t lab
 		isobus::CANStackLogger::info("[VT Server]: Not offering version \"" + std::string(label.begin(), label.end()) + "\" of client " + VersionStorage::get_client_folder_name(clientNAME) +
 		                             ", an older version stored it in several files. The client has to upload its object pool again.");
 	}
+}
+
+bool VTCore::is_alarm_mask(const std::shared_ptr<isobus::VTObject> &mask)
+{
+	return (nullptr != mask) && (isobus::VirtualTerminalObjectType::AlarmMask == mask->get_object_type());
+}
+
+std::shared_ptr<isobus::VTObject> VTCore::get_active_mask(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
+{
+	std::shared_ptr<isobus::VTObject> retVal;
+	auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(workingSet->get_working_set_object());
+
+	if (nullptr != workingSetObject)
+	{
+		retVal = workingSet->get_object_by_id(workingSetObject->get_active_mask());
+	}
+	return retVal;
+}
+
+std::uint16_t VTCore::get_soft_key_mask(const std::shared_ptr<isobus::VTObject> &mask)
+{
+	std::uint16_t retVal = isobus::NULL_OBJECT_ID;
+
+	if (is_alarm_mask(mask))
+	{
+		retVal = std::static_pointer_cast<isobus::AlarmMask>(mask)->get_soft_key_mask();
+	}
+	else if ((nullptr != mask) && (isobus::VirtualTerminalObjectType::DataMask == mask->get_object_type()))
+	{
+		retVal = std::static_pointer_cast<isobus::DataMask>(mask)->get_soft_key_mask();
+	}
+	return retVal;
 }

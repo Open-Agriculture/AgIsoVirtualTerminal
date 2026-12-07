@@ -189,6 +189,15 @@ private:
 	/// @brief Logs each version of the client that is not offered, because an older version stored it in several files
 	static void log_retired_versions(const VersionStorage &storage, std::size_t labelLength, isobus::NAME clientNAME);
 
+	/// @brief Returns true if the object is an Alarm Mask
+	static bool is_alarm_mask(const std::shared_ptr<isobus::VTObject> &mask);
+
+	/// @brief Returns the active data or alarm mask of a working set, or nullptr
+	static std::shared_ptr<isobus::VTObject> get_active_mask(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet);
+
+	/// @brief Returns the soft key mask of a data or alarm mask, or NULL_OBJECT_ID
+	static std::uint16_t get_soft_key_mask(const std::shared_ptr<isobus::VTObject> &mask);
+
 	VTCoreWindow &window;
 	VTSettings settings;
 	const std::filesystem::path isoDataDirectory;
