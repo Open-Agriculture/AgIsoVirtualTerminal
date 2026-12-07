@@ -3,6 +3,7 @@
 ** @author     Adrian Del Grosso
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
+#include "FocusFrame.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
 #include "SoftKeyMaskRenderAreaComponent.hpp"
 #include "VTCore.hpp"
@@ -148,6 +149,12 @@ void SoftKeyMaskRenderAreaComponent::paintOverChildren(Graphics &g)
 
 		g.setColour(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f).contrasting());
 		g.drawRect(pressedKeyBounds.expanded(PRESSED_RING_WIDTH), PRESSED_RING_WIDTH);
+	}
+
+	if ((nullptr != parentWorkingSet) && (!childComponents.empty()))
+	{
+		auto vtColour = parentWorkingSet->get_colour(std::static_pointer_cast<SoftKeyMaskComponent>(childComponents.front())->get_background_color());
+		FocusFrame::paint(g, *this, parentWorkingSet->get_object_focus(), Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
 	}
 }
 

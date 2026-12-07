@@ -13,48 +13,6 @@
 #include <fstream>
 #include <iterator>
 
-// A version saved in several files by an older version may have grown on every Store after a Load (#271)
-static void log_retired_versions(const VersionStorage &storage, std::size_t labelLength, isobus::NAME clientNAME)
-{
-	for (const auto &label : storage.get_retired_labels(labelLength))
-	{
-		isobus::CANStackLogger::info("[VT Server]: Not offering version \"" + std::string(label.begin(), label.end()) + "\" of client " + VersionStorage::get_client_folder_name(clientNAME) +
-		                             ", an older version stored it in several files. The client has to upload its object pool again.");
-	}
-}
-
-static bool is_alarm_mask(const std::shared_ptr<isobus::VTObject> &mask)
-{
-	return (nullptr != mask) && (isobus::VirtualTerminalObjectType::AlarmMask == mask->get_object_type());
-}
-
-static std::shared_ptr<isobus::VTObject> get_active_mask(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
-{
-	std::shared_ptr<isobus::VTObject> retVal;
-	auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(workingSet->get_working_set_object());
-
-	if (nullptr != workingSetObject)
-	{
-		retVal = workingSet->get_object_by_id(workingSetObject->get_active_mask());
-	}
-	return retVal;
-}
-
-static std::uint16_t get_soft_key_mask(const std::shared_ptr<isobus::VTObject> &mask)
-{
-	std::uint16_t retVal = isobus::NULL_OBJECT_ID;
-
-	if (is_alarm_mask(mask))
-	{
-		retVal = std::static_pointer_cast<isobus::AlarmMask>(mask)->get_soft_key_mask();
-	}
-	else if ((nullptr != mask) && (isobus::VirtualTerminalObjectType::DataMask == mask->get_object_type()))
-	{
-		retVal = std::static_pointer_cast<isobus::DataMask>(mask)->get_soft_key_mask();
-	}
-	return retVal;
-}
-
 VTCore::VTCore(std::shared_ptr<isobus::InternalControlFunction> serverControlFunction, VTCoreWindow &window, const std::filesystem::path &appDataDirectory) :
   VirtualTerminalServer(serverControlFunction), window(window), isoDataDirectory(appDataDirectory / "iso_data"), debugIopPath(appDataDirectory / "debug.iop")
 {
@@ -106,6 +64,11 @@ std::uint16_t VTCore::get_data_mask_area_size_x_pixels() const
 std::uint16_t VTCore::get_data_mask_area_size_y_pixels() const
 {
 	return settings.get_data_mask_area_size();
+}
+
+std::uint8_t VTCore::get_supported_font_styles_bitfield() const
+{
+	return 0xFF;
 }
 
 void VTCore::suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> /*workingSet*/,
@@ -545,6 +508,99 @@ bool VTCore::update_object_pool_transfers()
 	return hasIopLoadInProgress;
 }
 
+void VTCore::press_pointing_event(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::shared_ptr<isobus::VTObject> mask, std::uint16_t x, std::uint16_t y)
+{
+	release_pointing_event();
+	pointingWorkingSet = workingSet;
+	pointingMask = mask;
+	pointingX = x;
+	pointingY = y;
+	send_pointing_event(KeyActivationCode::ButtonPressedOrLatched);
+	process_macro(mask, isobus::EventID::OnPointingEventPress, isobus::VirtualTerminalObjectType::DataMask, workingSet);
+}
+
+void VTCore::release_pointing_event()
+{
+	if (nullptr != pointingWorkingSet)
+	{
+		const auto workingSet = pointingWorkingSet;
+		const auto mask = pointingMask;
+
+		send_pointing_event(KeyActivationCode::ButtonUnlatchedOrReleased);
+		pointingWorkingSet.reset();
+		pointingMask.reset();
+		process_macro(mask, isobus::EventID::OnPointingEventRelease, isobus::VirtualTerminalObjectType::DataMask, workingSet);
+	}
+}
+
+void VTCore::repeat_pointing_event()
+{
+	if ((nullptr != pointingWorkingSet) && isobus::SystemTiming::time_expired_ms(pointingTimestamp_ms, 200))
+	{
+		send_pointing_event(KeyActivationCode::ButtonStillHeld);
+	}
+}
+
+void VTCore::focus_touched_object(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::shared_ptr<isobus::VTObject> object, bool openForInput)
+{
+	// Below VT version 4 a Button or Key can't be selected, so the focus stays where it is
+	if ((nullptr == workingSet) || (!can_report_focus(object)))
+	{
+		return;
+	}
+	const auto destination = get_client_control_function_for_working_set(workingSet);
+	const std::uint16_t previousID = workingSet->get_object_focus();
+	const bool focusMoved = (previousID != object->get_id());
+
+	if (focusMoved && (isobus::NULL_OBJECT_ID != previousID))
+	{
+		const auto previous = workingSet->get_object_by_id(previousID);
+
+		if (can_report_focus(previous))
+		{
+			send_select_input_object_message(previousID, false, false, destination);
+		}
+		workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
+
+		if (nullptr != previous)
+		{
+			process_macro(previous, isobus::EventID::OnInputFieldDeselection, previous->get_object_type(), workingSet);
+		}
+	}
+	workingSet->set_object_focus(object->get_id());
+	touchedFocusWorkingSet = workingSet;
+	touchedFocusObjectID = object->get_id();
+
+	if (focusMoved || openForInput)
+	{
+		send_select_input_object_message(object->get_id(), true, openForInput, destination);
+	}
+
+	// Opening an object that already has focus runs no selection macro (ISO 11783-6 Table A.3)
+	if (focusMoved)
+	{
+		process_macro(object, isobus::EventID::OnInputFieldSelection, object->get_object_type(), workingSet);
+	}
+	onRepaintEventDispatcher.call(workingSet);
+}
+
+void VTCore::drop_touched_focus(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t reportedObjectID)
+{
+	// A focus the working set set with Select Input Object is its own to keep
+	if ((nullptr == workingSet) || (touchedFocusWorkingSet.lock() != workingSet) || (workingSet->get_object_focus() != touchedFocusObjectID))
+	{
+		return;
+	}
+
+	if ((reportedObjectID != touchedFocusObjectID) && can_report_focus(workingSet->get_object_by_id(touchedFocusObjectID)))
+	{
+		send_select_input_object_message(touchedFocusObjectID, false, false, get_client_control_function_for_working_set(workingSet));
+	}
+	workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
+	touchedFocusWorkingSet.reset();
+	touchedFocusObjectID = isobus::NULL_OBJECT_ID;
+}
+
 VTCore::HeldButtonData::HeldButtonData(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey) :
   isSoftKey(isSoftKey),
   associatedWorkingSet(workingSet),
@@ -793,6 +849,11 @@ void VTCore::update_alarm_sound()
 	if (displayedAlarmMask != soundedAlarmMask)
 	{
 		soundedAlarmMask = displayedAlarmMask;
+
+		if (nullptr != soundedAlarmMask)
+		{
+			window.on_alarm_shown();
+		}
 		window.set_alarm_sound((nullptr != soundedAlarmMask) ? std::static_pointer_cast<isobus::AlarmMask>(soundedAlarmMask)->get_signal_priority() : isobus::AlarmMask::AcousticSignal::None);
 	}
 }
@@ -808,6 +869,11 @@ void VTCore::stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminal
 	const auto removedButtons = std::stable_partition(heldButtons.begin(), heldButtons.end(), [&workingSet](const HeldButtonData &button) { return workingSet != button.associatedWorkingSet; });
 	std::for_each(removedButtons, heldButtons.end(), [this](const HeldButtonData &button) { send_held_button_activation(button, KeyActivationCode::ButtonUnlatchedOrReleased); });
 	heldButtons.erase(removedButtons, heldButtons.end());
+	if (pointingWorkingSet == workingSet)
+	{
+		pointingWorkingSet.reset();
+		pointingMask.reset();
+	}
 	window.on_working_set_disconnect(workingSet);
 
 	// The stack already cleared activeWorkingSet if this one was active
@@ -846,4 +912,60 @@ void VTCore::send_held_button_activation(const HeldButtonData &button, KeyActiva
 		                               button.buttonKeyCode,
 		                               button.associatedWorkingSet->get_control_function());
 	}
+}
+
+void VTCore::send_pointing_event(KeyActivationCode touchState)
+{
+	// The stack leaves out what the reported VT version can't carry
+	send_pointing_event_message(touchState, pointingX, pointingY, pointingMask->get_id(), pointingWorkingSet->get_control_function());
+	pointingTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+}
+
+bool VTCore::can_report_focus(std::shared_ptr<isobus::VTObject> object) const
+{
+	return (nullptr != object) &&
+	  ((get_version() >= VTVersion::Version4) ||
+	   ((isobus::VirtualTerminalObjectType::Button != object->get_object_type()) && (isobus::VirtualTerminalObjectType::Key != object->get_object_type())));
+}
+
+// A version saved in several files by an older version may have grown on every Store after a Load (#271)
+void VTCore::log_retired_versions(const VersionStorage &storage, std::size_t labelLength, isobus::NAME clientNAME)
+{
+	for (const auto &label : storage.get_retired_labels(labelLength))
+	{
+		isobus::CANStackLogger::info("[VT Server]: Not offering version \"" + std::string(label.begin(), label.end()) + "\" of client " + VersionStorage::get_client_folder_name(clientNAME) +
+		                             ", an older version stored it in several files. The client has to upload its object pool again.");
+	}
+}
+
+bool VTCore::is_alarm_mask(const std::shared_ptr<isobus::VTObject> &mask)
+{
+	return (nullptr != mask) && (isobus::VirtualTerminalObjectType::AlarmMask == mask->get_object_type());
+}
+
+std::shared_ptr<isobus::VTObject> VTCore::get_active_mask(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
+{
+	std::shared_ptr<isobus::VTObject> retVal;
+	auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(workingSet->get_working_set_object());
+
+	if (nullptr != workingSetObject)
+	{
+		retVal = workingSet->get_object_by_id(workingSetObject->get_active_mask());
+	}
+	return retVal;
+}
+
+std::uint16_t VTCore::get_soft_key_mask(const std::shared_ptr<isobus::VTObject> &mask)
+{
+	std::uint16_t retVal = isobus::NULL_OBJECT_ID;
+
+	if (is_alarm_mask(mask))
+	{
+		retVal = std::static_pointer_cast<isobus::AlarmMask>(mask)->get_soft_key_mask();
+	}
+	else if ((nullptr != mask) && (isobus::VirtualTerminalObjectType::DataMask == mask->get_object_type()))
+	{
+		retVal = std::static_pointer_cast<isobus::DataMask>(mask)->get_soft_key_mask();
+	}
+	return retVal;
 }

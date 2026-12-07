@@ -19,6 +19,8 @@
 #include <string>
 #include <vector>
 
+class VersionStorage;
+
 /// @brief The VT server: what it reports, where it stores object pools, and what it asks of its window
 class VTCore : public isobus::VirtualTerminalServer
 {
@@ -46,6 +48,7 @@ public:
 	std::uint8_t get_number_of_physical_soft_keys() const override;
 	std::uint16_t get_data_mask_area_size_x_pixels() const override;
 	std::uint16_t get_data_mask_area_size_y_pixels() const override;
+	std::uint8_t get_supported_font_styles_bitfield() const override;
 	void suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet,
 	                         std::uint8_t errorCodes,
 	                         std::uint16_t parentIDOfFaultingObject,
@@ -188,6 +191,30 @@ public:
 	/// @returns True if a transfer that the selector already shows is still running, so its indicator needs redrawing
 	bool update_object_pool_transfers();
 
+	/// @brief Reports a touch on a Data Mask outside its Buttons and input fields, and runs its macro
+	/// @param[in] workingSet The working set that owns the mask
+	/// @param[in] mask The touched Data Mask
+	/// @param[in] x X position in Data Mask area pixels
+	/// @param[in] y Y position in Data Mask area pixels
+	void press_pointing_event(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::shared_ptr<isobus::VTObject> mask, std::uint16_t x, std::uint16_t y);
+
+	/// @brief Ends a touch started with press_pointing_event(), if there is one
+	void release_pointing_event();
+
+	/// @brief Sends Still Held for the touch every 200 ms, as VT version 4 and later do. The window's timer calls this.
+	void repeat_pointing_event();
+
+	/// @brief Gives the object the operator touched the focus, as navigating to it does in ISO 11783-6 Table 5
+	/// @param[in] workingSet The working set that owns the object
+	/// @param[in] object The input object, Button or Key that was touched
+	/// @param[in] openForInput True if the object is also opened for data input
+	void focus_touched_object(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::shared_ptr<isobus::VTObject> object, bool openForInput);
+
+	/// @brief Removes the focus the operator gave, once its mask or working set is no longer shown
+	/// @param[in] workingSet The working set whose mask was replaced
+	/// @param[in] reportedObjectID An object whose deselection was already sent, or NULL_OBJECT_ID
+	void drop_touched_focus(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t reportedObjectID);
+
 private:
 	struct HeldButtonData
 	{
@@ -236,6 +263,25 @@ private:
 
 	void send_held_button_activation(const HeldButtonData &button, KeyActivationCode activationCode);
 
+	/// @brief Sends the Pointing Event message for the current touch, see ISO 11783-6 H.6
+	/// @param[in] touchState The touch state to report
+	void send_pointing_event(KeyActivationCode touchState);
+
+	// VT version 3 and prior can't report a Button or Key as selected (ISO 11783-6 4.6.17)
+	bool can_report_focus(std::shared_ptr<isobus::VTObject> object) const;
+
+	/// @brief Logs each version of the client that is not offered, because an older version stored it in several files
+	static void log_retired_versions(const VersionStorage &storage, std::size_t labelLength, isobus::NAME clientNAME);
+
+	/// @brief Returns true if the object is an Alarm Mask
+	static bool is_alarm_mask(const std::shared_ptr<isobus::VTObject> &mask);
+
+	/// @brief Returns the active data or alarm mask of a working set, or nullptr
+	static std::shared_ptr<isobus::VTObject> get_active_mask(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet);
+
+	/// @brief Returns the soft key mask of a data or alarm mask, or NULL_OBJECT_ID
+	static std::uint16_t get_soft_key_mask(const std::shared_ptr<isobus::VTObject> &mask);
+
 	VTCoreWindow &window;
 	VTSettings settings;
 	const std::filesystem::path isoDataDirectory;
@@ -247,6 +293,13 @@ private:
 	std::shared_ptr<isobus::VTObject> soundedAlarmMask;
 	std::shared_ptr<isobus::ControlFunction> alarmAckKeyWs;
 	std::vector<HeldButtonData> heldButtons;
+	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> pointingWorkingSet; ///< Set while a Data Mask is touched
+	std::shared_ptr<isobus::VTObject> pointingMask;
+	std::uint32_t pointingTimestamp_ms = 0;
+	std::uint16_t pointingX = 0;
+	std::uint16_t pointingY = 0;
+	std::weak_ptr<isobus::VirtualTerminalServerManagedWorkingSet> touchedFocusWorkingSet; ///< The working set whose focus the operator set
+	std::uint16_t touchedFocusObjectID = isobus::NULL_OBJECT_ID; ///< The object the operator gave the focus
 	std::uint32_t alarmAckKeyMaskId = isobus::NULL_OBJECT_ID;
 	std::uint32_t nextAlarmActivation = 0;
 };

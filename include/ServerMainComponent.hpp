@@ -11,6 +11,7 @@
 #define SERVER_MAIN_COMPONENT_HPP
 
 #include "ASCIILogFile.hpp"
+#include "CollapsedButton.hpp"
 #include "ConfigureHardwareWindow.hpp"
 #include "DataMaskRenderAreaComponent.hpp"
 #include "DiagnosticsWindow.hpp"
@@ -26,6 +27,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <vector>
 
 class ServerMainComponent : public juce::Component
@@ -59,11 +61,12 @@ public:
 	void show_active_soft_key_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced) override;
 	void working_set_cleared() override;
 	void repaint_data_and_soft_key_mask() override;
-	void update_drawn_working_sets(std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &workingSets) override;
+	void update_drawn_working_sets(const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &workingSets) override;
 	void close_replaced_input_dialog(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
 	void on_working_set_disconnect(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
 	void update_ack_button_visibility() override;
 	void set_alarm_sound(isobus::AlarmMask::AcousticSignal signal) override;
+	void on_alarm_shown() override;
 	void post(std::function<void()> work) override;
 
 	void timerCallback() override;
@@ -82,6 +85,15 @@ public:
 	void menuItemSelected(int, int) override;
 
 	void save_settings();
+
+	/// @brief Hides the VT window and shows a small button that brings it back
+	void collapse_window();
+
+	/// @brief Shows the VT window again, in front, if it was collapsed or minimised
+	void expand_window();
+
+	/// @brief Keeps the dragged collapsed button on screen and saves its position
+	void on_collapsed_button_moved();
 
 	void show_diagnostics_window();
 
@@ -144,7 +156,9 @@ private:
 		AlwaysOnTop,
 		FitMasksToWindow,
 		ScalePoolsToDataMask,
-		ShowDiagnostics
+		ShowDiagnostics,
+		CollapseWindow,
+		RestoreOnAlarm
 	};
 
 	VTCore core;
@@ -177,6 +191,9 @@ private:
 	/// @attention This cannot be done while this component is being constructed, because it is
 	/// not inside its window yet at that point.
 	void apply_always_on_top();
+
+	/// @brief Returns where the collapsed button goes: its saved position, or the window's top right corner
+	juce::Point<int> get_collapsed_button_position() const;
 
 	void check_load_settings(std::shared_ptr<ValueTree> settings);
 
@@ -220,6 +237,10 @@ private:
 	VT_NumberComponent vtNumberComponent;
 	static constexpr int RESIZE_GRIP_SIZE = 44; ///< Large enough to drag with a finger
 	std::unique_ptr<juce::ResizableCornerComponent> resizeGrip; ///< Replaces the window's 18 pixel corner resizer
+	static constexpr int COLLAPSE_BUTTON_WIDTH = 80;
+	juce::TextButton collapseButton;
+	std::unique_ptr<CollapsedButton> collapsedButton; ///< On the desktop while the window is collapsed
+	std::optional<juce::Point<int>> collapsedButtonPosition; ///< Where the operator dragged the collapsed button
 	AudioFormatManager alarmFormatManager;
 	std::unique_ptr<AudioFormatReaderSource> alarmSoundSource;
 	AudioTransportSource alarmTransport; ///< Detached with setSource(nullptr), because stop() sleeps until the audio thread has faded out
@@ -249,6 +270,7 @@ private:
 	bool showAckButton = false;
 	bool checkForUpdatesOnStartup = true;
 	bool alwaysOnTop = false;
+	bool restoreOnAlarm = true; ///< Bring the window back when an alarm mask is shown
 	bool fitMasksToWindow = false; ///< Scale the masks to fill the window instead of drawing them at their reported size
 	bool needToApplyAlwaysOnTop = true; ///< Set when the window still has to be told about the setting
 	juce::String savedWindowState; ///< The window geometry loaded from the settings file

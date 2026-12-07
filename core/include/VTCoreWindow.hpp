@@ -66,7 +66,7 @@ public:
 
 	/// @brief Redraws the working set selector from the list of managed working sets
 	/// @param[in] workingSets The working sets the server manages
-	virtual void update_drawn_working_sets(std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &workingSets) = 0;
+	virtual void update_drawn_working_sets(const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &workingSets) = 0;
 
 	/// @brief Closes the input dialog of a working set whose object pool was replaced, if its input is gone
 	/// @param[in] workingSet The working set whose object pool was replaced
@@ -82,6 +82,9 @@ public:
 	/// @brief Plays the alarm clip of the signal, replacing the one that is playing
 	/// @param[in] signal The acoustic signal of the alarm mask now shown, None when no alarm is shown
 	virtual void set_alarm_sound(isobus::AlarmMask::AcousticSignal signal) = 0;
+
+	/// @brief Called when a different alarm mask is shown, also one without a sound
+	virtual void on_alarm_shown() = 0;
 
 	/// @brief Runs the work later on the thread that owns the core, unless the window is gone by then
 	/// @param[in] work What to run

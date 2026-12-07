@@ -56,7 +56,7 @@ WorkingSetSelectorComponent::WorkingSetSelectorComponent(VTCore &server) :
 	ackButton.setVisible(false);
 }
 
-void WorkingSetSelectorComponent::update_drawn_working_sets(std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &managedWorkingSetList)
+void WorkingSetSelectorComponent::update_drawn_working_sets(const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &managedWorkingSetList)
 {
 	children.clear();
 

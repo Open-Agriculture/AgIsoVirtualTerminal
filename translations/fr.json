@@ -71,7 +71,7 @@
     "Pressure Units": "Unités de pression",
     "Range {minimum} to {maximum}": "Plage {minimum} à {maximum}",
     "Save IOP data before parsing. This allows providing IOP data for debugging parser crashes.": "Sauvegardez les données IOP avant l’analyse. Cela permet de fournir des données IOP pour déboger les plantages de l’analyseur.",
-    "Scales object pools drawn for another data mask size to the configured one, which can also enlarge a pool that leaves space on purpose": "Met à l’échelle les pools d’objets dessinés pour une autre taille de masque de données à celle configurée, ce qui peut aussi agrandir un pool qui laisse volontairement de l’espace",
+    "Scales object pools drawn for another data mask size to the configured one, which can also enlarge a pool that leaves space on purpose": "Met à l’échelle les pools d’objets dessinés pour une autre taille de masque de données à celle configurée, ce qui peut aussi agrandir un pool qui laisse volontairement de l’espace.",
     "Select Hardware Interface": "Sélectionner l’interface matérielle",
     "About": "À propos",
     "Backspace": "Retour en arrière",

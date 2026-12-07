@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 project(
   "AgISOVirtualTerminal"
   LANGUAGES CXX C
-  VERSION 1.7.0)
+  VERSION 1.8.0)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
 
@@ -150,6 +150,7 @@ set(AGISOVT_SOURCES
     "src/StringEncodingConversions.cpp"
     "src/InputListComponent.cpp"
     "src/OutputListComponent.cpp"
+    "src/FocusFrame.cpp"
     "src/AckSettingsWindow.cpp"
     "src/Settings.cpp"
     "src/UpdateChecker.cpp"
@@ -158,7 +159,8 @@ set(AGISOVT_SOURCES
     "src/TextDrawingComponent.cpp"
     "src/StringDrawingComponent.cpp"
     "src/InputStringFilter.cpp"
-    "src/UILanguage.cpp")
+    "src/UILanguage.cpp"
+    "src/CollapsedButton.cpp")
 target_sources(AgISOVirtualTerminal PRIVATE src/Main.cpp ${AGISOVT_SOURCES})
 
 target_include_directories(AgISOVirtualTerminal

@@ -104,7 +104,7 @@ public:
 		record("repaint_data_and_soft_key_mask");
 	}
 
-	void update_drawn_working_sets(std::vector<WorkingSetPtr> &workingSets) override
+	void update_drawn_working_sets(const std::vector<WorkingSetPtr> &workingSets) override
 	{
 		drawnWorkingSets = workingSets;
 		record("update_drawn_working_sets", nullptr, static_cast<std::uint32_t>(workingSets.size()));
@@ -128,6 +128,11 @@ public:
 	void set_alarm_sound(isobus::AlarmMask::AcousticSignal signal) override
 	{
 		record("set_alarm_sound", nullptr, static_cast<std::uint32_t>(signal));
+	}
+
+	void on_alarm_shown() override
+	{
+		record("on_alarm_shown");
 	}
 
 	void post(std::function<void()> work) override
@@ -610,6 +615,7 @@ TEST_F(VTCoreBusTests, SwitchingBetweenAudibleAlarmsRestartsTheRightClip)
 	EXPECT_EQ((std::vector<std::uint32_t>{ highest, medium, highest, none }), window.values_of("set_alarm_sound"));
 	EXPECT_EQ((std::vector<std::uint32_t>{ 1, 1, 1, 1 }), window.values_of("show_active_mask"));
 	EXPECT_EQ(4U, window.count("update_ack_button_visibility"));
+	EXPECT_EQ(3U, window.count("on_alarm_shown"));
 }
 
 TEST_F(VTCoreBusTests, OfTwoEqualAlarmsTheFirstStaysShownUntilItEnds)
