@@ -15,6 +15,8 @@
 
 #include <filesystem>
 
+class VersionStorage;
+
 /// @brief The VT server: what it reports, where it stores object pools, and what it asks of its window
 class VTCore : public isobus::VirtualTerminalServer
 {
@@ -136,6 +138,9 @@ public:
 private:
 	// The working set, alarm and input code still in ServerMainComponent reads the server's protected state
 	friend class ServerMainComponent;
+
+	/// @brief Logs each version of the client that is not offered, because an older version stored it in several files
+	static void log_retired_versions(const VersionStorage &storage, std::size_t labelLength, isobus::NAME clientNAME);
 
 	VTCoreWindow &window;
 	VTSettings settings;

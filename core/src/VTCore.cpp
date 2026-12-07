@@ -11,16 +11,6 @@
 #include <algorithm>
 #include <fstream>
 
-// A version saved in several files by an older version may have grown on every Store after a Load (#271)
-static void log_retired_versions(const VersionStorage &storage, std::size_t labelLength, isobus::NAME clientNAME)
-{
-	for (const auto &label : storage.get_retired_labels(labelLength))
-	{
-		isobus::CANStackLogger::info("[VT Server]: Not offering version \"" + std::string(label.begin(), label.end()) + "\" of client " + VersionStorage::get_client_folder_name(clientNAME) +
-		                             ", an older version stored it in several files. The client has to upload its object pool again.");
-	}
-}
-
 VTCore::VTCore(std::shared_ptr<isobus::InternalControlFunction> serverControlFunction, VTCoreWindow &window, const std::filesystem::path &appDataDirectory) :
   VirtualTerminalServer(serverControlFunction), window(window), isoDataDirectory(appDataDirectory / "iso_data"), debugIopPath(appDataDirectory / "debug.iop")
 {
@@ -250,4 +240,14 @@ VTSettings &VTCore::get_settings()
 const std::filesystem::path &VTCore::get_iso_data_directory() const
 {
 	return isoDataDirectory;
+}
+
+// A version saved in several files by an older version may have grown on every Store after a Load (#271)
+void VTCore::log_retired_versions(const VersionStorage &storage, std::size_t labelLength, isobus::NAME clientNAME)
+{
+	for (const auto &label : storage.get_retired_labels(labelLength))
+	{
+		isobus::CANStackLogger::info("[VT Server]: Not offering version \"" + std::string(label.begin(), label.end()) + "\" of client " + VersionStorage::get_client_folder_name(clientNAME) +
+		                             ", an older version stored it in several files. The client has to upload its object pool again.");
+	}
 }
