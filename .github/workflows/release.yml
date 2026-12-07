@@ -18,15 +18,23 @@ jobs:
     steps:
       - name: Download Packages
         uses: actions/download-artifact@v7
-      - name: Name Deb Packages By Ubuntu Version
+      - name: Name Packages By Platform
+        env:
+          TAG: ${{ github.event.release.tag_name }}
         run: |
-          for deb in Ubuntu*/*.deb; do
-            version="${deb#Ubuntu }"
-            mv "$deb" "$(basename "${deb%.deb}")-ubuntu-${version%% *}.deb"
+          name="AgIsoVT-${TAG}"
+          mv "Ubuntu deb package"/*.deb "$name-Ubuntu.deb"
+          for rpm in Fedora*/*.rpm; do
+            version="${rpm#Fedora }"
+            mv "$rpm" "$name-Fedora-${version%% *}.rpm"
           done
+          mv "Linux AppImage"/*.AppImage "$name-Linux-x86_64.AppImage"
+          mv "Windows Installer"/*.exe "$name-Windows.exe"
+          mv "OSX dmg package"/*.dmg "$name-macOS.dmg"
+          mv "vt-render Windows"/vt-render.exe "vt-render-${TAG}-Windows.exe"
       - name: Attach Packages To Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" "Windows Installer"/*.exe "vt-render Windows"/vt-render.exe "OSX dmg package"/*.dmg *.deb "Fedora 44 rpm package"/*.rpm "Linux AppImage"/*.AppImage --clobber
+        run: gh release upload "$TAG" *.exe *.dmg *.deb *.rpm *.AppImage --clobber
