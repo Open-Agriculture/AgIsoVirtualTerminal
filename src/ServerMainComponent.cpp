@@ -20,7 +20,6 @@ extern "C" __declspec(dllimport) int __stdcall DestroyCaret(void);
 
 #include "SoftKeyMaskRenderAreaComponent.hpp"
 #include "UILanguage.hpp"
-#include "VersionStorage.hpp"
 
 #ifdef JUCE_WINDOWS
 #include "isobus/hardware_integration/toucan_vscp_canal.hpp"
@@ -82,8 +81,6 @@ ServerMainComponent::ServerMainComponent(
 	diagnosticProtocol->initialize();
 
 	core.get_on_repaint_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>) { this->repaint_on_next_update(); });
-	core.get_on_change_active_mask_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t workingSet, std::uint16_t newMask) { this->on_change_active_mask_callback(affectedWorkingSet, workingSet, newMask); });
-	core.get_on_change_active_softkey_mask_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t mask, std::uint16_t newSoftKeyMask) { this->on_change_active_softkey_mask_callback(affectedWorkingSet, mask, newSoftKeyMask); });
 
 	alarmFormatManager.registerBasicFormats();
 	mAudioDeviceManager.initialise(0, 1, nullptr, true);
@@ -169,6 +166,137 @@ bool ServerMainComponent::keyStateChanged(bool isKeyDown, Component *originating
 		send_alarm_ack_command(KeyActivationCode::ButtonUnlatchedOrReleased);
 	}
 	return false;
+}
+
+std::uint16_t ServerMainComponent::abort_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
+{
+	return dataMaskRenderer.abort_input(workingSet);
+}
+
+void ServerMainComponent::show_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced)
+{
+	dataMaskRenderer.on_change_active_mask(workingSet, maskReplaced);
+	softKeyMaskRenderer.on_change_active_mask(workingSet, maskReplaced);
+}
+
+void ServerMainComponent::show_active_soft_key_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced)
+{
+	softKeyMaskRenderer.on_change_active_mask(workingSet, maskReplaced);
+}
+
+void ServerMainComponent::working_set_cleared()
+{
+	dataMaskRenderer.on_change_active_mask(nullptr);
+	softKeyMaskRenderer.on_change_active_mask(nullptr);
+	workingSetSelector.repaint();
+}
+
+void ServerMainComponent::repaint_data_and_soft_key_mask()
+{
+	dataMaskRenderer.on_change_active_mask(core.get_active_working_set());
+	softKeyMaskRenderer.on_change_active_mask(core.get_active_working_set());
+	workingSetSelector.redraw();
+}
+
+void ServerMainComponent::update_drawn_working_sets(const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &workingSets)
+{
+	workingSetSelector.update_drawn_working_sets(workingSets);
+}
+
+void ServerMainComponent::close_replaced_input_dialog(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
+{
+	dataMaskRenderer.close_replaced_input_dialog(workingSet);
+}
+
+void ServerMainComponent::on_working_set_disconnect(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
+{
+	dataMaskRenderer.on_working_set_disconnect(workingSet);
+	softKeyMaskRenderer.on_working_set_disconnect(workingSet);
+}
+
+void ServerMainComponent::release_held_buttons(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
+{
+	auto removedButtons = std::stable_partition(heldButtons.begin(), heldButtons.end(), [&workingSet](const HeldButtonData &button) { return workingSet != button.associatedWorkingSet; });
+	std::for_each(removedButtons, heldButtons.end(), [this](const HeldButtonData &button) { send_held_button_activation(button, KeyActivationCode::ButtonUnlatchedOrReleased); });
+	heldButtons.erase(removedButtons, heldButtons.end());
+	if (pointingWorkingSet == workingSet)
+	{
+		pointingWorkingSet.reset();
+		pointingMask.reset();
+	}
+}
+
+void ServerMainComponent::update_ack_button_visibility()
+{
+	workingSetSelector.set_ack_button_visible(showAckButton && core.is_active_alarm_mask());
+}
+
+void ServerMainComponent::set_alarm_sound(isobus::AlarmMask::AcousticSignal signal)
+{
+	alarmTransport.setSource(nullptr);
+	alarmSoundSource.reset();
+
+	const void *clip = nullptr;
+	std::size_t clipSize = 0;
+
+	switch (signal)
+	{
+		case isobus::AlarmMask::AcousticSignal::Highest:
+		{
+			clip = AlarmMaskAudio::alarmMaskHigh_mp3;
+			clipSize = AlarmMaskAudio::alarmMaskHigh_mp3Size;
+		}
+		break;
+
+		case isobus::AlarmMask::AcousticSignal::Medium:
+		{
+			clip = AlarmMaskAudio::alarmMaskMedium_mp3;
+			clipSize = AlarmMaskAudio::alarmMaskMedium_mp3Size;
+		}
+		break;
+
+		case isobus::AlarmMask::AcousticSignal::Lowest:
+		{
+			clip = AlarmMaskAudio::alarmMaskLow_mp3;
+			clipSize = AlarmMaskAudio::alarmMaskLow_mp3Size;
+		}
+		break;
+
+		case isobus::AlarmMask::AcousticSignal::None:
+		default:
+			break;
+	}
+
+	if (nullptr != clip)
+	{
+		auto reader = alarmFormatManager.createReaderFor(std::make_unique<MemoryInputStream>(clip, clipSize, false));
+
+		if (nullptr != reader)
+		{
+			const double clipSampleRate = reader->sampleRate;
+			alarmSoundSource = std::make_unique<AudioFormatReaderSource>(reader, true);
+			alarmTransport.setSource(alarmSoundSource.get(), 0, nullptr, clipSampleRate);
+			alarmTransport.start();
+		}
+	}
+}
+
+void ServerMainComponent::on_alarm_shown()
+{
+	if (restoreOnAlarm)
+	{
+		expand_window();
+	}
+}
+
+void ServerMainComponent::post(std::function<void()> work)
+{
+	juce::MessageManager::callAsync([safeThis = juce::Component::SafePointer<ServerMainComponent>(this), work = std::move(work)]() {
+		if (nullptr != safeThis)
+		{
+			work();
+		}
+	});
 }
 
 void ServerMainComponent::send_alarm_ack_command(KeyActivationCode activationCode)
@@ -755,7 +883,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 			auto iopDirs = userDataFolder.getChildFile("iso_data").findChildFiles(File::TypesOfFileToFind::findDirectories, false, "*");
 			for (auto &iopDir : iopDirs)
 			{
-				if (loadedNames.find(iopDir.getFileName().toStdString()) != loadedNames.end())
+				if (core.get_loaded_names().find(iopDir.getFileName().toStdString()) != core.get_loaded_names().end())
 				{
 					auto childFiles = iopDir.findChildFiles(File::TypesOfFileToFind::findFiles, false, "*.iop");
 					for (auto &file : childFiles)
@@ -1118,105 +1246,6 @@ juce::Point<int> ServerMainComponent::get_collapsed_button_position() const
 		bounds = bounds.constrainedWithin(display->userBounds.getSmallestIntegerContainer());
 	}
 	return bounds.getPosition();
-}
-
-static bool is_alarm_mask(const std::shared_ptr<isobus::VTObject> &mask)
-{
-	return (nullptr != mask) && (isobus::VirtualTerminalObjectType::AlarmMask == mask->get_object_type());
-}
-
-static std::shared_ptr<isobus::VTObject> get_active_mask(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
-{
-	std::shared_ptr<isobus::VTObject> retVal;
-	auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(workingSet->get_working_set_object());
-
-	if (nullptr != workingSetObject)
-	{
-		retVal = workingSet->get_object_by_id(workingSetObject->get_active_mask());
-	}
-	return retVal;
-}
-
-static std::uint16_t get_soft_key_mask(const std::shared_ptr<isobus::VTObject> &mask)
-{
-	std::uint16_t retVal = isobus::NULL_OBJECT_ID;
-
-	if (is_alarm_mask(mask))
-	{
-		retVal = std::static_pointer_cast<isobus::AlarmMask>(mask)->get_soft_key_mask();
-	}
-	else if ((nullptr != mask) && (isobus::VirtualTerminalObjectType::DataMask == mask->get_object_type()))
-	{
-		retVal = std::static_pointer_cast<isobus::DataMask>(mask)->get_soft_key_mask();
-	}
-	return retVal;
-}
-
-void ServerMainComponent::change_selected_working_set(std::uint8_t index)
-{
-	const auto highestAlarmWorkingSet = get_highest_priority_alarm_working_set();
-
-	// The highest priority alarm stays on screen until its owner changes the mask
-	if ((index < core.managedWorkingSetList.size()) &&
-	    ((nullptr == highestAlarmWorkingSet) || (highestAlarmWorkingSet == core.managedWorkingSetList.at(index))) &&
-	    (nullptr != core.managedWorkingSetList.at(index)->get_working_set_object()) &&
-	    (std::static_pointer_cast<isobus::WorkingSet>(core.managedWorkingSetList.at(index)->get_working_set_object())->get_selectable() ||
-	     can_show_alarm(core.managedWorkingSetList.at(index))))
-	{
-		bool lProcessActivateDeactivateMacros = false;
-
-		auto &ws = core.managedWorkingSetList.at(index);
-
-		if (core.activeWorkingSetMasterAddress != ws->get_control_function()->get_address())
-		{
-			lProcessActivateDeactivateMacros = true;
-
-			if (nullptr != core.activeWorkingSet)
-			{
-				core.process_macro(core.activeWorkingSet->get_working_set_object(), isobus::EventID::OnDeactivate, isobus::VirtualTerminalObjectType::WorkingSet, core.activeWorkingSet);
-				core.process_macro(ws->get_object_by_id(std::static_pointer_cast<isobus::WorkingSet>(ws->get_working_set_object())->get_active_mask()), isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::DataMask, core.activeWorkingSet);
-			}
-		}
-
-		core.activeWorkingSetMasterAddress = ws->get_control_function()->get_address();
-
-		auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(ws->get_working_set_object());
-		std::uint16_t previousActiveMask = core.activeWorkingSetDataMaskObjectID;
-		core.activeWorkingSetDataMaskObjectID = workingSetObject->get_active_mask();
-		auto activeMask = ws->get_object_by_id(core.activeWorkingSetDataMaskObjectID);
-		core.activeWorkingSetSoftkeyMaskObjectID = get_soft_key_mask(activeMask);
-
-		if ((nullptr != activeMask) && (isobus::VirtualTerminalObjectType::DataMask == activeMask->get_object_type()))
-		{
-			lastDataMaskWorkingSet = ws;
-		}
-
-		dataMaskRenderer.on_change_active_mask(ws);
-		softKeyMaskRenderer.on_change_active_mask(ws);
-		core.activeWorkingSet = ws;
-		update_ack_button_visibility();
-		core.process_macro(ws->get_working_set_object(), isobus::EventID::OnActivate, isobus::VirtualTerminalObjectType::WorkingSet, ws);
-		// A Change Active Mask in that macro already ran On Hide/On Show, and updates the display later
-		const bool maskChangedByActivate = (core.activeWorkingSetDataMaskObjectID != workingSetObject->get_active_mask());
-
-		if (core.send_status_message())
-		{
-			core.statusMessageTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
-		}
-		else
-		{
-			core.statusMessageTimestamp_ms = 0;
-		}
-
-		if (!maskChangedByActivate && (previousActiveMask != core.activeWorkingSetDataMaskObjectID))
-		{
-			core.process_macro(ws->get_object_by_id(previousActiveMask), isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::DataMask, ws);
-			core.process_macro(ws->get_object_by_id(previousActiveMask), isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::AlarmMask, ws);
-			core.process_macro(ws->get_object_by_id(core.activeWorkingSetDataMaskObjectID), isobus::EventID::OnShow, isobus::VirtualTerminalObjectType::DataMask, ws);
-			core.process_macro(ws->get_object_by_id(core.activeWorkingSetDataMaskObjectID), isobus::EventID::OnShow, isobus::VirtualTerminalObjectType::AlarmMask, ws);
-		}
-		update_alarm_sound();
-	}
 }
 
 void ServerMainComponent::set_button_held(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey)
@@ -1600,423 +1629,6 @@ bool ServerMainComponent::timeAndDateCallback(isobus::TimeDateInterface::TimeAnd
 	timeAndDate.localHourOffset = static_cast<std::int8_t>(localTime.tm_hour - utcTime.tm_hour);
 	timeAndDate.localMinuteOffset = static_cast<std::int8_t>(localTime.tm_min - utcTime.tm_min);
 	return true;
-}
-
-// VT version 6 lets a working set that is not selectable show alarms.
-// The working set has to be version 6 too, but the stack doesn't keep the version it reports.
-bool ServerMainComponent::can_show_alarm(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const
-{
-	auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(workingSet->get_working_set_object());
-
-	return (nullptr != workingSetObject) &&
-	  is_alarm_mask(get_active_mask(workingSet)) &&
-	  (workingSetObject->get_selectable() || (6 <= core.get_vt_version_byte(core.get_version())));
-}
-
-// Resending the same alarm mask keeps its place in the queue
-void ServerMainComponent::record_alarm_activation(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, std::uint16_t mask)
-{
-	if (!is_alarm_mask(workingSet->get_object_by_id(mask)))
-	{
-		alarmActivationOrder.erase(workingSet);
-	}
-	else if ((0 == alarmActivationOrder.count(workingSet)) || (mask != alarmActivationOrder.at(workingSet).first))
-	{
-		alarmActivationOrder[workingSet] = { mask, nextAlarmActivation++ };
-	}
-}
-
-// The lowest priority value wins, then the earliest activation
-std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> ServerMainComponent::get_highest_priority_alarm_working_set() const
-{
-	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> retVal;
-	std::shared_ptr<isobus::AlarmMask> highestAlarm;
-	std::uint32_t highestAlarmOrder = 0;
-
-	for (const auto &activation : alarmActivationOrder)
-	{
-		if (can_show_alarm(activation.first) && (0 == rejectedWorkingSets.count(activation.first)))
-		{
-			auto alarm = std::static_pointer_cast<isobus::AlarmMask>(get_active_mask(activation.first));
-
-			if ((nullptr == highestAlarm) ||
-			    (alarm->get_mask_priority() < highestAlarm->get_mask_priority()) ||
-			    ((alarm->get_mask_priority() == highestAlarm->get_mask_priority()) && (activation.second.second < highestAlarmOrder)))
-			{
-				retVal = activation.first;
-				highestAlarm = alarm;
-				highestAlarmOrder = activation.second.second;
-			}
-		}
-	}
-	return retVal;
-}
-
-void ServerMainComponent::show_highest_priority_alarm()
-{
-	const auto highestAlarmWorkingSet = get_highest_priority_alarm_working_set();
-
-	if ((nullptr != highestAlarmWorkingSet) && (highestAlarmWorkingSet != core.activeWorkingSet))
-	{
-		select_working_set(highestAlarmWorkingSet);
-	}
-}
-
-void ServerMainComponent::clear_active_working_set()
-{
-	const auto workingSet = core.activeWorkingSet;
-	const auto hiddenMask = workingSet->get_object_by_id(core.activeWorkingSetDataMaskObjectID);
-
-	// Cleared first, because a macro can select a working set again
-	core.activeWorkingSet = nullptr;
-	core.activeWorkingSetMasterAddress = isobus::NULL_CAN_ADDRESS;
-	core.activeWorkingSetDataMaskObjectID = isobus::NULL_OBJECT_ID;
-	core.activeWorkingSetSoftkeyMaskObjectID = isobus::NULL_OBJECT_ID;
-	dataMaskRenderer.on_change_active_mask(nullptr);
-	softKeyMaskRenderer.on_change_active_mask(nullptr);
-	workingSetSelector.repaint();
-	update_ack_button_visibility();
-	core.process_macro(hiddenMask, isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::AlarmMask, workingSet);
-	core.process_macro(workingSet->get_working_set_object(), isobus::EventID::OnDeactivate, isobus::VirtualTerminalObjectType::WorkingSet, workingSet);
-
-	if (core.send_status_message())
-	{
-		core.statusMessageTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
-	}
-	else
-	{
-		core.statusMessageTimestamp_ms = 0;
-	}
-	update_alarm_sound();
-}
-
-void ServerMainComponent::update_alarm_sound()
-{
-	const auto displayedMask = ((nullptr != core.activeWorkingSet) && (0 == rejectedWorkingSets.count(core.activeWorkingSet))) ? core.activeWorkingSet->get_object_by_id(core.activeWorkingSetDataMaskObjectID) : nullptr;
-	const auto displayedAlarmMask = is_alarm_mask(displayedMask) ? displayedMask : nullptr;
-
-	if (displayedAlarmMask != soundedAlarmMask)
-	{
-		soundedAlarmMask = displayedAlarmMask;
-
-		if (restoreOnAlarm && (nullptr != soundedAlarmMask))
-		{
-			expand_window();
-		}
-		alarmTransport.setSource(nullptr);
-		alarmSoundSource.reset();
-
-		const void *clip = nullptr;
-		std::size_t clipSize = 0;
-
-		if (nullptr != soundedAlarmMask)
-		{
-			switch (std::static_pointer_cast<isobus::AlarmMask>(soundedAlarmMask)->get_signal_priority())
-			{
-				case isobus::AlarmMask::AcousticSignal::Highest:
-				{
-					clip = AlarmMaskAudio::alarmMaskHigh_mp3;
-					clipSize = AlarmMaskAudio::alarmMaskHigh_mp3Size;
-				}
-				break;
-
-				case isobus::AlarmMask::AcousticSignal::Medium:
-				{
-					clip = AlarmMaskAudio::alarmMaskMedium_mp3;
-					clipSize = AlarmMaskAudio::alarmMaskMedium_mp3Size;
-				}
-				break;
-
-				case isobus::AlarmMask::AcousticSignal::Lowest:
-				{
-					clip = AlarmMaskAudio::alarmMaskLow_mp3;
-					clipSize = AlarmMaskAudio::alarmMaskLow_mp3Size;
-				}
-				break;
-
-				case isobus::AlarmMask::AcousticSignal::None:
-				default:
-					break;
-			}
-		}
-
-		if (nullptr != clip)
-		{
-			auto reader = alarmFormatManager.createReaderFor(std::make_unique<MemoryInputStream>(clip, clipSize, false));
-
-			if (nullptr != reader)
-			{
-				const double clipSampleRate = reader->sampleRate;
-				alarmSoundSource = std::make_unique<AudioFormatReaderSource>(reader, true);
-				alarmTransport.setSource(alarmSoundSource.get(), 0, nullptr, clipSampleRate);
-				alarmTransport.start();
-			}
-		}
-	}
-}
-
-void ServerMainComponent::on_change_active_mask_callback(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t, std::uint16_t newMask)
-{
-	// Deferred until the command's macros have run, as On Change Active Mask can change the mask again
-	juce::MessageManager::callAsync([safeThis = juce::Component::SafePointer<ServerMainComponent>(this), affectedWorkingSet, newMask]() {
-		if (nullptr != safeThis)
-		{
-			safeThis->change_active_mask(affectedWorkingSet, newMask);
-		}
-	});
-}
-
-// The VT server runs the macros of a Change Active Mask command itself: On Change Active Mask of the Working Set,
-// and On Hide/On Show of the old and new mask and their Soft Key Masks. This only updates the display.
-void ServerMainComponent::change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t newMask)
-{
-	// A deferred call can arrive after the working set shut down or deleted its pool
-	if ((isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined != affectedWorkingSet->get_object_pool_processing_state()) ||
-	    (nullptr == affectedWorkingSet->get_working_set_object()) ||
-	    (core.managedWorkingSetList.end() == std::find(core.managedWorkingSetList.begin(), core.managedWorkingSetList.end(), affectedWorkingSet)))
-	{
-		return;
-	}
-
-	auto newActiveMask = affectedWorkingSet->get_object_by_id(newMask);
-	record_alarm_activation(affectedWorkingSet, newMask);
-
-	const auto highestAlarmWorkingSet = get_highest_priority_alarm_working_set();
-	bool showNewMask = (affectedWorkingSet == core.activeWorkingSet);
-	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSetToSelect;
-
-	if (affectedWorkingSet != core.activeWorkingSet)
-	{
-		workingSetToSelect = (highestAlarmWorkingSet == affectedWorkingSet) ? affectedWorkingSet : nullptr;
-	}
-	else
-	{
-		const bool wasShowingAlarm = is_alarm_mask(core.activeWorkingSet->get_object_by_id(core.activeWorkingSetDataMaskObjectID));
-
-		if ((wasShowingAlarm || is_alarm_mask(newActiveMask)) && (nullptr != highestAlarmWorkingSet) && (highestAlarmWorkingSet != core.activeWorkingSet))
-		{
-			workingSetToSelect = highestAlarmWorkingSet;
-			showNewMask = false;
-		}
-		else if (wasShowingAlarm && !is_alarm_mask(newActiveMask) && (lastDataMaskWorkingSet != core.activeWorkingSet))
-		{
-			workingSetToSelect = lastDataMaskWorkingSet;
-			showNewMask = false;
-		}
-	}
-
-	if (!showNewMask)
-	{
-		// A macro that changed the mask again was handled by its own callback
-		if (newMask == std::static_pointer_cast<isobus::WorkingSet>(affectedWorkingSet->get_working_set_object())->get_active_mask())
-		{
-			if (nullptr != workingSetToSelect)
-			{
-				select_working_set(workingSetToSelect);
-				show_highest_priority_alarm();
-			}
-			else if (affectedWorkingSet == core.activeWorkingSet)
-			{
-				clear_active_working_set();
-			}
-		}
-	}
-	else
-	{
-		// Each queued change counts, even when a later one has already put the old mask back
-		const bool maskReplaced = (newMask != core.activeWorkingSetDataMaskObjectID);
-		dataMaskRenderer.on_change_active_mask(core.activeWorkingSet, maskReplaced);
-		softKeyMaskRenderer.on_change_active_mask(core.activeWorkingSet, maskReplaced);
-
-		if (maskReplaced)
-		{
-			core.activeWorkingSetDataMaskObjectID = newMask;
-
-			if (core.send_status_message())
-			{
-				core.statusMessageTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
-			}
-			else
-			{
-				core.statusMessageTimestamp_ms = 0;
-			}
-		}
-
-		update_ack_button_visibility();
-		update_alarm_sound();
-
-		if (nullptr != newActiveMask)
-		{
-			if (isobus::VirtualTerminalObjectType::AlarmMask == newActiveMask->get_object_type())
-			{
-				auto alarmMask = std::static_pointer_cast<isobus::AlarmMask>(newActiveMask);
-				core.activeWorkingSetSoftkeyMaskObjectID = alarmMask->get_soft_key_mask();
-			}
-			else if (isobus::VirtualTerminalObjectType::DataMask == newActiveMask->get_object_type())
-			{
-				auto dataMask = std::static_pointer_cast<isobus::DataMask>(newActiveMask);
-				core.activeWorkingSetSoftkeyMaskObjectID = dataMask->get_soft_key_mask();
-				lastDataMaskWorkingSet = core.activeWorkingSet;
-			}
-		}
-	}
-}
-
-void ServerMainComponent::on_change_active_softkey_mask_callback(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t mask, std::uint16_t newSoftKeyMask)
-{
-	// Deferred like the mask changes, so both reach the display in command order
-	juce::Component::SafePointer<ServerMainComponent> safeThis(this);
-
-	juce::MessageManager::callAsync([safeThis, affectedWorkingSet, mask, newSoftKeyMask]() {
-		if (nullptr != safeThis)
-		{
-			safeThis->change_active_softkey_mask(affectedWorkingSet, mask, newSoftKeyMask);
-		}
-	});
-}
-
-void ServerMainComponent::change_active_softkey_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t mask, std::uint16_t newSoftKeyMask)
-{
-	if ((nullptr == affectedWorkingSet) || (affectedWorkingSet != core.activeWorkingSet))
-	{
-		return;
-	}
-
-	// A mask that is not on screen shows its new soft keys when it becomes active
-	auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(affectedWorkingSet->get_working_set_object());
-
-	if ((nullptr == workingSetObject) || (mask != workingSetObject->get_active_mask()))
-	{
-		return;
-	}
-
-	const bool maskReplaced = (newSoftKeyMask != core.activeWorkingSetSoftkeyMaskObjectID);
-	core.activeWorkingSetSoftkeyMaskObjectID = newSoftKeyMask;
-	softKeyMaskRenderer.on_change_active_mask(affectedWorkingSet, maskReplaced);
-
-	if (core.send_status_message())
-	{
-		core.statusMessageTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
-	}
-	else
-	{
-		core.statusMessageTimestamp_ms = 0;
-	}
-}
-
-void ServerMainComponent::object_pool_parse_finished(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool success)
-{
-	core.managedWorkingSetIopLoadStateMap.erase(workingSet);
-	workingSetSelector.update_drawn_working_sets(core.managedWorkingSetList);
-
-	if (success)
-	{
-		rejectedWorkingSets.erase(workingSet);
-
-		loadedNames.insert(VersionStorage::get_client_folder_name(workingSet->get_control_function()->get_NAME()));
-
-		// A new pool is a new activation, and Load Version changes the mask without a callback
-		alarmActivationOrder.erase(workingSet);
-		const auto activeMaskID = std::static_pointer_cast<isobus::WorkingSet>(workingSet->get_working_set_object())->get_active_mask();
-		record_alarm_activation(workingSet, activeMaskID);
-
-		// The drawn masks still hold the old pool's objects, and the new pool can set a different active mask
-		if (workingSet == core.activeWorkingSet)
-		{
-			if (activeMaskID != core.activeWorkingSetDataMaskObjectID)
-			{
-				change_active_mask(workingSet, activeMaskID);
-			}
-			else
-			{
-				dataMaskRenderer.close_replaced_input_dialog(workingSet);
-				core.activeWorkingSetSoftkeyMaskObjectID = get_soft_key_mask(workingSet->get_object_by_id(activeMaskID));
-				repaint_data_and_soft_key_mask();
-				update_ack_button_visibility();
-			}
-		}
-	}
-	else
-	{
-		rejectedWorkingSets.insert(workingSet);
-	}
-	show_highest_priority_alarm();
-	update_alarm_sound();
-}
-
-void ServerMainComponent::select_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
-{
-	auto position = std::find(core.managedWorkingSetList.begin(), core.managedWorkingSetList.end(), workingSet);
-	change_selected_working_set(static_cast<std::uint8_t>(std::distance(core.managedWorkingSetList.begin(), position)));
-}
-
-std::uint16_t ServerMainComponent::abort_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
-{
-	return dataMaskRenderer.abort_input(workingSet);
-}
-
-void ServerMainComponent::stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
-{
-	rejectedWorkingSets.erase(workingSet);
-	alarmActivationOrder.erase(workingSet);
-	if (lastDataMaskWorkingSet == workingSet)
-	{
-		lastDataMaskWorkingSet.reset();
-	}
-	auto removedButtons = std::stable_partition(heldButtons.begin(), heldButtons.end(), [&workingSet](const HeldButtonData &button) { return workingSet != button.associatedWorkingSet; });
-	std::for_each(removedButtons, heldButtons.end(), [this](const HeldButtonData &button) { send_held_button_activation(button, KeyActivationCode::ButtonUnlatchedOrReleased); });
-	heldButtons.erase(removedButtons, heldButtons.end());
-	if (pointingWorkingSet == workingSet)
-	{
-		pointingWorkingSet.reset();
-		pointingMask.reset();
-	}
-	dataMaskRenderer.on_working_set_disconnect(workingSet);
-	softKeyMaskRenderer.on_working_set_disconnect(workingSet);
-
-	// The stack already cleared activeWorkingSet if this one was active
-	show_highest_priority_alarm();
-
-	for (std::size_t i = 0; (nullptr == core.activeWorkingSet) && (i < core.managedWorkingSetList.size()); i++)
-	{
-		const auto &nextWorkingSet = core.managedWorkingSetList.at(i);
-
-		if ((isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined == nextWorkingSet->get_object_pool_processing_state()) &&
-		    (0 == rejectedWorkingSets.count(nextWorkingSet)))
-		{
-			change_selected_working_set(static_cast<std::uint8_t>(i));
-		}
-	}
-	workingSetSelector.update_drawn_working_sets(core.managedWorkingSetList);
-	update_ack_button_visibility();
-	update_alarm_sound();
-}
-
-void ServerMainComponent::repaint_data_and_soft_key_mask()
-{
-	dataMaskRenderer.on_change_active_mask(core.activeWorkingSet);
-	softKeyMaskRenderer.on_change_active_mask(core.activeWorkingSet);
-	workingSetSelector.redraw();
-}
-
-bool ServerMainComponent::is_active_alarm_mask() const
-{
-	for (const auto &ws : core.managedWorkingSetList)
-	{
-		if ((nullptr != ws->get_control_function()) &&
-		    (core.activeWorkingSetMasterAddress == ws->get_control_function()->get_address()))
-		{
-			auto activeMask = ws->get_object_by_id(core.activeWorkingSetDataMaskObjectID);
-			return (nullptr != activeMask) && (isobus::VirtualTerminalObjectType::AlarmMask == activeMask->get_object_type());
-		}
-	}
-
-	return false;
-}
-
-void ServerMainComponent::update_ack_button_visibility()
-{
-	workingSetSelector.set_ack_button_visible(showAckButton && is_active_alarm_mask());
 }
 
 void ServerMainComponent::stop_can_interface()

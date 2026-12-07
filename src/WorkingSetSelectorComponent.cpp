@@ -57,7 +57,7 @@ WorkingSetSelectorComponent::WorkingSetSelectorComponent(VTCore &server, ServerM
 	ackButton.setVisible(false);
 }
 
-void WorkingSetSelectorComponent::update_drawn_working_sets(std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &managedWorkingSetList)
+void WorkingSetSelectorComponent::update_drawn_working_sets(const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &managedWorkingSetList)
 {
 	children.clear();
 
@@ -226,7 +226,7 @@ void WorkingSetSelectorComponent::mouseUp(const MouseEvent &event)
 
 		if (workingSetIndex <= 255)
 		{
-			parentWindow.change_selected_working_set(static_cast<std::uint8_t>(workingSetIndex));
+			parentServer.change_selected_working_set(static_cast<std::uint8_t>(workingSetIndex));
 		}
 		redraw();
 	}
