@@ -79,7 +79,7 @@ public:
 	/// @param[in] objectPool The object pool data to save
 	/// @param[in] versionLabel The object pool version to save for the given client NAME
 	/// @param[in] clientNAME The client requesting the object pool
-	/// @returns The requested object pool associated with the version label.
+	/// @returns True if the object pool was saved
 	bool save_version(const std::vector<std::uint8_t> &objectPool, const std::vector<std::uint8_t> &versionLabel, isobus::NAME clientNAME) override;
 
 	/// @brief This function is called when the client wants the server to delete a stored object pool.
@@ -204,7 +204,7 @@ public:
 	/// @brief Sends Still Held for the touch every 200 ms, as VT version 4 and later do. The window's timer calls this.
 	void repeat_pointing_event();
 
-	/// @brief Gives the object the operator touched the focus, as navigating to it does in ISO 11783-6 Table 5
+	/// @brief Gives the object the operator touched the focus, as navigating to it does
 	/// @param[in] workingSet The working set that owns the object
 	/// @param[in] object The input object, Button or Key that was touched
 	/// @param[in] openForInput True if the object is also opened for data input
@@ -258,16 +258,19 @@ private:
 	void clear_active_working_set();
 	void update_alarm_sound();
 
+	/// @brief Sends VT Status now rather than at its next interval
+	void report_status();
+
 	/// @brief Removes a working set from the renderers and the selector, and selects another one if none is active
 	void stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
 
-	void send_held_button_activation(const HeldButtonData &button, KeyActivationCode activationCode);
+	bool send_held_button_activation(const HeldButtonData &button, KeyActivationCode activationCode);
 
-	/// @brief Sends the Pointing Event message for the current touch, see ISO 11783-6 H.6
+	/// @brief Sends the Pointing Event message for the current touch
 	/// @param[in] touchState The touch state to report
 	void send_pointing_event(KeyActivationCode touchState);
 
-	// VT version 3 and prior can't report a Button or Key as selected (ISO 11783-6 4.6.17)
+	// VT version 3 and prior can't report a Button or Key as selected
 	bool can_report_focus(std::shared_ptr<isobus::VTObject> object) const;
 
 	/// @brief Logs each version of the client that is not offered, because an older version stored it in several files
@@ -300,7 +303,7 @@ private:
 	std::uint16_t pointingY = 0;
 	std::weak_ptr<isobus::VirtualTerminalServerManagedWorkingSet> touchedFocusWorkingSet; ///< The working set whose focus the operator set
 	std::uint16_t touchedFocusObjectID = isobus::NULL_OBJECT_ID; ///< The object the operator gave the focus
-	std::uint32_t alarmAckKeyMaskId = isobus::NULL_OBJECT_ID;
+	std::uint16_t alarmAckKeyMaskId = isobus::NULL_OBJECT_ID;
 	std::uint32_t nextAlarmActivation = 0;
 };
 

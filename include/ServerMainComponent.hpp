@@ -54,7 +54,6 @@ public:
 	bool keyPressed(const juce::KeyPress &key, juce::Component *originatingComponent) override;
 	bool keyStateChanged(bool isKeyDown, juce::Component *originatingComponent) override;
 
-	/// @brief Closes the input dialog the working set has open, without taking its value
 	std::uint16_t abort_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
 
 	void show_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced) override;

@@ -33,7 +33,7 @@ public:
 	static std::string get_client_folder_name(isobus::NAME clientNAME);
 
 	/// @brief Returns each label of one length, 7 or 32, with a version that can be loaded
-	/// @details In the order they were stored, the last stored one last, as a blank label refers to it (ISO 11783-6:2018, E.4 to E.8)
+	/// @details In the order they were stored, the last stored one last, as a blank label refers to it
 	std::vector<std::vector<std::uint8_t>> get_labels(std::size_t labelLength) const;
 
 	/// @brief Returns each label of one length, 7 or 32, whose version is retired
