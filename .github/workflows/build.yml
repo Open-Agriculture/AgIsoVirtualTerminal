@@ -102,79 +102,14 @@ jobs:
           if-no-files-found: error
   ubuntu_22_04_build:
     name: Ubuntu 22.04 Build
-    runs-on: ubuntu-22.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-          fetch-tags: true
-          fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha }}
-      - name: Compile
-        run: |
-          mkdir build
-          sudo apt update
-          sudo apt install libasound2-dev libjack-jackd2-dev ladspa-sdk libcurl4-openssl-dev libfreetype6-dev libx11-dev libxcomposite-dev libxcursor-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libxi-dev libwebkit2gtk-4.0-dev libglu1-mesa-dev mesa-common-dev
-          cmake -S . -B build -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF -Wno-dev
-          cmake --build build --config Release
-          cd build
-          cpack -G DEB
-      - name: 'Upload Ubuntu 22.04 deb package'
-        uses: actions/upload-artifact@v7
-        with:
-          name: 'Ubuntu 22.04 deb package'
-          path: build/_CPack_Packages/Linux/DEB/*.deb
-          if-no-files-found: error
-      - name: Build AppImage
-        run: |
-          cmake --install build --component applications --prefix AppDir/usr
-          convert -background none res/AgIsoVT.svg -resize 256x256 AppDir/AgIsoVT.png
-          wget -q -O linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
-          chmod +x linuxdeploy
-          APPIMAGE_EXTRACT_AND_RUN=1 ./linuxdeploy --appdir AppDir --desktop-file res/AgISOVirtualTerminal.desktop --icon-file res/AgIsoVT.svg --output appimage
-      - name: 'Upload AppImage'
-        uses: actions/upload-artifact@v7
-        with:
-          name: 'Linux AppImage'
-          path: '*.AppImage'
-          if-no-files-found: error
-  ubuntu_24_04_build:
-    name: Ubuntu 24.04 Build
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-          fetch-tags: true
-          fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha }}
-      - name: Compile
-        run: |
-          mkdir build
-          sudo apt update
-          sudo apt install libasound2-dev libjack-jackd2-dev ladspa-sdk libcurl4-openssl-dev libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libxi-dev libglu1-mesa-dev mesa-common-dev git cmake
-          cmake -S . -B build -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF -Wno-dev
-          cmake --build build --config Release
-          cd build
-          cpack -G DEB
-      - name: 'Upload Ubuntu 24.04 deb package'
-        uses: actions/upload-artifact@v7
-        with:
-          name: 'Ubuntu 24.04 deb package'
-          path: build/_CPack_Packages/Linux/DEB/*.deb
-          if-no-files-found: error
-  ubuntu_26_04_build:
-    name: Ubuntu 26.04 Build
-    runs-on: ubuntu-26.04
-    # The ubuntu-26.04 runner is an amd64v3 install, so its toolchain marks every binary as needing x86-64-v3
-    container: ubuntu:26.04
+    runs-on: ubuntu-latest
+    # Built on the oldest supported Ubuntu, the same deb installs on every newer one
+    container: ubuntu:22.04
     steps:
       - name: Install dependencies
         run: |
           apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential ca-certificates libasound2-dev libjack-jackd2-dev ladspa-sdk libcurl4-openssl-dev libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libxi-dev libglu1-mesa-dev mesa-common-dev git cmake
+          DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential ca-certificates file imagemagick wget libasound2-dev libjack-jackd2-dev ladspa-sdk libcurl4-openssl-dev libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libxi-dev libglu1-mesa-dev mesa-common-dev git cmake
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -192,14 +127,48 @@ jobs:
           cpack -G DEB
       - name: Check the binary runs on baseline x86-64
         run: |
-          readelf -n build/_CPack_Packages/Linux/DEB/*/usr/bin/AgISOVirtualTerminal | tee notes.txt
-          ! grep -E "x86 ISA needed:.*x86-64-v[234]" notes.txt
-      - name: 'Upload Ubuntu 26.04 deb package'
+          readelf -n build/_CPack_Packages/Linux/DEB/*/usr/bin/AgISOVirtualTerminal | grep "x86 ISA needed: x86-64-baseline$"
+      - name: 'Upload Ubuntu deb package'
         uses: actions/upload-artifact@v7
         with:
-          name: 'Ubuntu 26.04 deb package'
+          name: 'Ubuntu deb package'
           path: build/_CPack_Packages/Linux/DEB/*.deb
           if-no-files-found: error
+      - name: Build AppImage
+        run: |
+          cmake --install build --component applications --prefix AppDir/usr
+          convert -background none res/AgIsoVT.svg -resize 256x256 AppDir/AgIsoVT.png
+          wget -q -O linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          chmod +x linuxdeploy
+          APPIMAGE_EXTRACT_AND_RUN=1 ./linuxdeploy --appdir AppDir --desktop-file res/AgISOVirtualTerminal.desktop --icon-file res/AgIsoVT.svg --output appimage
+      - name: 'Upload AppImage'
+        uses: actions/upload-artifact@v7
+        with:
+          name: 'Linux AppImage'
+          path: '*.AppImage'
+          if-no-files-found: error
+  ubuntu_deb_check:
+    name: Ubuntu ${{ matrix.version }} deb Check
+    needs: ubuntu_22_04_build
+    runs-on: ubuntu-latest
+    container: ubuntu:${{ matrix.version }}
+    strategy:
+      matrix:
+        version: ['24.04', '26.04']
+    steps:
+      - name: Download deb package
+        uses: actions/download-artifact@v7
+        with:
+          name: 'Ubuntu deb package'
+      - name: Install deb package
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y ./*.deb libasound2t64 libcurl4t64 libfontconfig1 libfreetype6
+      - name: Check every library is found
+        run: |
+          ldd /usr/bin/AgISOVirtualTerminal > ldd.txt
+          cat ldd.txt
+          ! grep "not found" ldd.txt
   fedora_44_build:
     name: Fedora 44 Build
     runs-on: ubuntu-latest
