@@ -101,7 +101,7 @@ public:
 		record("repaint_data_and_soft_key_mask");
 	}
 
-	void update_drawn_working_sets(std::vector<WorkingSetPtr> &workingSets) override
+	void update_drawn_working_sets(const std::vector<WorkingSetPtr> &workingSets) override
 	{
 		drawnWorkingSets = workingSets;
 		record("update_drawn_working_sets", nullptr, static_cast<std::uint32_t>(workingSets.size()));

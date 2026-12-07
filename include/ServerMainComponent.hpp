@@ -61,7 +61,7 @@ public:
 	void show_active_soft_key_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced) override;
 	void working_set_cleared() override;
 	void repaint_data_and_soft_key_mask() override;
-	void update_drawn_working_sets(std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &workingSets) override;
+	void update_drawn_working_sets(const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &workingSets) override;
 	void close_replaced_input_dialog(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
 	void on_working_set_disconnect(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
 	void release_held_buttons(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;

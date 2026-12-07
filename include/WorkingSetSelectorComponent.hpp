@@ -24,7 +24,7 @@ class WorkingSetSelectorComponent : public Component
 public:
 	WorkingSetSelectorComponent(VTCore &server, ServerMainComponent &window);
 
-	void update_drawn_working_sets(std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &managedWorkingSetList);
+	void update_drawn_working_sets(const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &managedWorkingSetList);
 
 	void paint(Graphics &g) override;
 	void paintOverChildren(Graphics &g) override;

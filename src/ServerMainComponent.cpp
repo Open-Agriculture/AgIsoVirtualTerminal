@@ -198,7 +198,7 @@ void ServerMainComponent::repaint_data_and_soft_key_mask()
 	workingSetSelector.redraw();
 }
 
-void ServerMainComponent::update_drawn_working_sets(std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &workingSets)
+void ServerMainComponent::update_drawn_working_sets(const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &workingSets)
 {
 	workingSetSelector.update_drawn_working_sets(workingSets);
 }

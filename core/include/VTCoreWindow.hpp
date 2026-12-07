@@ -66,7 +66,7 @@ public:
 
 	/// @brief Redraws the working set selector from the list of managed working sets
 	/// @param[in] workingSets The working sets the server manages
-	virtual void update_drawn_working_sets(std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &workingSets) = 0;
+	virtual void update_drawn_working_sets(const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &workingSets) = 0;
 
 	/// @brief Closes the input dialog of a working set whose object pool was replaced, if its input is gone
 	/// @param[in] workingSet The working set whose object pool was replaced
