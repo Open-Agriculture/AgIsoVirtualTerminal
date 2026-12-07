@@ -36,8 +36,8 @@ std::uint8_t VTSettings::get_number_of_possible_virtual_soft_keys_in_soft_key_ma
 	constexpr std::uint8_t MAX_VIRTUAL_SOFT_KEYS = 64;
 	std::uint8_t retVal = softKeys.key_count();
 
-	// VT versions before 3 shall support a maximum of 64 virtual Soft Keys per Soft Key Mask and shall
-	// support as a minimum the number of reported physical Soft Keys
+	// Up to VT version 3 a Soft Key Mask holds from the number of physical Soft Keys up to 64 virtual ones, and from
+	// version 4 exactly 64, so version 3 reporting 64 is valid for both
 	if (version < isobus::VirtualTerminalBase::VTVersion::Version3)
 	{
 		if (retVal > MAX_VIRTUAL_SOFT_KEYS)
@@ -51,7 +51,7 @@ std::uint8_t VTSettings::get_number_of_possible_virtual_soft_keys_in_soft_key_ma
 	}
 	else
 	{
-		retVal = MAX_VIRTUAL_SOFT_KEYS; // VT Version 4 and later shall support exactly 64 virtual Soft Keys per Soft Key Mask
+		retVal = MAX_VIRTUAL_SOFT_KEYS;
 	}
 	return retVal;
 }

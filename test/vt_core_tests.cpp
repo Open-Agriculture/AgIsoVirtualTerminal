@@ -1016,7 +1016,7 @@ protected:
 	WorkingSetPtr workingSet;
 };
 
-TEST_F(VTCoreTouchTests, AHeldTouchRepeatsAfter200Milliseconds)
+TEST_F(VTCoreTouchTests, AHeldTouchRepeatsEvery200Milliseconds)
 {
 	ASSERT_TRUE(connect_touched_client(0x48));
 	freeze_clock();
@@ -1031,6 +1031,10 @@ TEST_F(VTCoreTouchTests, AHeldTouchRepeatsAfter200Milliseconds)
 	clock.advance_ms(1);
 	core.repeat_pointing_event();
 	EXPECT_EQ((Messages{ { 0x48, 2, 100, 300 } }), read_pointing_events());
+
+	clock.advance_ms(199);
+	core.repeat_pointing_event();
+	EXPECT_TRUE(read_pointing_events().empty());
 }
 
 TEST_F(VTCoreTouchTests, ATouchIsReleasedOnlyOnce)

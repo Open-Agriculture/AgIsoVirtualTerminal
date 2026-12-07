@@ -86,7 +86,7 @@ public:
 	/// @brief Called when a different alarm mask is shown, also one without a sound
 	virtual void on_alarm_shown() = 0;
 
-	/// @brief Runs the work later on the thread that owns the core, unless the window is gone by then
+	/// @brief Runs the work later on the thread that owns the core, and drops it if the window or the core is gone by then
 	/// @param[in] work What to run
 	virtual void post(std::function<void()> work) = 0;
 };
