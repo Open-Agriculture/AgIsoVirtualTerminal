@@ -424,30 +424,29 @@ void VTCore::release_held_buttons(bool aborted)
 
 void VTCore::repeat_held_buttons()
 {
-	for (const auto &ws : managedWorkingSetList)
+	if (!has_loaded_object_pool())
 	{
-		if (isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined == ws->get_object_pool_processing_state())
+		return;
+	}
+
+	for (auto &heldButton : heldButtons)
+	{
+		if (isobus::SystemTiming::time_expired_ms(heldButton.timestamp_ms, 200))
 		{
-			for (auto &heldButton : heldButtons)
+			bool sentMessage = false;
+
+			if (heldButton.isSoftKey)
 			{
-				if (isobus::SystemTiming::time_expired_ms(heldButton.timestamp_ms, 200))
-				{
-					bool sentMessage = false;
+				sentMessage = send_soft_key_activation_message(KeyActivationCode::ButtonStillHeld, heldButton.buttonObjectID, heldButton.activeMaskObjectID, heldButton.buttonKeyCode, heldButton.associatedWorkingSet->get_control_function());
+			}
+			else
+			{
+				sentMessage = send_button_activation_message(KeyActivationCode::ButtonStillHeld, heldButton.buttonObjectID, heldButton.activeMaskObjectID, heldButton.buttonKeyCode, heldButton.associatedWorkingSet->get_control_function());
+			}
 
-					if (heldButton.isSoftKey)
-					{
-						sentMessage = send_soft_key_activation_message(KeyActivationCode::ButtonStillHeld, heldButton.buttonObjectID, heldButton.activeMaskObjectID, heldButton.buttonKeyCode, heldButton.associatedWorkingSet->get_control_function());
-					}
-					else
-					{
-						sentMessage = send_button_activation_message(KeyActivationCode::ButtonStillHeld, heldButton.buttonObjectID, heldButton.activeMaskObjectID, heldButton.buttonKeyCode, heldButton.associatedWorkingSet->get_control_function());
-					}
-
-					if (sentMessage)
-					{
-						heldButton.timestamp_ms = isobus::SystemTiming::get_timestamp_ms();
-					}
-				}
+			if (sentMessage)
+			{
+				heldButton.timestamp_ms = isobus::SystemTiming::get_timestamp_ms();
 			}
 		}
 	}
@@ -602,12 +601,12 @@ void VTCore::drop_touched_focus(std::shared_ptr<isobus::VirtualTerminalServerMan
 }
 
 VTCore::HeldButtonData::HeldButtonData(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey) :
-  isSoftKey(isSoftKey),
   associatedWorkingSet(workingSet),
   timestamp_ms(isobus::SystemTiming::get_timestamp_ms()),
   buttonObjectID(objectID),
   activeMaskObjectID(maskObjectID),
-  buttonKeyCode(keyCode)
+  buttonKeyCode(keyCode),
+  isSoftKey(isSoftKey)
 {
 }
 
