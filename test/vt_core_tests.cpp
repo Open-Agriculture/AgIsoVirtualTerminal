@@ -413,34 +413,38 @@ protected:
 	bool send_over_tp(std::uint8_t clientAddress, const Bytes &message)
 	{
 		constexpr std::uint32_t TP_CM_PDU_FORMAT = 0xEC;
-		constexpr std::uint32_t TP_DT_PDU_FORMAT = 0xEB;
-		constexpr std::uint8_t CLEAR_TO_SEND = 0x11;
-		constexpr std::uint8_t END_OF_MESSAGE_ACK = 0x13;
 		const auto size = static_cast<std::uint16_t>(message.size());
 		bool acknowledged = false;
 
 		send_to_server(TP_CM_PDU_FORMAT, clientAddress, { 0x10, static_cast<std::uint8_t>(size), static_cast<std::uint8_t>(size >> 8), static_cast<std::uint8_t>((message.size() + 6) / 7), 0xFF, 0x00, 0xE7, 0x00 });
+		pump_until([&] { return answer_tp_handshake(clientAddress, message, acknowledged); });
+		return acknowledged;
+	}
 
-		pump_until([&] {
-			isobus::CANMessageFrame frame = {};
+	/// Sends the data packets the server asks for with Clear To Send, until it acknowledges the end of the message
+	bool answer_tp_handshake(std::uint8_t clientAddress, const Bytes &message, bool &acknowledged)
+	{
+		constexpr std::uint32_t TP_CM_PDU_FORMAT = 0xEC;
+		constexpr std::uint32_t TP_DT_PDU_FORMAT = 0xEB;
+		constexpr std::uint8_t CLEAR_TO_SEND = 0x11;
+		constexpr std::uint8_t END_OF_MESSAGE_ACK = 0x13;
+		isobus::CANMessageFrame frame = {};
 
-			while (!acknowledged && clientBus.read_frame(frame, 5) && (TP_CM_PDU_FORMAT == ((frame.identifier >> 16) & 0xFF)))
+		while (!acknowledged && clientBus.read_frame(frame, 5) && (TP_CM_PDU_FORMAT == ((frame.identifier >> 16) & 0xFF)))
+		{
+			acknowledged = (END_OF_MESSAGE_ACK == frame.data[0]);
+			if (CLEAR_TO_SEND == frame.data[0])
 			{
-				acknowledged = (END_OF_MESSAGE_ACK == frame.data[0]);
-				if (CLEAR_TO_SEND == frame.data[0])
+				for (std::uint8_t packet = frame.data[2]; packet < (frame.data[2] + frame.data[1]); packet++)
 				{
-					for (std::uint8_t packet = frame.data[2]; packet < (frame.data[2] + frame.data[1]); packet++)
-					{
-						std::array<std::uint8_t, 8> data = { packet, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
-						const std::size_t offset = static_cast<std::size_t>(packet - 1) * 7;
+					std::array<std::uint8_t, 8> data = { packet, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+					const std::size_t offset = static_cast<std::size_t>(packet - 1) * 7;
 
-						std::copy(message.begin() + offset, message.begin() + std::min(offset + 7, message.size()), data.begin() + 1);
-						send_to_server(TP_DT_PDU_FORMAT, clientAddress, data);
-					}
+					std::copy(message.begin() + offset, message.begin() + std::min(offset + 7, message.size()), data.begin() + 1);
+					send_to_server(TP_DT_PDU_FORMAT, clientAddress, data);
 				}
 			}
-			return acknowledged;
-		});
+		}
 		return acknowledged;
 	}
 
