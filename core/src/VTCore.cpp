@@ -72,6 +72,11 @@ std::uint16_t VTCore::get_data_mask_area_size_y_pixels() const
 	return settings.get_data_mask_area_size();
 }
 
+std::uint8_t VTCore::get_supported_font_styles_bitfield() const
+{
+	return 0xFF;
+}
+
 void VTCore::suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> /*workingSet*/,
                                  std::uint8_t /*errorCodes*/,
                                  std::uint16_t /*parentIDOfFaultingObject*/,

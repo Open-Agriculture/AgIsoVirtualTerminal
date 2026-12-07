@@ -36,6 +36,7 @@ public:
 	std::uint8_t get_number_of_physical_soft_keys() const override;
 	std::uint16_t get_data_mask_area_size_x_pixels() const override;
 	std::uint16_t get_data_mask_area_size_y_pixels() const override;
+	std::uint8_t get_supported_font_styles_bitfield() const override;
 	void suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet,
 	                         std::uint8_t errorCodes,
 	                         std::uint16_t parentIDOfFaultingObject,
