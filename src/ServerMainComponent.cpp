@@ -16,7 +16,6 @@ extern "C" __declspec(dllimport) int __stdcall DestroyCaret(void);
 #include "IndentedToggleButton.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
 #include "Main.hpp"
-#include "isobus/utility/system_timing.hpp"
 
 #include "SoftKeyMaskRenderAreaComponent.hpp"
 #include "UILanguage.hpp"
@@ -28,11 +27,9 @@ extern "C" __declspec(dllimport) int __stdcall DestroyCaret(void);
 #endif
 #include "isobus/isobus/can_stack_logger.hpp"
 
-#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <fstream>
-#include <iterator>
 
 ServerMainComponent::ServerMainComponent(
   std::shared_ptr<isobus::InternalControlFunction> serverControlFunction,
@@ -41,7 +38,7 @@ ServerMainComponent::ServerMainComponent(
   ASCIILogFile &canLog_,
   std::uint8_t vtNumberArg,
   std::string screenCaptureDir) :
-  core(serverControlFunction, *this, std::filesystem::u8path(getAppDataDir())), screenCaptureDirArgument(screenCaptureDir), workingSetSelector(core, *this), dataMaskRenderer(core, *this), softKeyMaskRenderer(core, *this), parentCANDrivers(canDrivers), canLog(canLog_)
+  core(serverControlFunction, *this, std::filesystem::u8path(getAppDataDir())), screenCaptureDirArgument(screenCaptureDir), workingSetSelector(core), dataMaskRenderer(core), softKeyMaskRenderer(core), parentCANDrivers(canDrivers), canLog(canLog_)
 {
 	isobus::CANStackLogger::set_can_stack_logger_sink(&logger);
 	isobus::CANStackLogger::set_log_level(isobus::CANStackLogger::LoggingLevel::Info);
@@ -80,7 +77,7 @@ ServerMainComponent::ServerMainComponent(
 	configure_diagnostic_protocol();
 	diagnosticProtocol->initialize();
 
-	core.get_on_repaint_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>) { this->repaint_on_next_update(); });
+	core.get_on_repaint_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>) { needToRepaint = true; });
 
 	alarmFormatManager.registerBasicFormats();
 	mAudioDeviceManager.initialise(0, 1, nullptr, true);
@@ -152,7 +149,7 @@ bool ServerMainComponent::keyPressed(const KeyPress &key, Component *originating
 	if (key == alarmAckKeyCode && !alarmAckKeyPressed)
 	{
 		alarmAckKeyPressed = true;
-		send_alarm_ack_command(KeyActivationCode::ButtonPressedOrLatched);
+		core.send_alarm_ack_command(KeyActivationCode::ButtonPressedOrLatched);
 		return true;
 	}
 	return false;
@@ -163,7 +160,7 @@ bool ServerMainComponent::keyStateChanged(bool isKeyDown, Component *originating
 	if (!isKeyDown && alarmAckKeyPressed && !juce::KeyPress::isKeyCurrentlyDown(alarmAckKeyCode))
 	{
 		alarmAckKeyPressed = false;
-		send_alarm_ack_command(KeyActivationCode::ButtonUnlatchedOrReleased);
+		core.send_alarm_ack_command(KeyActivationCode::ButtonUnlatchedOrReleased);
 	}
 	return false;
 }
@@ -212,18 +209,6 @@ void ServerMainComponent::on_working_set_disconnect(std::shared_ptr<isobus::Virt
 {
 	dataMaskRenderer.on_working_set_disconnect(workingSet);
 	softKeyMaskRenderer.on_working_set_disconnect(workingSet);
-}
-
-void ServerMainComponent::release_held_buttons(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
-{
-	auto removedButtons = std::stable_partition(heldButtons.begin(), heldButtons.end(), [&workingSet](const HeldButtonData &button) { return workingSet != button.associatedWorkingSet; });
-	std::for_each(removedButtons, heldButtons.end(), [this](const HeldButtonData &button) { send_held_button_activation(button, KeyActivationCode::ButtonUnlatchedOrReleased); });
-	heldButtons.erase(removedButtons, heldButtons.end());
-	if (pointingWorkingSet == workingSet)
-	{
-		pointingWorkingSet.reset();
-		pointingMask.reset();
-	}
 }
 
 void ServerMainComponent::update_ack_button_visibility()
@@ -299,31 +284,6 @@ void ServerMainComponent::post(std::function<void()> work)
 	});
 }
 
-void ServerMainComponent::send_alarm_ack_command(KeyActivationCode activationCode)
-{
-	if (KeyActivationCode::ButtonUnlatchedOrReleased == activationCode)
-	{
-		if (nullptr != alarmAckKeyWs)
-		{
-			core.send_soft_key_activation_message(activationCode, isobus::NULL_OBJECT_ID, alarmAckKeyMaskId, 0, alarmAckKeyWs);
-			alarmAckKeyMaskId = isobus::NULL_OBJECT_ID;
-			alarmAckKeyWs.reset();
-		}
-		return;
-	}
-
-	for (auto &ws : core.managedWorkingSetList)
-	{
-		if (core.activeWorkingSetMasterAddress == ws->get_control_function()->get_address())
-		{
-			alarmAckKeyMaskId = std::static_pointer_cast<isobus::WorkingSet>(ws->get_working_set_object())->get_active_mask();
-			alarmAckKeyWs = ws->get_control_function();
-			core.send_soft_key_activation_message(activationCode, isobus::NULL_OBJECT_ID, alarmAckKeyMaskId, 0, alarmAckKeyWs);
-			return;
-		}
-	}
-}
-
 void ServerMainComponent::timerCallback()
 {
 	core.update();
@@ -345,61 +305,16 @@ void ServerMainComponent::timerCallback()
 		repaint(getWidth() - CAN_STATUS_INDICATOR_WIDTH, 0, CAN_STATUS_INDICATOR_WIDTH, juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight());
 	}
 
-	// VT version 4 and later repeat a held touch every 200 ms
-	if ((nullptr != pointingWorkingSet) && isobus::SystemTiming::time_expired_ms(pointingTimestamp_ms, 200))
+	core.repeat_pointing_event();
+
+	if (core.has_loaded_object_pool() && (dataMaskRenderer.needsRepaint() || needToRepaint))
 	{
-		send_pointing_event(KeyActivationCode::ButtonStillHeld);
+		needToRepaint = false;
+		repaint_data_and_soft_key_mask();
 	}
+	core.repeat_held_buttons();
 
-	bool hasIopLoadInProgress = false;
-	for (auto &ws : core.managedWorkingSetList)
-	{
-		if (isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined == ws->get_object_pool_processing_state())
-		{
-			if (dataMaskRenderer.needsRepaint() || needToRepaint)
-			{
-				needToRepaint = false;
-				repaint_data_and_soft_key_mask();
-			}
-
-			for (auto &heldButton : heldButtons)
-			{
-				if (isobus::SystemTiming::time_expired_ms(heldButton.timestamp_ms, 200))
-				{
-					bool sentMessage = false;
-
-					if (heldButton.isSoftKey)
-					{
-						sentMessage = core.send_soft_key_activation_message(KeyActivationCode::ButtonStillHeld, heldButton.buttonObjectID, heldButton.activeMaskObjectID, heldButton.buttonKeyCode, heldButton.associatedWorkingSet->get_control_function());
-					}
-					else
-					{
-						sentMessage = core.send_button_activation_message(KeyActivationCode::ButtonStillHeld, heldButton.buttonObjectID, heldButton.activeMaskObjectID, heldButton.buttonKeyCode, heldButton.associatedWorkingSet->get_control_function());
-					}
-
-					if (sentMessage)
-					{
-						heldButton.timestamp_ms = isobus::SystemTiming::get_timestamp_ms();
-					}
-				}
-			}
-		}
-		else if (ws->is_object_pool_transfer_in_progress())
-		{
-			if (!core.managedWorkingSetIopLoadStateMap[ws])
-			{
-				// object pool transfer started add working set load indicators
-				workingSetSelector.update_drawn_working_sets(core.managedWorkingSetList);
-				core.managedWorkingSetIopLoadStateMap[ws] = true;
-			}
-			else
-			{
-				hasIopLoadInProgress = true;
-			}
-		}
-	}
-
-	if (hasIopLoadInProgress)
+	if (core.update_object_pool_transfers())
 	{
 		workingSetSelector.update_iop_load_indicators();
 	}
@@ -1248,173 +1163,6 @@ juce::Point<int> ServerMainComponent::get_collapsed_button_position() const
 	return bounds.getPosition();
 }
 
-void ServerMainComponent::set_button_held(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey)
-{
-	HeldButtonData buttonData(workingSet, objectID, maskObjectID, keyCode, isSoftKey);
-	bool alreadyHeld = false;
-
-	for (auto &button : heldButtons)
-	{
-		if (buttonData == button)
-		{
-			button.timestamp_ms = isobus::SystemTiming::get_timestamp_ms();
-			alreadyHeld = true;
-		}
-	}
-
-	if (!alreadyHeld)
-	{
-		heldButtons.push_back(buttonData);
-	}
-}
-
-void ServerMainComponent::set_button_released(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey)
-{
-	HeldButtonData buttonData(workingSet, objectID, maskObjectID, keyCode, isSoftKey);
-	bool alreadyHeld = false;
-
-	auto found = std::find(heldButtons.begin(), heldButtons.end(), buttonData);
-	if (heldButtons.end() != found)
-	{
-		heldButtons.erase(found);
-	}
-}
-
-void ServerMainComponent::release_held_buttons(bool aborted)
-{
-	const auto activationCode = (aborted && (vtSettings.version >= VTVersion::Version4)) ? KeyActivationCode::ButtonPressAborted : KeyActivationCode::ButtonUnlatchedOrReleased;
-
-	for (const auto &button : heldButtons)
-	{
-		send_held_button_activation(button, activationCode);
-	}
-	heldButtons.clear();
-}
-
-void ServerMainComponent::send_held_button_activation(const HeldButtonData &button, KeyActivationCode activationCode)
-{
-	if (button.isSoftKey)
-	{
-		core.send_soft_key_activation_message(activationCode,
-		                                      button.buttonObjectID,
-		                                      button.activeMaskObjectID,
-		                                      button.buttonKeyCode,
-		                                      button.associatedWorkingSet->get_control_function());
-	}
-	else
-	{
-		core.send_button_activation_message(activationCode,
-		                                    button.buttonObjectID,
-		                                    button.activeMaskObjectID,
-		                                    button.buttonKeyCode,
-		                                    button.associatedWorkingSet->get_control_function());
-	}
-}
-
-void ServerMainComponent::press_pointing_event(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::shared_ptr<isobus::VTObject> mask, std::uint16_t x, std::uint16_t y)
-{
-	release_pointing_event();
-	pointingWorkingSet = workingSet;
-	pointingMask = mask;
-	pointingX = x;
-	pointingY = y;
-	send_pointing_event(KeyActivationCode::ButtonPressedOrLatched);
-	core.process_macro(mask, isobus::EventID::OnPointingEventPress, isobus::VirtualTerminalObjectType::DataMask, workingSet);
-}
-
-void ServerMainComponent::release_pointing_event()
-{
-	if (nullptr != pointingWorkingSet)
-	{
-		const auto workingSet = pointingWorkingSet;
-		const auto mask = pointingMask;
-
-		send_pointing_event(KeyActivationCode::ButtonUnlatchedOrReleased);
-		pointingWorkingSet.reset();
-		pointingMask.reset();
-		core.process_macro(mask, isobus::EventID::OnPointingEventRelease, isobus::VirtualTerminalObjectType::DataMask, workingSet);
-	}
-}
-
-void ServerMainComponent::send_pointing_event(KeyActivationCode touchState)
-{
-	// The stack leaves out what the reported VT version can't carry
-	core.send_pointing_event_message(touchState, pointingX, pointingY, pointingMask->get_id(), pointingWorkingSet->get_control_function());
-	pointingTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
-}
-
-void ServerMainComponent::repaint_on_next_update()
-{
-	needToRepaint = true;
-}
-
-bool ServerMainComponent::can_report_focus(std::shared_ptr<isobus::VTObject> object) const
-{
-	return (nullptr != object) &&
-	  ((core.get_version() >= VTVersion::Version4) ||
-	   ((isobus::VirtualTerminalObjectType::Button != object->get_object_type()) && (isobus::VirtualTerminalObjectType::Key != object->get_object_type())));
-}
-
-void ServerMainComponent::focus_touched_object(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::shared_ptr<isobus::VTObject> object, bool openForInput)
-{
-	// Below VT version 4 a Button or Key can't be selected, so the focus stays where it is
-	if ((nullptr == workingSet) || (!can_report_focus(object)))
-	{
-		return;
-	}
-	const auto destination = core.get_client_control_function_for_working_set(workingSet);
-	const std::uint16_t previousID = workingSet->get_object_focus();
-	const bool focusMoved = (previousID != object->get_id());
-
-	if (focusMoved && (isobus::NULL_OBJECT_ID != previousID))
-	{
-		const auto previous = workingSet->get_object_by_id(previousID);
-
-		if (can_report_focus(previous))
-		{
-			core.send_select_input_object_message(previousID, false, false, destination);
-		}
-		workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
-
-		if (nullptr != previous)
-		{
-			core.process_macro(previous, isobus::EventID::OnInputFieldDeselection, previous->get_object_type(), workingSet);
-		}
-	}
-	workingSet->set_object_focus(object->get_id());
-	touchedFocusWorkingSet = workingSet;
-	touchedFocusObjectID = object->get_id();
-
-	if (focusMoved || openForInput)
-	{
-		core.send_select_input_object_message(object->get_id(), true, openForInput, destination);
-	}
-
-	// Opening an object that already has focus runs no selection macro (ISO 11783-6 Table A.3)
-	if (focusMoved)
-	{
-		core.process_macro(object, isobus::EventID::OnInputFieldSelection, object->get_object_type(), workingSet);
-	}
-	repaint_on_next_update();
-}
-
-void ServerMainComponent::drop_touched_focus(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t reportedObjectID)
-{
-	// A focus the working set set with Select Input Object is its own to keep
-	if ((nullptr == workingSet) || (touchedFocusWorkingSet.lock() != workingSet) || (workingSet->get_object_focus() != touchedFocusObjectID))
-	{
-		return;
-	}
-
-	if ((reportedObjectID != touchedFocusObjectID) && can_report_focus(workingSet->get_object_by_id(touchedFocusObjectID)))
-	{
-		core.send_select_input_object_message(touchedFocusObjectID, false, false, core.get_client_control_function_for_working_set(workingSet));
-	}
-	workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
-	touchedFocusWorkingSet.reset();
-	touchedFocusObjectID = isobus::NULL_OBJECT_ID;
-}
-
 void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) const noexcept
 {
 	switch (result)
@@ -1551,24 +1299,6 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 
 	// These dialogs carry text fields, so the caret has to be dealt with explicitly
 	ServerMainComponent::release_text_input_focus();
-}
-
-ServerMainComponent::HeldButtonData::HeldButtonData(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey) :
-  isSoftKey(isSoftKey),
-  associatedWorkingSet(workingSet),
-  timestamp_ms(isobus::SystemTiming::get_timestamp_ms()),
-  buttonObjectID(objectID),
-  activeMaskObjectID(maskObjectID),
-  buttonKeyCode(keyCode)
-{
-}
-
-bool ServerMainComponent::HeldButtonData::operator==(const HeldButtonData &other) const
-{
-	return ((other.activeMaskObjectID == activeMaskObjectID) &&
-	        (other.associatedWorkingSet == associatedWorkingSet) &&
-	        (other.buttonObjectID == buttonObjectID) &&
-	        (other.buttonKeyCode == buttonKeyCode));
 }
 
 ServerMainComponent::VTVersion ServerMainComponent::get_version_from_setting(std::uint8_t aVersion)
@@ -2236,19 +1966,6 @@ void ServerMainComponent::save_settings()
 
 void ServerMainComponent::identify_vt()
 {
-	// first check if we have active alarm
-	for (auto &ws : core.managedWorkingSetList)
-	{
-		if (core.activeWorkingSetMasterAddress == ws->get_control_function()->get_address())
-		{
-			auto activeMask = ws->get_object_by_id(std::static_pointer_cast<isobus::WorkingSet>(ws->get_working_set_object())->get_active_mask());
-			if (nullptr != activeMask && isobus::VirtualTerminalObjectType::AlarmMask == activeMask->get_object_type())
-			{
-				return;
-			}
-		}
-	}
-
 	vtNumberComponent.setVtNumber(vtNumber);
 	vtNumberComponent.setVisible(true);
 	repaint();

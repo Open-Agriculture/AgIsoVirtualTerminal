@@ -1,6 +1,6 @@
 /*******************************************************************************
 ** @file       VTSettings.cpp
-** @author     Sujan Dumaru
+** @author     Adrian Del Grosso, Sujan Dumaru
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
 #include "VTSettings.hpp"

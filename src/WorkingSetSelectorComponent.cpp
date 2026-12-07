@@ -6,7 +6,6 @@
 #include "WorkingSetSelectorComponent.hpp"
 #include "DesignatorFit.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
-#include "ServerMainComponent.hpp"
 #include "VTCore.hpp"
 #include "WorkingSetLoadingIndicatorComponent.hpp"
 
@@ -38,8 +37,8 @@ void WorkingSetSelectorComponent::AckButton::paintButton(juce::Graphics &g, bool
 	g.drawText(getButtonText(), textBounds, juce::Justification::centred, false);
 }
 
-WorkingSetSelectorComponent::WorkingSetSelectorComponent(VTCore &server, ServerMainComponent &window) :
-  parentServer(server), parentWindow(window)
+WorkingSetSelectorComponent::WorkingSetSelectorComponent(VTCore &server) :
+  parentServer(server)
 {
 	setOpaque(false);
 
@@ -50,7 +49,7 @@ WorkingSetSelectorComponent::WorkingSetSelectorComponent(VTCore &server, ServerM
 		if (ackButtonPressed != isPressed)
 		{
 			ackButtonPressed = isPressed;
-			parentWindow.send_alarm_ack_command(isPressed ? isobus::VirtualTerminalBase::KeyActivationCode::ButtonPressedOrLatched : isobus::VirtualTerminalBase::KeyActivationCode::ButtonUnlatchedOrReleased);
+			parentServer.send_alarm_ack_command(isPressed ? isobus::VirtualTerminalBase::KeyActivationCode::ButtonPressedOrLatched : isobus::VirtualTerminalBase::KeyActivationCode::ButtonUnlatchedOrReleased);
 		}
 	};
 	addAndMakeVisible(ackButton);
@@ -166,7 +165,7 @@ void WorkingSetSelectorComponent::set_ack_button_visible(bool shouldBeVisible)
 	if (!shouldBeVisible && ackButtonPressed)
 	{
 		ackButtonPressed = false;
-		parentWindow.send_alarm_ack_command(isobus::VirtualTerminalBase::KeyActivationCode::ButtonUnlatchedOrReleased);
+		parentServer.send_alarm_ack_command(isobus::VirtualTerminalBase::KeyActivationCode::ButtonUnlatchedOrReleased);
 	}
 	ackButton.setVisible(shouldBeVisible);
 	update_ack_button_bounds();

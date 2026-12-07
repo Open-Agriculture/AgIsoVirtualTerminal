@@ -64,7 +64,6 @@ public:
 	void update_drawn_working_sets(const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &workingSets) override;
 	void close_replaced_input_dialog(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
 	void on_working_set_disconnect(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
-	void release_held_buttons(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
 	void update_ack_button_visibility() override;
 	void set_alarm_sound(isobus::AlarmMask::AcousticSignal signal) override;
 	void on_alarm_shown() override;
@@ -84,35 +83,6 @@ public:
 	StringArray getMenuBarNames() override;
 	PopupMenu getMenuForIndex(int, const juce::String &) override;
 	void menuItemSelected(int, int) override;
-
-	void send_alarm_ack_command(isobus::VirtualTerminalBase::KeyActivationCode activationCode);
-
-	void set_button_held(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey);
-	void set_button_released(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey);
-	void release_held_buttons(bool aborted = false);
-
-	/// @brief Reports a touch on a Data Mask outside its Buttons and input fields, and runs its macro
-	/// @param[in] workingSet The working set that owns the mask
-	/// @param[in] mask The touched Data Mask
-	/// @param[in] x X position in Data Mask area pixels
-	/// @param[in] y Y position in Data Mask area pixels
-	void press_pointing_event(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::shared_ptr<isobus::VTObject> mask, std::uint16_t x, std::uint16_t y);
-
-	/// @brief Ends a touch started with press_pointing_event(), if there is one
-	void release_pointing_event();
-
-	void repaint_on_next_update();
-
-	/// @brief Gives the object the operator touched the focus, as navigating to it does in ISO 11783-6 Table 5
-	/// @param[in] workingSet The working set that owns the object
-	/// @param[in] object The input object, Button or Key that was touched
-	/// @param[in] openForInput True if the object is also opened for data input
-	void focus_touched_object(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::shared_ptr<isobus::VTObject> object, bool openForInput);
-
-	/// @brief Removes the focus the operator gave, once its mask or working set is no longer shown
-	/// @param[in] workingSet The working set whose mask was replaced
-	/// @param[in] reportedObjectID An object whose deselection was already sent, or NULL_OBJECT_ID
-	void drop_touched_focus(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t reportedObjectID);
 
 	void save_settings();
 
@@ -166,9 +136,6 @@ public:
 	void apply_window_size_limits();
 
 private:
-	// VT version 3 and prior can't report a Button or Key as selected (ISO 11783-6 4.6.17)
-	bool can_report_focus(std::shared_ptr<isobus::VTObject> object) const;
-
 	enum class CommandIDs : int
 	{
 		NoCommand = 0, /// 0 Is an invalid command ID
@@ -204,18 +171,6 @@ private:
 		ServerMainComponent &mParent;
 	};
 	friend class LanguageCommandConfigClosed;
-
-	struct HeldButtonData
-	{
-		HeldButtonData(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey);
-		bool operator==(const HeldButtonData &other) const;
-		std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> associatedWorkingSet;
-		std::uint32_t timestamp_ms;
-		std::uint16_t buttonObjectID;
-		std::uint16_t activeMaskObjectID;
-		std::uint8_t buttonKeyCode;
-		bool isSoftKey;
-	};
 
 	static VTVersion get_version_from_setting(std::uint8_t aVersion);
 
@@ -264,11 +219,6 @@ private:
 	/// @brief Starts the CAN interface, and stops it again with an alert if a channel could not be opened
 	void start_can_interface();
 
-	void send_held_button_activation(const HeldButtonData &button, KeyActivationCode activationCode);
-
-	/// @brief Sends the Pointing Event message for the current touch, see ISO 11783-6 H.6
-	/// @param[in] touchState The touch state to report
-	void send_pointing_event(KeyActivationCode touchState);
 	void clear_iso_data();
 
 	static constexpr int CAN_STATUS_INDICATOR_WIDTH = 150;
@@ -301,17 +251,7 @@ private:
 	std::unique_ptr<AlertWindow> popupMenu;
 	std::unique_ptr<ConfigureHardwareWindow> configureHardwareWindow;
 	std::unique_ptr<DiagnosticsWindow> diagnosticsWindow;
-	std::shared_ptr<isobus::ControlFunction> alarmAckKeyWs;
 	std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> &parentCANDrivers;
-	std::vector<HeldButtonData> heldButtons;
-	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> pointingWorkingSet; ///< Set while a Data Mask is touched
-	std::shared_ptr<isobus::VTObject> pointingMask;
-	std::uint32_t pointingTimestamp_ms = 0;
-	std::uint16_t pointingX = 0;
-	std::uint16_t pointingY = 0;
-	std::uint32_t alarmAckKeyMaskId = isobus::NULL_OBJECT_ID;
-	std::weak_ptr<isobus::VirtualTerminalServerManagedWorkingSet> touchedFocusWorkingSet; ///< The working set whose focus the operator set
-	std::uint16_t touchedFocusObjectID = isobus::NULL_OBJECT_ID; ///< The object the operator gave the focus
 	int alarmAckKeyCode = juce::KeyPress::escapeKey;
 	juce::int64 lastUpdateCheck = 0;
 	juce::String skippedUpdateVersion;
