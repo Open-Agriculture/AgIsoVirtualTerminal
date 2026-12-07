@@ -1,6 +1,6 @@
 /*******************************************************************************
 ** @file       VTCore.cpp
-** @author     Sujan Dumaru
+** @author     Adrian Del Grosso, Sujan Dumaru
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
 #include "VTCore.hpp"

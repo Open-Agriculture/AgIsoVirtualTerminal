@@ -2,7 +2,7 @@
 /// @file VTCore.hpp
 ///
 /// @brief Declares the VT server, without any window around it.
-/// @author Sujan Dumaru
+/// @author Adrian Del Grosso, Sujan Dumaru
 ///
 /// @copyright The Open-Agriculture Developers
 //================================================================================================

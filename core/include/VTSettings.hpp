@@ -2,7 +2,7 @@
 /// @file VTSettings.hpp
 ///
 /// @brief Declares the hardware values the VT reports to its clients.
-/// @author Sujan Dumaru
+/// @author Adrian Del Grosso, Sujan Dumaru
 ///
 /// @copyright The Open-Agriculture Developers
 //================================================================================================
