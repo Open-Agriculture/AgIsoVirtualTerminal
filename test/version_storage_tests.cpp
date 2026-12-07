@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -52,6 +53,11 @@ protected:
 		return std::filesystem::exists(folder / name, error);
 	}
 
+	void age_file(const std::string &name, std::chrono::hours age)
+	{
+		std::filesystem::last_write_time(folder / name, std::filesystem::file_time_type::clock::now() - age);
+	}
+
 	std::filesystem::path root = std::filesystem::path(testing::TempDir()) / ("agisovt_tests_" + std::to_string(std::random_device{}()));
 	isobus::NAME clientNAME{ 0xA00082000F01ABCDULL };
 	std::filesystem::path folder = root / "a00082000f01abcd";
@@ -86,6 +92,33 @@ TEST_F(VersionStorageTests, WritesHexLabelAndIndexNames)
 	EXPECT_TRUE(file_exists("4d79506f6f6c31_1.iop"));
 	EXPECT_EQ(join(LABEL_7, { 1, 2 }), read_file("4d79506f6f6c31_0.iopx"));
 	EXPECT_EQ(Bytes({ 1, 2 }), read_file("4d79506f6f6c31_0.iop"));
+}
+
+TEST_F(VersionStorageTests, ListsLabelsOldestFirst)
+{
+	const Bytes older(7, static_cast<std::uint8_t>('z'));
+	const Bytes newer(7, static_cast<std::uint8_t>('a'));
+	ASSERT_TRUE(storage.save({ 1 }, older));
+	ASSERT_TRUE(storage.save({ 2 }, newer));
+	age_file("7a7a7a7a7a7a7a_0.iopx", std::chrono::hours(2));
+	age_file("61616161616161_0.iopx", std::chrono::hours(1));
+
+	EXPECT_EQ(Labels({ older, newer }), storage.get_labels(7));
+}
+
+TEST_F(VersionStorageTests, StoringALabelAgainMovesItToTheEnd)
+{
+	const Bytes first(7, static_cast<std::uint8_t>('a'));
+	const Bytes second(7, static_cast<std::uint8_t>('z'));
+	ASSERT_TRUE(storage.save({ 1 }, first));
+	ASSERT_TRUE(storage.save({ 2 }, second));
+	age_file("61616161616161_0.iopx", std::chrono::hours(2));
+	age_file("7a7a7a7a7a7a7a_0.iopx", std::chrono::hours(1));
+
+	ASSERT_TRUE(storage.remove(first));
+	ASSERT_TRUE(storage.save({ 3 }, first));
+
+	EXPECT_EQ(Labels({ second, first }), storage.get_labels(7));
 }
 
 TEST_F(VersionStorageTests, LoadsComponentsInIndexOrder)

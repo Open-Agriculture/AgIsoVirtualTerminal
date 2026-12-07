@@ -48,7 +48,11 @@ const Bytes TEST_POOL = {
 	// Alarm Mask 2002: high priority, highest acoustic signal
 	0xD2, 0x07, 0x02, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,
 	// Soft Key Mask 3000: no keys or macros
-	0xB8, 0x0B, 0x04, 0x00, 0x00, 0x00
+	0xB8, 0x0B, 0x04, 0x00, 0x00, 0x00,
+	// Button 4000: 40 by 40, key code 1, no children or macros
+	0xA0, 0x0F, 0x06, 0x28, 0x00, 0x28, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+	// Button 4001: key code 2
+	0xA1, 0x0F, 0x06, 0x28, 0x00, 0x28, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00
 };
 // clang-format on
 
@@ -957,4 +961,168 @@ TEST_F(VTCoreBusTests, AnUploadedPoolIsParsedShownAndStored)
 	ASSERT_EQ(1U, versions.size());
 	EXPECT_EQ(LABEL_7, Bytes(versions.front().begin(), versions.front().end()));
 	EXPECT_EQ(TEST_POOL, core.load_version(LABEL_7, name));
+}
+
+class VTCoreTouchTests : public VTCoreBusTests
+{
+protected:
+	using Messages = std::vector<std::array<std::uint16_t, 4>>;
+
+	bool connect_touched_client(std::uint8_t address)
+	{
+		workingSet = connect_client(address);
+		return nullptr != workingSet;
+	}
+
+	void press(std::uint16_t x, std::uint16_t y)
+	{
+		core.press_pointing_event(workingSet, workingSet->get_object_by_id(1000), x, y);
+	}
+
+	void touch(std::uint16_t objectID)
+	{
+		core.focus_touched_object(workingSet, workingSet->get_object_by_id(objectID), false);
+	}
+
+	// Each Pointing Event as destination, touch state, X and Y
+	Messages read_pointing_events()
+	{
+		Messages messages;
+
+		for (const auto &frame : read_all_from_server(0x02))
+		{
+			messages.push_back({ destination_of(frame), frame.data[5], word_at(frame, 1), word_at(frame, 3) });
+		}
+		return messages;
+	}
+
+	// Each VT Select Input Object as destination, object ID, selected and open for input
+	Messages read_selections()
+	{
+		Messages messages;
+
+		for (const auto &frame : read_all_from_server(0x03))
+		{
+			messages.push_back({ destination_of(frame), word_at(frame, 1), frame.data[3], frame.data[4] });
+		}
+		return messages;
+	}
+
+	static std::uint16_t word_at(const isobus::CANMessageFrame &frame, std::size_t index)
+	{
+		return static_cast<std::uint16_t>(frame.data[index] | (frame.data[index + 1] << 8));
+	}
+
+	WorkingSetPtr workingSet;
+};
+
+TEST_F(VTCoreTouchTests, AHeldTouchRepeatsAfter200Milliseconds)
+{
+	ASSERT_TRUE(connect_touched_client(0x48));
+	freeze_clock();
+
+	press(100, 300);
+	EXPECT_EQ((Messages{ { 0x48, 1, 100, 300 } }), read_pointing_events());
+
+	clock.advance_ms(199);
+	core.repeat_pointing_event();
+	EXPECT_TRUE(read_pointing_events().empty());
+
+	clock.advance_ms(1);
+	core.repeat_pointing_event();
+	EXPECT_EQ((Messages{ { 0x48, 2, 100, 300 } }), read_pointing_events());
+}
+
+TEST_F(VTCoreTouchTests, ATouchIsReleasedOnlyOnce)
+{
+	ASSERT_TRUE(connect_touched_client(0x49));
+	freeze_clock();
+	press(100, 300);
+	read_pointing_events();
+
+	core.release_pointing_event();
+	EXPECT_EQ((Messages{ { 0x49, 0, 100, 300 } }), read_pointing_events());
+
+	core.release_pointing_event();
+	clock.advance_ms(200);
+	core.repeat_pointing_event();
+	EXPECT_TRUE(read_pointing_events().empty());
+}
+
+TEST_F(VTCoreTouchTests, DeletingTheTouchedPoolEndsTheTouch)
+{
+	ASSERT_TRUE(connect_touched_client(0x4A));
+	press(100, 300);
+	read_pointing_events();
+
+	send(0x4A, { 0xB2, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([this] { return 1U <= window.count("on_working_set_disconnect", workingSet); }));
+	freeze_clock();
+	clock.advance_ms(200);
+	core.repeat_pointing_event();
+
+	EXPECT_TRUE(read_pointing_events().empty());
+}
+
+TEST_F(VTCoreTouchTests, TouchingAnotherButtonMovesTheFocus)
+{
+	ASSERT_TRUE(connect_touched_client(0x4B));
+
+	touch(4000);
+	EXPECT_EQ((Messages{ { 0x4B, 4000, 1, 0 } }), read_selections());
+
+	touch(4000);
+	EXPECT_TRUE(read_selections().empty());
+
+	touch(4001);
+	EXPECT_EQ((Messages{ { 0x4B, 4000, 0, 0 }, { 0x4B, 4001, 1, 0 } }), read_selections());
+	EXPECT_EQ(4001, workingSet->get_object_focus());
+}
+
+TEST_F(VTCoreTouchTests, DroppingTheTouchedFocusDeselectsTheObject)
+{
+	ASSERT_TRUE(connect_touched_client(0x4C));
+	touch(4000);
+	read_selections();
+
+	core.drop_touched_focus(workingSet, isobus::NULL_OBJECT_ID);
+
+	EXPECT_EQ((Messages{ { 0x4C, 4000, 0, 0 } }), read_selections());
+	EXPECT_EQ(isobus::NULL_OBJECT_ID, workingSet->get_object_focus());
+}
+
+TEST_F(VTCoreTouchTests, AnAlreadyReportedDeselectionIsNotSentAgain)
+{
+	ASSERT_TRUE(connect_touched_client(0x4D));
+	touch(4000);
+	read_selections();
+
+	core.drop_touched_focus(workingSet, 4000);
+
+	EXPECT_TRUE(read_selections().empty());
+	EXPECT_EQ(isobus::NULL_OBJECT_ID, workingSet->get_object_focus());
+}
+
+TEST_F(VTCoreTouchTests, AFocusSetByTheWorkingSetIsKept)
+{
+	ASSERT_TRUE(connect_touched_client(0x4E));
+	touch(4000);
+	read_selections();
+	workingSet->set_object_focus(4001);
+
+	core.drop_touched_focus(workingSet, isobus::NULL_OBJECT_ID);
+
+	EXPECT_TRUE(read_selections().empty());
+	EXPECT_EQ(4001, workingSet->get_object_focus());
+}
+
+TEST_F(VTCoreTouchTests, AVersion3VTDoesNotFocusATouchedButton)
+{
+	ASSERT_TRUE(connect_touched_client(0x4F));
+	core.get_settings().version = isobus::VirtualTerminalBase::VTVersion::Version3;
+
+	touch(4000);
+
+	EXPECT_TRUE(read_selections().empty());
+	EXPECT_EQ(isobus::NULL_OBJECT_ID, workingSet->get_object_focus());
 }
