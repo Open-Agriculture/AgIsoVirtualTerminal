@@ -1,6 +1,6 @@
 /*******************************************************************************
 ** @file       SoftKeyMaskDimensions.cpp
-** @author     Adrian Del Grosso
+** @author     Miklos Marton
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
 #include "SoftKeyMaskDimensions.hpp"

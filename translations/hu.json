@@ -96,7 +96,7 @@
     "Reported Hardware Capabilities": "Jelentett hardver képességek",
     "Save IOP data before parsing. This allows providing IOP data for debugging parser crashes.": "IOP adatok mentése feldolgozás előtt. Így a feldolgozó összeomlásainak kivizsgálásához is van IOP adat.",
     "Scale pools to data mask size": "Object poolok méretezése az adatmaszk méretére",
-    "Scales object pools drawn for another data mask size to the configured one, which can also enlarge a pool that leaves space on purpose": "A más adatmaszk méretre rajzolt object poolokat a beállított méretre skálázza, ami a szándékosan helyet hagyó poolokat is felnagyíthatja",
+    "Scales object pools drawn for another data mask size to the configured one, which can also enlarge a pool that leaves space on purpose": "A más adatmaszk méretre rajzolt object poolokat a beállított méretre skálázza, ami a szándékosan helyet hagyó poolokat is felnagyíthatja.",
     "Scales the data and soft key masks to fill the window": "Az adat- és funkciógomb maszkokat az ablak kitöltésére skálázza",
     "Select Hardware Interface": "Hardver interfész kiválasztása",
     "Select a List Item, then press OK.": "Válasszon egy elemet a listából, majd nyomja meg az OK gombot.",
@@ -137,5 +137,13 @@
     "Yes": "Igen",
     "You are running the latest version, {current}.": "A legújabb verziót használja ({current}).",
     "You can use this menu to configure what the server will report to clients in the \"get hardware\" message response, as well as what will be displayed in the data/soft key mask render components of this application. Some of these settings may require you to close and reopen the application to avoid weird discrepancies with connected clients.": "Itt állíthatja be, mit jelentsen a szerver a klienseknek a \"get hardware\" üzenetre adott válaszban, és mit jelenítsen meg az alkalmazás az adat- és funkciógomb maszkokban. Egyes beállítások után az alkalmazást újra kell indítani, hogy ne legyen eltérés a csatlakozott kliensekkel.",
-    "You can use this setting to change the version of the ISO11783-6 standard that this server will claim to support in its status messages.": "Itt állíthatja be, hogy a szerver az állapotüzeneteiben az ISO11783-6 szabvány melyik verzióját jelezze támogatottként."
+    "You can use this setting to change the version of the ISO11783-6 standard that this server will claim to support in its status messages.": "Itt állíthatja be, hogy a szerver az állapotüzeneteiben az ISO11783-6 szabvány melyik verzióját jelezze támogatottként.",
+    "Allowed characters:": "Engedélyezett karakterek:",
+    "Characters not allowed:": "Tiltott karakterek:",
+    "Choose a list item": "Válassz egy elemet",
+    "Innomaker2CAN (not supported with mingw)": "Innomaker2CAN (nem támogatott mingw-vel)",
+    "Page down": "Lapozás le",
+    "Page up": "Lapozás fel",
+    "Up to {count} characters.": "{count} karakterig.",
+    "VT number": "VT szám"
 }

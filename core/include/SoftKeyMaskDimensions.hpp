@@ -2,9 +2,9 @@
 /// @file SoftKeyMaskDimensions.hpp
 ///
 /// @brief Sizes and layout of the soft key mask
-/// @author Adrian Del Grosso
+/// @author Miklos Marton
 ///
-/// @copyright 2023 Adrian Del Grosso
+/// @copyright The Open-Agriculture Developers
 //================================================================================================
 #ifndef SOFT_KEY_MASK_DIMENSIONS_HPP
 #define SOFT_KEY_MASK_DIMENSIONS_HPP

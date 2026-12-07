@@ -18,6 +18,8 @@
 #include <set>
 #include <string>
 
+class VersionStorage;
+
 /// @brief The VT server: what it reports, where it stores object pools, and what it asks of its window
 class VTCore : public isobus::VirtualTerminalServer
 {
@@ -39,6 +41,7 @@ public:
 	std::uint8_t get_number_of_physical_soft_keys() const override;
 	std::uint16_t get_data_mask_area_size_x_pixels() const override;
 	std::uint16_t get_data_mask_area_size_y_pixels() const override;
+	std::uint8_t get_supported_font_styles_bitfield() const override;
 	void suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet,
 	                         std::uint8_t errorCodes,
 	                         std::uint16_t parentIDOfFaultingObject,
@@ -182,6 +185,9 @@ private:
 
 	/// @brief Removes a working set from the renderers and the selector, and selects another one if none is active
 	void stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
+
+	/// @brief Logs each version of the client that is not offered, because an older version stored it in several files
+	static void log_retired_versions(const VersionStorage &storage, std::size_t labelLength, isobus::NAME clientNAME);
 
 	VTCoreWindow &window;
 	VTSettings settings;

@@ -13,16 +13,6 @@
 #include <fstream>
 #include <iterator>
 
-// A version saved in several files by an older version may have grown on every Store after a Load (#271)
-static void log_retired_versions(const VersionStorage &storage, std::size_t labelLength, isobus::NAME clientNAME)
-{
-	for (const auto &label : storage.get_retired_labels(labelLength))
-	{
-		isobus::CANStackLogger::info("[VT Server]: Not offering version \"" + std::string(label.begin(), label.end()) + "\" of client " + VersionStorage::get_client_folder_name(clientNAME) +
-		                             ", an older version stored it in several files. The client has to upload its object pool again.");
-	}
-}
-
 static bool is_alarm_mask(const std::shared_ptr<isobus::VTObject> &mask)
 {
 	return (nullptr != mask) && (isobus::VirtualTerminalObjectType::AlarmMask == mask->get_object_type());
@@ -106,6 +96,11 @@ std::uint16_t VTCore::get_data_mask_area_size_x_pixels() const
 std::uint16_t VTCore::get_data_mask_area_size_y_pixels() const
 {
 	return settings.get_data_mask_area_size();
+}
+
+std::uint8_t VTCore::get_supported_font_styles_bitfield() const
+{
+	return 0xFF;
 }
 
 void VTCore::suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> /*workingSet*/,
@@ -635,6 +630,11 @@ void VTCore::update_alarm_sound()
 	if (displayedAlarmMask != soundedAlarmMask)
 	{
 		soundedAlarmMask = displayedAlarmMask;
+
+		if (nullptr != soundedAlarmMask)
+		{
+			window.on_alarm_shown();
+		}
 		window.set_alarm_sound((nullptr != soundedAlarmMask) ? std::static_pointer_cast<isobus::AlarmMask>(soundedAlarmMask)->get_signal_priority() : isobus::AlarmMask::AcousticSignal::None);
 	}
 }
@@ -666,4 +666,14 @@ void VTCore::stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminal
 	window.update_drawn_working_sets(managedWorkingSetList);
 	window.update_ack_button_visibility();
 	update_alarm_sound();
+}
+
+// A version saved in several files by an older version may have grown on every Store after a Load (#271)
+void VTCore::log_retired_versions(const VersionStorage &storage, std::size_t labelLength, isobus::NAME clientNAME)
+{
+	for (const auto &label : storage.get_retired_labels(labelLength))
+	{
+		isobus::CANStackLogger::info("[VT Server]: Not offering version \"" + std::string(label.begin(), label.end()) + "\" of client " + VersionStorage::get_client_folder_name(clientNAME) +
+		                             ", an older version stored it in several files. The client has to upload its object pool again.");
+	}
 }

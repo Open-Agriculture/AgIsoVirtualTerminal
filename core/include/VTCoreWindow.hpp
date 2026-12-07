@@ -76,7 +76,7 @@ public:
 	/// @param[in] workingSet The working set that is gone
 	virtual void on_working_set_disconnect(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) = 0;
 
-	/// @brief Releases the buttons of a working set that are held down, as held buttons are still kept by the window
+	/// @brief Releases the buttons and the touch of a working set that are held down, as the window still keeps them
 	/// @param[in] workingSet The working set that is gone
 	virtual void release_held_buttons(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) = 0;
 
@@ -86,6 +86,9 @@ public:
 	/// @brief Plays the alarm clip of the signal, replacing the one that is playing
 	/// @param[in] signal The acoustic signal of the alarm mask now shown, None when no alarm is shown
 	virtual void set_alarm_sound(isobus::AlarmMask::AcousticSignal signal) = 0;
+
+	/// @brief Called when a different alarm mask is shown, also one without a sound
+	virtual void on_alarm_shown() = 0;
 
 	/// @brief Runs the work later on the thread that owns the core, unless the window is gone by then
 	/// @param[in] work What to run
