@@ -35,9 +35,9 @@ public:
 
 	// The window reads these, and the stack declares them protected
 	using isobus::VirtualTerminalServer::get_vt_version_byte;
-	using isobus::VirtualTerminalServer::ScreenCaptureItem;
-	using isobus::VirtualTerminalServer::ScreenCapturePath;
-	using isobus::VirtualTerminalServer::ScreenCaptureResponseErrorBit;
+	using ScreenCaptureItem = isobus::VirtualTerminalServer::ScreenCaptureItem;
+	using ScreenCapturePath = isobus::VirtualTerminalServer::ScreenCapturePath;
+	using ScreenCaptureResponseErrorBit = isobus::VirtualTerminalServer::ScreenCaptureResponseErrorBit;
 
 	bool get_is_enough_memory(std::uint32_t requestedMemory) const override;
 	VTVersion get_version() const override;
