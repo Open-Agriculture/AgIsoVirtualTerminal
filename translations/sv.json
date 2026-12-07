@@ -143,5 +143,9 @@
     "Yes": "Ja",
     "You are running the latest version, {current}.": "Du kör den senaste versionen, {current}.",
     "You can use this menu to configure what the server will report to clients in the \"get hardware\" message response, as well as what will be displayed in the data/soft key mask render components of this application. Some of these settings may require you to close and reopen the application to avoid weird discrepancies with connected clients.": "I den här menyn kan du ställa in vilken information servern rapporterar till klienterna i svaret på meddelandet ”get hardware” och vad som visas i programmets återgivning av data- och funktionsknappsmasker. Vissa inställningar kräver att du stänger och startar om programmet för att undvika avvikelser mellan visningen och anslutna klienter.",
-    "You can use this setting to change the version of the ISO11783-6 standard that this server will claim to support in its status messages.": "Med den här inställningen kan du ändra vilken version av standarden ISO11783-6 som servern uppger att den stöder i statusmeddelanden."
+    "You can use this setting to change the version of the ISO11783-6 standard that this server will claim to support in its status messages.": "Med den här inställningen kan du ändra vilken version av standarden ISO11783-6 som servern uppger att den stöder i statusmeddelanden.",
+    "Brings the VT window back to the front when an alarm mask is shown": "Flyttar fram VT-fönstret när en larmmask visas",
+    "Collapse": "Fäll ihop",
+    "Hides the VT behind a small button, which brings it back when tapped": "Döljer VT bakom en liten knapp, som aktiveras när man trycker på den",
+    "Restore on alarm": "Återställ vid larm"
 }
