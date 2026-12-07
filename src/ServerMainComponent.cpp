@@ -20,6 +20,7 @@ extern "C" __declspec(dllimport) int __stdcall DestroyCaret(void);
 
 #include "SoftKeyMaskRenderAreaComponent.hpp"
 #include "UILanguage.hpp"
+#include "VersionStorage.hpp"
 
 #ifdef JUCE_WINDOWS
 #include "isobus/hardware_integration/toucan_vscp_canal.hpp"
@@ -32,9 +33,7 @@ extern "C" __declspec(dllimport) int __stdcall DestroyCaret(void);
 #include <chrono>
 #include <cmath>
 #include <fstream>
-#include <iomanip>
 #include <iterator>
-#include <sstream>
 
 ServerMainComponent::ServerMainComponent(
   std::shared_ptr<isobus::InternalControlFunction> serverControlFunction,
@@ -43,17 +42,17 @@ ServerMainComponent::ServerMainComponent(
   ASCIILogFile &canLog_,
   std::uint8_t vtNumberArg,
   std::string screenCaptureDir) :
-  VirtualTerminalServer(serverControlFunction), screenCaptureDirArgument(screenCaptureDir), workingSetSelector(*this), dataMaskRenderer(*this), softKeyMaskRenderer(*this), parentCANDrivers(canDrivers), canLog(canLog_)
+  core(serverControlFunction, *this, std::filesystem::u8path(getAppDataDir())), screenCaptureDirArgument(screenCaptureDir), workingSetSelector(core, *this), dataMaskRenderer(core, *this), softKeyMaskRenderer(core, *this), parentCANDrivers(canDrivers), canLog(canLog_)
 {
 	isobus::CANStackLogger::set_can_stack_logger_sink(&logger);
 	isobus::CANStackLogger::set_log_level(isobus::CANStackLogger::LoggingLevel::Info);
-
-	VirtualTerminalServer::initialize();
 
 	logger.setVisible(true);
 	loggerViewport.setVisible(true);
 
 	check_load_settings(settings);
+
+	auto &languageCommandInterface = core.get_language_command_interface();
 
 	if (languageCommandInterface.get_country_code().empty())
 	{
@@ -82,9 +81,9 @@ ServerMainComponent::ServerMainComponent(
 	configure_diagnostic_protocol();
 	diagnosticProtocol->initialize();
 
-	get_on_repaint_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>) { this->repaint_on_next_update(); });
-	get_on_change_active_mask_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t workingSet, std::uint16_t newMask) { this->on_change_active_mask_callback(affectedWorkingSet, workingSet, newMask); });
-	get_on_change_active_softkey_mask_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t mask, std::uint16_t newSoftKeyMask) { this->on_change_active_softkey_mask_callback(affectedWorkingSet, mask, newSoftKeyMask); });
+	core.get_on_repaint_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>) { this->repaint_on_next_update(); });
+	core.get_on_change_active_mask_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t workingSet, std::uint16_t newMask) { this->on_change_active_mask_callback(affectedWorkingSet, workingSet, newMask); });
+	core.get_on_change_active_softkey_mask_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t mask, std::uint16_t newSoftKeyMask) { this->on_change_active_softkey_mask_callback(affectedWorkingSet, mask, newSoftKeyMask); });
 
 	alarmFormatManager.registerBasicFormats();
 	mAudioDeviceManager.initialise(0, 1, nullptr, true);
@@ -105,7 +104,7 @@ ServerMainComponent::ServerMainComponent(
 	// Make sure you set the size of the component after
 	// you add any child components.
 	// Includes the menu bar, so a new window opens at exactly 100 %
-	setSize(WorkingSetSelectorComponent::WIDTH + get_data_mask_area_size_x_pixels() + vtSettings.softKeys.total_width(),
+	setSize(WorkingSetSelectorComponent::WIDTH + core.get_data_mask_area_size_x_pixels() + vtSettings.softKeys.total_width(),
 	        juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight() + minimum_height() + LoggerComponent::HEIGHT);
 
 	logger.setSize(getWidth(), LoggerComponent::HEIGHT);
@@ -146,71 +145,9 @@ ServerMainComponent::~ServerMainComponent()
 	setApplicationCommandManagerToWatch(nullptr);
 }
 
-bool ServerMainComponent::get_is_enough_memory(std::uint32_t) const
+void ServerMainComponent::join_parsing_threads()
 {
-	return true;
-}
-
-isobus::VirtualTerminalBase::VTVersion ServerMainComponent::get_version() const
-{
-	return vtSettings.version;
-}
-
-std::uint8_t ServerMainComponent::get_number_of_navigation_soft_keys() const
-{
-	return 0;
-}
-
-std::uint8_t ServerMainComponent::get_soft_key_descriptor_x_pixel_width() const
-{
-	return vtSettings.get_soft_key_descriptor_x_pixel_width();
-}
-
-std::uint8_t ServerMainComponent::get_soft_key_descriptor_y_pixel_height() const
-{
-	return vtSettings.get_soft_key_descriptor_y_pixel_height();
-}
-
-std::uint8_t ServerMainComponent::get_number_of_possible_virtual_soft_keys_in_soft_key_mask() const
-{
-	return vtSettings.get_number_of_possible_virtual_soft_keys_in_soft_key_mask();
-}
-
-std::uint8_t ServerMainComponent::get_number_of_physical_soft_keys() const
-{
-	return vtSettings.get_number_of_physical_soft_keys();
-}
-
-std::uint16_t ServerMainComponent::get_data_mask_area_size_x_pixels() const
-{
-	return vtSettings.get_data_mask_area_size();
-}
-
-std::uint16_t ServerMainComponent::get_data_mask_area_size_y_pixels() const
-{
-	return vtSettings.get_data_mask_area_size();
-}
-
-std::uint8_t ServerMainComponent::get_supported_font_styles_bitfield() const
-{
-	return 0xFF;
-}
-
-void ServerMainComponent::suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> /*workingSet*/,
-                                              std::uint8_t /*errorCodes*/,
-                                              std::uint16_t /*parentIDOfFaultingObject*/,
-                                              std::uint16_t /*faultingObjectID*/,
-                                              std::uint8_t /*objectPoolErrorCodes*/)
-{
-}
-
-isobus::VirtualTerminalBase::SupportedWideCharsErrorCode ServerMainComponent::get_supported_wide_chars(std::uint8_t,
-                                                                                                       std::uint16_t,
-                                                                                                       std::uint16_t,
-                                                                                                       std::uint8_t &,
-                                                                                                       std::vector<std::uint8_t> &)
-{
-	return isobus::VirtualTerminalBase::SupportedWideCharsErrorCode::AnyOtherError;
+	core.join_parsing_threads();
 }
 
 bool ServerMainComponent::keyPressed(const KeyPress &key, Component *originatingComponent)
@@ -240,120 +177,28 @@ void ServerMainComponent::send_alarm_ack_command(KeyActivationCode activationCod
 	{
 		if (nullptr != alarmAckKeyWs)
 		{
-			send_soft_key_activation_message(activationCode, isobus::NULL_OBJECT_ID, alarmAckKeyMaskId, 0, alarmAckKeyWs);
+			core.send_soft_key_activation_message(activationCode, isobus::NULL_OBJECT_ID, alarmAckKeyMaskId, 0, alarmAckKeyWs);
 			alarmAckKeyMaskId = isobus::NULL_OBJECT_ID;
 			alarmAckKeyWs.reset();
 		}
 		return;
 	}
 
-	for (auto &ws : managedWorkingSetList)
+	for (auto &ws : core.managedWorkingSetList)
 	{
-		if (activeWorkingSetMasterAddress == ws->get_control_function()->get_address())
+		if (core.activeWorkingSetMasterAddress == ws->get_control_function()->get_address())
 		{
 			alarmAckKeyMaskId = std::static_pointer_cast<isobus::WorkingSet>(ws->get_working_set_object())->get_active_mask();
 			alarmAckKeyWs = ws->get_control_function();
-			send_soft_key_activation_message(activationCode, isobus::NULL_OBJECT_ID, alarmAckKeyMaskId, 0, alarmAckKeyWs);
+			core.send_soft_key_activation_message(activationCode, isobus::NULL_OBJECT_ID, alarmAckKeyMaskId, 0, alarmAckKeyWs);
 			return;
 		}
 	}
 }
 
-// A version saved in several files by an older version may have grown on every Store after a Load (#271)
-static void log_retired_versions(const VersionStorage &storage, std::size_t labelLength, isobus::NAME clientNAME)
-{
-	for (const auto &label : storage.get_retired_labels(labelLength))
-	{
-		std::ostringstream nameString;
-		nameString << std::hex << std::setfill('0') << std::setw(16) << clientNAME.get_full_name();
-		isobus::CANStackLogger::info("[VT Server]: Not offering version \"" + std::string(label.begin(), label.end()) + "\" of client " + nameString.str() +
-		                             ", an older version stored it in several files. The client has to upload its object pool again.");
-	}
-}
-
-std::vector<std::array<std::uint8_t, 7>> ServerMainComponent::get_versions(isobus::NAME clientNAME)
-{
-	std::vector<std::array<std::uint8_t, 7>> retVal;
-	const auto storage = get_version_storage(clientNAME);
-	log_retired_versions(storage, 7, clientNAME);
-
-	for (const auto &label : storage.get_labels(7))
-	{
-		std::array<std::uint8_t, 7> versionLabel;
-		std::copy(label.begin(), label.end(), versionLabel.begin());
-		retVal.push_back(versionLabel);
-	}
-
-	if (retVal.empty())
-	{
-		std::ostringstream nameString;
-		nameString << std::hex << std::setfill('0') << std::setw(16) << clientNAME.get_full_name();
-		isobus::CANStackLogger::info("[VT Server]: No saved object pool data for client: " + nameString.str());
-	}
-	return retVal;
-}
-
-std::vector<std::array<std::uint8_t, 32>> ServerMainComponent::get_extended_versions(isobus::NAME clientNAME)
-{
-	std::vector<std::array<std::uint8_t, 32>> retVal;
-	const auto storage = get_version_storage(clientNAME);
-	log_retired_versions(storage, 32, clientNAME);
-
-	for (const auto &label : storage.get_labels(32))
-	{
-		std::array<std::uint8_t, 32> versionLabel;
-		std::copy(label.begin(), label.end(), versionLabel.begin());
-		retVal.push_back(versionLabel);
-	}
-	return retVal;
-}
-
-std::vector<std::uint8_t> ServerMainComponent::get_supported_objects() const
-{
-	// These are defined by ISO 11783-6 Table A.1 "Virtual terminal objects"
-	return { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 37, 39 };
-}
-
-std::vector<std::uint8_t> ServerMainComponent::load_version(const std::vector<std::uint8_t> &versionLabel, isobus::NAME clientNAME)
-{
-	return get_version_storage(clientNAME).load(versionLabel);
-}
-
-bool ServerMainComponent::save_version(const std::vector<std::uint8_t> &objectPool, const std::vector<std::uint8_t> &versionLabel, isobus::NAME clientNAME)
-{
-	return get_version_storage(clientNAME).save(objectPool, versionLabel);
-}
-
-bool ServerMainComponent::delete_version(const std::vector<std::uint8_t> &versionLabel, isobus::NAME clientNAME)
-{
-	return get_version_storage(clientNAME).remove(versionLabel);
-}
-
-bool ServerMainComponent::delete_all_versions(std::uint8_t versionLabelLength, isobus::NAME clientNAME)
-{
-	return get_version_storage(clientNAME).remove_all(versionLabelLength);
-}
-
-bool ServerMainComponent::delete_object_pool(isobus::NAME)
-{
-	return true;
-}
-
-std::uint8_t ServerMainComponent::get_user_layout_datamask_bg_color() const
-{
-	// return with black for now
-	return 0;
-}
-
-std::uint8_t ServerMainComponent::get_user_layout_softkeymask_bg_color() const
-{
-	// return with black for now
-	return 0;
-}
-
 void ServerMainComponent::timerCallback()
 {
-	update();
+	core.update();
 
 	auto activeCANDriver = isobus::CANHardwareInterface::get_assigned_can_channel_frame_handler(0);
 	bool isAdapterConnected = (nullptr != activeCANDriver) && activeCANDriver->get_is_valid();
@@ -379,7 +224,7 @@ void ServerMainComponent::timerCallback()
 	}
 
 	bool hasIopLoadInProgress = false;
-	for (auto &ws : managedWorkingSetList)
+	for (auto &ws : core.managedWorkingSetList)
 	{
 		if (isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined == ws->get_object_pool_processing_state())
 		{
@@ -397,11 +242,11 @@ void ServerMainComponent::timerCallback()
 
 					if (heldButton.isSoftKey)
 					{
-						sentMessage = send_soft_key_activation_message(KeyActivationCode::ButtonStillHeld, heldButton.buttonObjectID, heldButton.activeMaskObjectID, heldButton.buttonKeyCode, heldButton.associatedWorkingSet->get_control_function());
+						sentMessage = core.send_soft_key_activation_message(KeyActivationCode::ButtonStillHeld, heldButton.buttonObjectID, heldButton.activeMaskObjectID, heldButton.buttonKeyCode, heldButton.associatedWorkingSet->get_control_function());
 					}
 					else
 					{
-						sentMessage = send_button_activation_message(KeyActivationCode::ButtonStillHeld, heldButton.buttonObjectID, heldButton.activeMaskObjectID, heldButton.buttonKeyCode, heldButton.associatedWorkingSet->get_control_function());
+						sentMessage = core.send_button_activation_message(KeyActivationCode::ButtonStillHeld, heldButton.buttonObjectID, heldButton.activeMaskObjectID, heldButton.buttonKeyCode, heldButton.associatedWorkingSet->get_control_function());
 					}
 
 					if (sentMessage)
@@ -413,11 +258,11 @@ void ServerMainComponent::timerCallback()
 		}
 		else if (ws->is_object_pool_transfer_in_progress())
 		{
-			if (!managedWorkingSetIopLoadStateMap[ws])
+			if (!core.managedWorkingSetIopLoadStateMap[ws])
 			{
 				// object pool transfer started add working set load indicators
-				workingSetSelector.update_drawn_working_sets(managedWorkingSetList);
-				managedWorkingSetIopLoadStateMap[ws] = true;
+				workingSetSelector.update_drawn_working_sets(core.managedWorkingSetList);
+				core.managedWorkingSetIopLoadStateMap[ws] = true;
 			}
 			else
 			{
@@ -444,12 +289,12 @@ void ServerMainComponent::timerCallback()
 	}
 }
 
-void ServerMainComponent::on_update_needed()
+void ServerMainComponent::request_update()
 {
 	juce::MessageManager::callAsync([safeThis = wakeTarget]() {
 		if (nullptr != safeThis)
 		{
-			safeThis->update();
+			safeThis->core.update();
 		}
 	});
 }
@@ -492,8 +337,8 @@ void ServerMainComponent::resized()
 	// Each area keeps its native size and is magnified around its own top left corner
 	const auto scale = static_cast<float>(display_scale());
 	const auto pickerScale = static_cast<float>(working_set_selector_scale());
-	const int dataMaskWidth = get_data_mask_area_size_x_pixels();
-	const int dataMaskHeight = get_data_mask_area_size_y_pixels();
+	const int dataMaskWidth = core.get_data_mask_area_size_x_pixels();
+	const int dataMaskHeight = core.get_data_mask_area_size_y_pixels();
 	const int softKeyWidth = vtSettings.softKeys.total_width();
 	const int pickerLeft = juce::roundToInt(WorkingSetSelectorComponent::WIDTH * pickerScale);
 	const int dataMaskLeft = pickerLeft;
@@ -741,6 +586,8 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 
 		case static_cast<int>(CommandIDs::ConfigureLanguageCommand):
 		{
+			auto &languageCommandInterface = core.get_language_command_interface();
+
 			retVal = true;
 			popupMenu = std::make_unique<AlertWindow>(TRANS("Configure Language Command"), TRANS("Use the following options to configure the units, language, and country that the VT will command from its clients."), MessageBoxIconType::NoIcon);
 			popupMenu->addTextEditor("Language Code", languageCommandInterface.get_language_code(), TRANS("Language Code"));
@@ -789,9 +636,9 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 		{
 			popupMenu = std::make_unique<AlertWindow>(TRANS("Configure Reported VT Capabilities"), TRANS("You can use this menu to configure what the server will report to clients in the \"get hardware\" message response, as well as what will be displayed in the data/soft key mask render components of this application. Some of these settings may require you to close and reopen the application to avoid weird discrepancies with connected clients."), MessageBoxIconType::NoIcon);
 			popupMenu->addTextEditor("VT number", String(vtNumber), TRANS("VT number (1-32, only applied on restart)"));
-			popupMenu->addTextEditor("Data Mask Size (height and width)", String(get_data_mask_area_size_x_pixels()), TRANS("Data Mask Size (height and width)"));
-			popupMenu->addTextEditor("Soft Key Designator Height", String(get_soft_key_descriptor_y_pixel_height()), TRANS("Soft Key Designator Height (min 60)"));
-			popupMenu->addTextEditor("Soft Key Designator Width", String(get_soft_key_descriptor_x_pixel_width()), TRANS("Soft Key Designator Width (min 60)"));
+			popupMenu->addTextEditor("Data Mask Size (height and width)", String(core.get_data_mask_area_size_x_pixels()), TRANS("Data Mask Size (height and width)"));
+			popupMenu->addTextEditor("Soft Key Designator Height", String(core.get_soft_key_descriptor_y_pixel_height()), TRANS("Soft Key Designator Height (min 60)"));
+			popupMenu->addTextEditor("Soft Key Designator Width", String(core.get_soft_key_descriptor_x_pixel_width()), TRANS("Soft Key Designator Width (min 60)"));
 			popupMenu->addTextEditor("Number of Physical Soft Key columns", String(vtSettings.get_physical_soft_key_columns()), TRANS("Number of Physical Soft Key columns (min 1)"));
 			popupMenu->addTextEditor("Number of Physical Soft Key rows", String(vtSettings.get_physical_soft_key_rows()), TRANS("Number of Physical Soft Key rows (min 1)"));
 
@@ -823,7 +670,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 			popupMenu->getComboBoxComponent("CAN Traffic Log")->setSelectedItemIndex(ASCIILogFile::is_logging_enabled() ? 1 : 0);
 			popupMenu->addTextBlock(TRANS("Save IOP data before parsing. This allows providing IOP data for debugging parser crashes."));
 			popupMenu->addComboBox("Save IOP data before parsing", { TRANS("No"), TRANS("Yes") });
-			popupMenu->getComboBoxComponent("Save IOP data before parsing")->setSelectedItemIndex(saveIopBeforeParse ? 1 : 0);
+			popupMenu->getComboBoxComponent("Save IOP data before parsing")->setSelectedItemIndex(vtSettings.saveIopBeforeParse ? 1 : 0);
 			popupMenu->addButton(TRANS("OK"), 4, KeyPress(KeyPress::returnKey, 0, 0));
 			popupMenu->addButton(TRANS("Cancel"), 0, KeyPress(KeyPress::escapeKey, 0, 0));
 			popupMenu->enterModalState(true, ModalCallbackFunction::create(LanguageCommandConfigClosed{ *this }));
@@ -1054,7 +901,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 		case static_cast<int>(CommandIDs::ScalePoolsToDataMask):
 		{
 			vtSettings.scalePoolsToDataMask = !vtSettings.scalePoolsToDataMask;
-			dataMaskRenderer.on_change_active_mask(get_active_working_set());
+			dataMaskRenderer.on_change_active_mask(core.get_active_working_set());
 			mCommandManager.commandStatusChanged();
 			save_settings();
 			retVal = true;
@@ -1149,21 +996,6 @@ void ServerMainComponent::show_diagnostics_window()
 	diagnosticsWindow->setAlwaysOnTop(alwaysOnTop);
 	diagnosticsWindow->setVisible(true);
 	diagnosticsWindow->toFront(true);
-}
-
-std::shared_ptr<isobus::ControlFunction> ServerMainComponent::get_client_control_function_for_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) const
-{
-	std::shared_ptr<isobus::ControlFunction> retVal = nullptr;
-
-	for (const auto &ws : managedWorkingSetList)
-	{
-		if (workingSet == ws)
-		{
-			retVal = workingSet->get_control_function();
-			break;
-		}
-	}
-	return retVal;
 }
 
 juce::String ServerMainComponent::get_window_state() const
@@ -1325,34 +1157,34 @@ void ServerMainComponent::change_selected_working_set(std::uint8_t index)
 	const auto highestAlarmWorkingSet = get_highest_priority_alarm_working_set();
 
 	// The highest priority alarm stays on screen until its owner changes the mask
-	if ((index < managedWorkingSetList.size()) &&
-	    ((nullptr == highestAlarmWorkingSet) || (highestAlarmWorkingSet == managedWorkingSetList.at(index))) &&
-	    (nullptr != managedWorkingSetList.at(index)->get_working_set_object()) &&
-	    (std::static_pointer_cast<isobus::WorkingSet>(managedWorkingSetList.at(index)->get_working_set_object())->get_selectable() ||
-	     can_show_alarm(managedWorkingSetList.at(index))))
+	if ((index < core.managedWorkingSetList.size()) &&
+	    ((nullptr == highestAlarmWorkingSet) || (highestAlarmWorkingSet == core.managedWorkingSetList.at(index))) &&
+	    (nullptr != core.managedWorkingSetList.at(index)->get_working_set_object()) &&
+	    (std::static_pointer_cast<isobus::WorkingSet>(core.managedWorkingSetList.at(index)->get_working_set_object())->get_selectable() ||
+	     can_show_alarm(core.managedWorkingSetList.at(index))))
 	{
 		bool lProcessActivateDeactivateMacros = false;
 
-		auto &ws = managedWorkingSetList.at(index);
+		auto &ws = core.managedWorkingSetList.at(index);
 
-		if (activeWorkingSetMasterAddress != ws->get_control_function()->get_address())
+		if (core.activeWorkingSetMasterAddress != ws->get_control_function()->get_address())
 		{
 			lProcessActivateDeactivateMacros = true;
 
-			if (nullptr != activeWorkingSet)
+			if (nullptr != core.activeWorkingSet)
 			{
-				process_macro(activeWorkingSet->get_working_set_object(), isobus::EventID::OnDeactivate, isobus::VirtualTerminalObjectType::WorkingSet, activeWorkingSet);
-				process_macro(ws->get_object_by_id(std::static_pointer_cast<isobus::WorkingSet>(ws->get_working_set_object())->get_active_mask()), isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::DataMask, activeWorkingSet);
+				core.process_macro(core.activeWorkingSet->get_working_set_object(), isobus::EventID::OnDeactivate, isobus::VirtualTerminalObjectType::WorkingSet, core.activeWorkingSet);
+				core.process_macro(ws->get_object_by_id(std::static_pointer_cast<isobus::WorkingSet>(ws->get_working_set_object())->get_active_mask()), isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::DataMask, core.activeWorkingSet);
 			}
 		}
 
-		activeWorkingSetMasterAddress = ws->get_control_function()->get_address();
+		core.activeWorkingSetMasterAddress = ws->get_control_function()->get_address();
 
 		auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(ws->get_working_set_object());
-		std::uint16_t previousActiveMask = activeWorkingSetDataMaskObjectID;
-		activeWorkingSetDataMaskObjectID = workingSetObject->get_active_mask();
-		auto activeMask = ws->get_object_by_id(activeWorkingSetDataMaskObjectID);
-		activeWorkingSetSoftkeyMaskObjectID = get_soft_key_mask(activeMask);
+		std::uint16_t previousActiveMask = core.activeWorkingSetDataMaskObjectID;
+		core.activeWorkingSetDataMaskObjectID = workingSetObject->get_active_mask();
+		auto activeMask = ws->get_object_by_id(core.activeWorkingSetDataMaskObjectID);
+		core.activeWorkingSetSoftkeyMaskObjectID = get_soft_key_mask(activeMask);
 
 		if ((nullptr != activeMask) && (isobus::VirtualTerminalObjectType::DataMask == activeMask->get_object_type()))
 		{
@@ -1361,27 +1193,27 @@ void ServerMainComponent::change_selected_working_set(std::uint8_t index)
 
 		dataMaskRenderer.on_change_active_mask(ws);
 		softKeyMaskRenderer.on_change_active_mask(ws);
-		activeWorkingSet = ws;
+		core.activeWorkingSet = ws;
 		update_ack_button_visibility();
-		process_macro(ws->get_working_set_object(), isobus::EventID::OnActivate, isobus::VirtualTerminalObjectType::WorkingSet, ws);
+		core.process_macro(ws->get_working_set_object(), isobus::EventID::OnActivate, isobus::VirtualTerminalObjectType::WorkingSet, ws);
 		// A Change Active Mask in that macro already ran On Hide/On Show, and updates the display later
-		const bool maskChangedByActivate = (activeWorkingSetDataMaskObjectID != workingSetObject->get_active_mask());
+		const bool maskChangedByActivate = (core.activeWorkingSetDataMaskObjectID != workingSetObject->get_active_mask());
 
-		if (send_status_message())
+		if (core.send_status_message())
 		{
-			statusMessageTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+			core.statusMessageTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
 		}
 		else
 		{
-			statusMessageTimestamp_ms = 0;
+			core.statusMessageTimestamp_ms = 0;
 		}
 
-		if (!maskChangedByActivate && (previousActiveMask != activeWorkingSetDataMaskObjectID))
+		if (!maskChangedByActivate && (previousActiveMask != core.activeWorkingSetDataMaskObjectID))
 		{
-			process_macro(ws->get_object_by_id(previousActiveMask), isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::DataMask, ws);
-			process_macro(ws->get_object_by_id(previousActiveMask), isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::AlarmMask, ws);
-			process_macro(ws->get_object_by_id(activeWorkingSetDataMaskObjectID), isobus::EventID::OnShow, isobus::VirtualTerminalObjectType::DataMask, ws);
-			process_macro(ws->get_object_by_id(activeWorkingSetDataMaskObjectID), isobus::EventID::OnShow, isobus::VirtualTerminalObjectType::AlarmMask, ws);
+			core.process_macro(ws->get_object_by_id(previousActiveMask), isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::DataMask, ws);
+			core.process_macro(ws->get_object_by_id(previousActiveMask), isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::AlarmMask, ws);
+			core.process_macro(ws->get_object_by_id(core.activeWorkingSetDataMaskObjectID), isobus::EventID::OnShow, isobus::VirtualTerminalObjectType::DataMask, ws);
+			core.process_macro(ws->get_object_by_id(core.activeWorkingSetDataMaskObjectID), isobus::EventID::OnShow, isobus::VirtualTerminalObjectType::AlarmMask, ws);
 		}
 		update_alarm_sound();
 	}
@@ -1434,19 +1266,19 @@ void ServerMainComponent::send_held_button_activation(const HeldButtonData &butt
 {
 	if (button.isSoftKey)
 	{
-		send_soft_key_activation_message(activationCode,
-		                                 button.buttonObjectID,
-		                                 button.activeMaskObjectID,
-		                                 button.buttonKeyCode,
-		                                 button.associatedWorkingSet->get_control_function());
+		core.send_soft_key_activation_message(activationCode,
+		                                      button.buttonObjectID,
+		                                      button.activeMaskObjectID,
+		                                      button.buttonKeyCode,
+		                                      button.associatedWorkingSet->get_control_function());
 	}
 	else
 	{
-		send_button_activation_message(activationCode,
-		                               button.buttonObjectID,
-		                               button.activeMaskObjectID,
-		                               button.buttonKeyCode,
-		                               button.associatedWorkingSet->get_control_function());
+		core.send_button_activation_message(activationCode,
+		                                    button.buttonObjectID,
+		                                    button.activeMaskObjectID,
+		                                    button.buttonKeyCode,
+		                                    button.associatedWorkingSet->get_control_function());
 	}
 }
 
@@ -1458,7 +1290,7 @@ void ServerMainComponent::press_pointing_event(std::shared_ptr<isobus::VirtualTe
 	pointingX = x;
 	pointingY = y;
 	send_pointing_event(KeyActivationCode::ButtonPressedOrLatched);
-	process_macro(mask, isobus::EventID::OnPointingEventPress, isobus::VirtualTerminalObjectType::DataMask, workingSet);
+	core.process_macro(mask, isobus::EventID::OnPointingEventPress, isobus::VirtualTerminalObjectType::DataMask, workingSet);
 }
 
 void ServerMainComponent::release_pointing_event()
@@ -1471,14 +1303,14 @@ void ServerMainComponent::release_pointing_event()
 		send_pointing_event(KeyActivationCode::ButtonUnlatchedOrReleased);
 		pointingWorkingSet.reset();
 		pointingMask.reset();
-		process_macro(mask, isobus::EventID::OnPointingEventRelease, isobus::VirtualTerminalObjectType::DataMask, workingSet);
+		core.process_macro(mask, isobus::EventID::OnPointingEventRelease, isobus::VirtualTerminalObjectType::DataMask, workingSet);
 	}
 }
 
 void ServerMainComponent::send_pointing_event(KeyActivationCode touchState)
 {
 	// The stack leaves out what the reported VT version can't carry
-	send_pointing_event_message(touchState, pointingX, pointingY, pointingMask->get_id(), pointingWorkingSet->get_control_function());
+	core.send_pointing_event_message(touchState, pointingX, pointingY, pointingMask->get_id(), pointingWorkingSet->get_control_function());
 	pointingTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
 }
 
@@ -1490,7 +1322,7 @@ void ServerMainComponent::repaint_on_next_update()
 bool ServerMainComponent::can_report_focus(std::shared_ptr<isobus::VTObject> object) const
 {
 	return (nullptr != object) &&
-	  ((get_version() >= VTVersion::Version4) ||
+	  ((core.get_version() >= VTVersion::Version4) ||
 	   ((isobus::VirtualTerminalObjectType::Button != object->get_object_type()) && (isobus::VirtualTerminalObjectType::Key != object->get_object_type())));
 }
 
@@ -1501,7 +1333,7 @@ void ServerMainComponent::focus_touched_object(std::shared_ptr<isobus::VirtualTe
 	{
 		return;
 	}
-	const auto destination = get_client_control_function_for_working_set(workingSet);
+	const auto destination = core.get_client_control_function_for_working_set(workingSet);
 	const std::uint16_t previousID = workingSet->get_object_focus();
 	const bool focusMoved = (previousID != object->get_id());
 
@@ -1511,13 +1343,13 @@ void ServerMainComponent::focus_touched_object(std::shared_ptr<isobus::VirtualTe
 
 		if (can_report_focus(previous))
 		{
-			send_select_input_object_message(previousID, false, false, destination);
+			core.send_select_input_object_message(previousID, false, false, destination);
 		}
 		workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
 
 		if (nullptr != previous)
 		{
-			process_macro(previous, isobus::EventID::OnInputFieldDeselection, previous->get_object_type(), workingSet);
+			core.process_macro(previous, isobus::EventID::OnInputFieldDeselection, previous->get_object_type(), workingSet);
 		}
 	}
 	workingSet->set_object_focus(object->get_id());
@@ -1526,13 +1358,13 @@ void ServerMainComponent::focus_touched_object(std::shared_ptr<isobus::VirtualTe
 
 	if (focusMoved || openForInput)
 	{
-		send_select_input_object_message(object->get_id(), true, openForInput, destination);
+		core.send_select_input_object_message(object->get_id(), true, openForInput, destination);
 	}
 
 	// Opening an object that already has focus runs no selection macro (ISO 11783-6 Table A.3)
 	if (focusMoved)
 	{
-		process_macro(object, isobus::EventID::OnInputFieldSelection, object->get_object_type(), workingSet);
+		core.process_macro(object, isobus::EventID::OnInputFieldSelection, object->get_object_type(), workingSet);
 	}
 	repaint_on_next_update();
 }
@@ -1547,7 +1379,7 @@ void ServerMainComponent::drop_touched_focus(std::shared_ptr<isobus::VirtualTerm
 
 	if ((reportedObjectID != touchedFocusObjectID) && can_report_focus(workingSet->get_object_by_id(touchedFocusObjectID)))
 	{
-		send_select_input_object_message(touchedFocusObjectID, false, false, get_client_control_function_for_working_set(workingSet));
+		core.send_select_input_object_message(touchedFocusObjectID, false, false, core.get_client_control_function_for_working_set(workingSet));
 	}
 	workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
 	touchedFocusWorkingSet.reset();
@@ -1560,6 +1392,8 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 	{
 		case 1: // Save Language Command
 		{
+			auto &languageCommandInterface = mParent.core.get_language_command_interface();
+
 			auto languageCode = mParent.popupMenu->getTextEditorContents("Language Code");
 			auto countryCode = mParent.popupMenu->getTextEditorContents("Country Code");
 			auto areaUnits = static_cast<isobus::LanguageCommandInterface::AreaUnits>(mParent.popupMenu->getComboBoxComponent("Area Units")->getSelectedItemIndex());
@@ -1574,20 +1408,20 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 			auto timeFormat = static_cast<isobus::LanguageCommandInterface::TimeFormats>(mParent.popupMenu->getComboBoxComponent("Time Format")->getSelectedItemIndex());
 			auto volumeUnits = static_cast<isobus::LanguageCommandInterface::VolumeUnits>(mParent.popupMenu->getComboBoxComponent("Volume Units")->getSelectedItemIndex());
 
-			mParent.languageCommandInterface.set_language_code(languageCode.toStdString());
-			mParent.languageCommandInterface.set_country_code(countryCode.toStdString());
-			mParent.languageCommandInterface.set_commanded_area_units(areaUnits);
-			mParent.languageCommandInterface.set_commanded_date_format(dateFormat);
-			mParent.languageCommandInterface.set_commanded_decimal_symbol(decimalSymbol);
-			mParent.languageCommandInterface.set_commanded_distance_units(distanceUnits);
-			mParent.languageCommandInterface.set_commanded_force_units(forceUnits);
-			mParent.languageCommandInterface.set_commanded_generic_units(genericUnits);
-			mParent.languageCommandInterface.set_commanded_mass_units(massUnits);
-			mParent.languageCommandInterface.set_commanded_pressure_units(pressureUnits);
-			mParent.languageCommandInterface.set_commanded_temperature_units(temperatureUnits);
-			mParent.languageCommandInterface.set_commanded_time_format(timeFormat);
-			mParent.languageCommandInterface.set_commanded_volume_units(volumeUnits);
-			mParent.languageCommandInterface.send_language_command();
+			languageCommandInterface.set_language_code(languageCode.toStdString());
+			languageCommandInterface.set_country_code(countryCode.toStdString());
+			languageCommandInterface.set_commanded_area_units(areaUnits);
+			languageCommandInterface.set_commanded_date_format(dateFormat);
+			languageCommandInterface.set_commanded_decimal_symbol(decimalSymbol);
+			languageCommandInterface.set_commanded_distance_units(distanceUnits);
+			languageCommandInterface.set_commanded_force_units(forceUnits);
+			languageCommandInterface.set_commanded_generic_units(genericUnits);
+			languageCommandInterface.set_commanded_mass_units(massUnits);
+			languageCommandInterface.set_commanded_pressure_units(pressureUnits);
+			languageCommandInterface.set_commanded_temperature_units(temperatureUnits);
+			languageCommandInterface.set_commanded_time_format(timeFormat);
+			languageCommandInterface.set_commanded_volume_units(volumeUnits);
+			languageCommandInterface.send_language_command();
 			UILanguage::apply(languageCode.toStdString());
 			if (nullptr != mParent.diagnosticsWindow)
 			{
@@ -1618,9 +1452,9 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 
 			mParent.vtSettings.softKeys.columnCount = mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key columns").getIntValue();
 			mParent.vtSettings.softKeys.rowCount = mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key rows").getIntValue();
-			if (mParent.get_number_of_physical_soft_keys() != mParent.vtSettings.softKeys.key_count())
+			if (mParent.core.get_number_of_physical_soft_keys() != mParent.vtSettings.softKeys.key_count())
 			{
-				mParent.vtSettings.softKeys.rowCount = (mParent.get_number_of_physical_soft_keys() / mParent.vtSettings.softKeys.columnCount);
+				mParent.vtSettings.softKeys.rowCount = (mParent.core.get_number_of_physical_soft_keys() / mParent.vtSettings.softKeys.columnCount);
 			}
 
 			mParent.vtSettings.softKeys.keyWidth = mParent.popupMenu->getTextEditorContents("Soft Key Designator Width").getIntValue();
@@ -1662,7 +1496,7 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 			mParent.resized(); // The masks fit around the logging window
 
 			ASCIILogFile::set_logging_enabled(1 == mParent.popupMenu->getComboBoxComponent("CAN Traffic Log")->getSelectedItemIndex());
-			mParent.saveIopBeforeParse = (mParent.popupMenu->getComboBoxComponent("Save IOP data before parsing")->getSelectedItemIndex() == 1);
+			mParent.vtSettings.saveIopBeforeParse = (mParent.popupMenu->getComboBoxComponent("Save IOP data before parsing")->getSelectedItemIndex() == 1);
 			mParent.save_settings();
 		}
 		break;
@@ -1744,13 +1578,6 @@ ServerMainComponent::VTVersion ServerMainComponent::get_version_from_setting(std
 	return retVal;
 }
 
-VersionStorage ServerMainComponent::get_version_storage(isobus::NAME clientNAME) const
-{
-	std::ostringstream nameString;
-	nameString << std::hex << std::setfill('0') << std::setw(16) << clientNAME.get_full_name();
-	return VersionStorage(std::filesystem::u8path(getAppDataDir()) / ISO_DATA_PATH / nameString.str());
-}
-
 bool ServerMainComponent::timeAndDateCallback(isobus::TimeDateInterface::TimeAndDate &timeAndDate)
 {
 	auto now = std::chrono::system_clock::now();
@@ -1775,28 +1602,6 @@ bool ServerMainComponent::timeAndDateCallback(isobus::TimeDateInterface::TimeAnd
 	return true;
 }
 
-void ServerMainComponent::transferred_object_pool_parse_start(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const
-{
-	if (!saveIopBeforeParse)
-	{
-		return;
-	}
-
-	auto debugIopSavePath = juce::String(File::getSpecialLocation(File::userApplicationDataDirectory).getFullPathName().toStdString() +
-	                                     File::getSeparatorString() +
-	                                     "Open-Agriculture" +
-	                                     File::getSeparatorString() + "debug.iop")
-	                          .toStdString();
-
-	LOG_INFO("[WS]: Saving IOP data to  %s before parsing", debugIopSavePath.c_str());
-	std::ofstream fs(debugIopSavePath, std::ios::out | std::ios::binary);
-	for (auto i = 0; i < workingSet->get_number_iop_files(); i++)
-	{
-		fs.write(reinterpret_cast<const char *>(workingSet->get_iop_raw_data(i).data()), static_cast<std::streamsize>(workingSet->get_iop_raw_data(i).size()));
-	}
-	fs.close();
-}
-
 // VT version 6 lets a working set that is not selectable show alarms.
 // The working set has to be version 6 too, but the stack doesn't keep the version it reports.
 bool ServerMainComponent::can_show_alarm(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const
@@ -1805,7 +1610,7 @@ bool ServerMainComponent::can_show_alarm(const std::shared_ptr<isobus::VirtualTe
 
 	return (nullptr != workingSetObject) &&
 	  is_alarm_mask(get_active_mask(workingSet)) &&
-	  (workingSetObject->get_selectable() || (6 <= get_vt_version_byte(get_version())));
+	  (workingSetObject->get_selectable() || (6 <= core.get_vt_version_byte(core.get_version())));
 }
 
 // Resending the same alarm mask keeps its place in the queue
@@ -1851,7 +1656,7 @@ void ServerMainComponent::show_highest_priority_alarm()
 {
 	const auto highestAlarmWorkingSet = get_highest_priority_alarm_working_set();
 
-	if ((nullptr != highestAlarmWorkingSet) && (highestAlarmWorkingSet != activeWorkingSet))
+	if ((nullptr != highestAlarmWorkingSet) && (highestAlarmWorkingSet != core.activeWorkingSet))
 	{
 		select_working_set(highestAlarmWorkingSet);
 	}
@@ -1859,35 +1664,35 @@ void ServerMainComponent::show_highest_priority_alarm()
 
 void ServerMainComponent::clear_active_working_set()
 {
-	const auto workingSet = activeWorkingSet;
-	const auto hiddenMask = workingSet->get_object_by_id(activeWorkingSetDataMaskObjectID);
+	const auto workingSet = core.activeWorkingSet;
+	const auto hiddenMask = workingSet->get_object_by_id(core.activeWorkingSetDataMaskObjectID);
 
 	// Cleared first, because a macro can select a working set again
-	activeWorkingSet = nullptr;
-	activeWorkingSetMasterAddress = isobus::NULL_CAN_ADDRESS;
-	activeWorkingSetDataMaskObjectID = isobus::NULL_OBJECT_ID;
-	activeWorkingSetSoftkeyMaskObjectID = isobus::NULL_OBJECT_ID;
+	core.activeWorkingSet = nullptr;
+	core.activeWorkingSetMasterAddress = isobus::NULL_CAN_ADDRESS;
+	core.activeWorkingSetDataMaskObjectID = isobus::NULL_OBJECT_ID;
+	core.activeWorkingSetSoftkeyMaskObjectID = isobus::NULL_OBJECT_ID;
 	dataMaskRenderer.on_change_active_mask(nullptr);
 	softKeyMaskRenderer.on_change_active_mask(nullptr);
 	workingSetSelector.repaint();
 	update_ack_button_visibility();
-	process_macro(hiddenMask, isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::AlarmMask, workingSet);
-	process_macro(workingSet->get_working_set_object(), isobus::EventID::OnDeactivate, isobus::VirtualTerminalObjectType::WorkingSet, workingSet);
+	core.process_macro(hiddenMask, isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::AlarmMask, workingSet);
+	core.process_macro(workingSet->get_working_set_object(), isobus::EventID::OnDeactivate, isobus::VirtualTerminalObjectType::WorkingSet, workingSet);
 
-	if (send_status_message())
+	if (core.send_status_message())
 	{
-		statusMessageTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+		core.statusMessageTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
 	}
 	else
 	{
-		statusMessageTimestamp_ms = 0;
+		core.statusMessageTimestamp_ms = 0;
 	}
 	update_alarm_sound();
 }
 
 void ServerMainComponent::update_alarm_sound()
 {
-	const auto displayedMask = ((nullptr != activeWorkingSet) && (0 == rejectedWorkingSets.count(activeWorkingSet))) ? activeWorkingSet->get_object_by_id(activeWorkingSetDataMaskObjectID) : nullptr;
+	const auto displayedMask = ((nullptr != core.activeWorkingSet) && (0 == rejectedWorkingSets.count(core.activeWorkingSet))) ? core.activeWorkingSet->get_object_by_id(core.activeWorkingSetDataMaskObjectID) : nullptr;
 	const auto displayedAlarmMask = is_alarm_mask(displayedMask) ? displayedMask : nullptr;
 
 	if (displayedAlarmMask != soundedAlarmMask)
@@ -1968,7 +1773,7 @@ void ServerMainComponent::change_active_mask(std::shared_ptr<isobus::VirtualTerm
 	// A deferred call can arrive after the working set shut down or deleted its pool
 	if ((isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined != affectedWorkingSet->get_object_pool_processing_state()) ||
 	    (nullptr == affectedWorkingSet->get_working_set_object()) ||
-	    (managedWorkingSetList.end() == std::find(managedWorkingSetList.begin(), managedWorkingSetList.end(), affectedWorkingSet)))
+	    (core.managedWorkingSetList.end() == std::find(core.managedWorkingSetList.begin(), core.managedWorkingSetList.end(), affectedWorkingSet)))
 	{
 		return;
 	}
@@ -1977,23 +1782,23 @@ void ServerMainComponent::change_active_mask(std::shared_ptr<isobus::VirtualTerm
 	record_alarm_activation(affectedWorkingSet, newMask);
 
 	const auto highestAlarmWorkingSet = get_highest_priority_alarm_working_set();
-	bool showNewMask = (affectedWorkingSet == activeWorkingSet);
+	bool showNewMask = (affectedWorkingSet == core.activeWorkingSet);
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSetToSelect;
 
-	if (affectedWorkingSet != activeWorkingSet)
+	if (affectedWorkingSet != core.activeWorkingSet)
 	{
 		workingSetToSelect = (highestAlarmWorkingSet == affectedWorkingSet) ? affectedWorkingSet : nullptr;
 	}
 	else
 	{
-		const bool wasShowingAlarm = is_alarm_mask(activeWorkingSet->get_object_by_id(activeWorkingSetDataMaskObjectID));
+		const bool wasShowingAlarm = is_alarm_mask(core.activeWorkingSet->get_object_by_id(core.activeWorkingSetDataMaskObjectID));
 
-		if ((wasShowingAlarm || is_alarm_mask(newActiveMask)) && (nullptr != highestAlarmWorkingSet) && (highestAlarmWorkingSet != activeWorkingSet))
+		if ((wasShowingAlarm || is_alarm_mask(newActiveMask)) && (nullptr != highestAlarmWorkingSet) && (highestAlarmWorkingSet != core.activeWorkingSet))
 		{
 			workingSetToSelect = highestAlarmWorkingSet;
 			showNewMask = false;
 		}
-		else if (wasShowingAlarm && !is_alarm_mask(newActiveMask) && (lastDataMaskWorkingSet != activeWorkingSet))
+		else if (wasShowingAlarm && !is_alarm_mask(newActiveMask) && (lastDataMaskWorkingSet != core.activeWorkingSet))
 		{
 			workingSetToSelect = lastDataMaskWorkingSet;
 			showNewMask = false;
@@ -2010,7 +1815,7 @@ void ServerMainComponent::change_active_mask(std::shared_ptr<isobus::VirtualTerm
 				select_working_set(workingSetToSelect);
 				show_highest_priority_alarm();
 			}
-			else if (affectedWorkingSet == activeWorkingSet)
+			else if (affectedWorkingSet == core.activeWorkingSet)
 			{
 				clear_active_working_set();
 			}
@@ -2019,21 +1824,21 @@ void ServerMainComponent::change_active_mask(std::shared_ptr<isobus::VirtualTerm
 	else
 	{
 		// Each queued change counts, even when a later one has already put the old mask back
-		const bool maskReplaced = (newMask != activeWorkingSetDataMaskObjectID);
-		dataMaskRenderer.on_change_active_mask(activeWorkingSet, maskReplaced);
-		softKeyMaskRenderer.on_change_active_mask(activeWorkingSet, maskReplaced);
+		const bool maskReplaced = (newMask != core.activeWorkingSetDataMaskObjectID);
+		dataMaskRenderer.on_change_active_mask(core.activeWorkingSet, maskReplaced);
+		softKeyMaskRenderer.on_change_active_mask(core.activeWorkingSet, maskReplaced);
 
 		if (maskReplaced)
 		{
-			activeWorkingSetDataMaskObjectID = newMask;
+			core.activeWorkingSetDataMaskObjectID = newMask;
 
-			if (send_status_message())
+			if (core.send_status_message())
 			{
-				statusMessageTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+				core.statusMessageTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
 			}
 			else
 			{
-				statusMessageTimestamp_ms = 0;
+				core.statusMessageTimestamp_ms = 0;
 			}
 		}
 
@@ -2045,13 +1850,13 @@ void ServerMainComponent::change_active_mask(std::shared_ptr<isobus::VirtualTerm
 			if (isobus::VirtualTerminalObjectType::AlarmMask == newActiveMask->get_object_type())
 			{
 				auto alarmMask = std::static_pointer_cast<isobus::AlarmMask>(newActiveMask);
-				activeWorkingSetSoftkeyMaskObjectID = alarmMask->get_soft_key_mask();
+				core.activeWorkingSetSoftkeyMaskObjectID = alarmMask->get_soft_key_mask();
 			}
 			else if (isobus::VirtualTerminalObjectType::DataMask == newActiveMask->get_object_type())
 			{
 				auto dataMask = std::static_pointer_cast<isobus::DataMask>(newActiveMask);
-				activeWorkingSetSoftkeyMaskObjectID = dataMask->get_soft_key_mask();
-				lastDataMaskWorkingSet = activeWorkingSet;
+				core.activeWorkingSetSoftkeyMaskObjectID = dataMask->get_soft_key_mask();
+				lastDataMaskWorkingSet = core.activeWorkingSet;
 			}
 		}
 	}
@@ -2072,7 +1877,7 @@ void ServerMainComponent::on_change_active_softkey_mask_callback(std::shared_ptr
 
 void ServerMainComponent::change_active_softkey_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t mask, std::uint16_t newSoftKeyMask)
 {
-	if ((nullptr == affectedWorkingSet) || (affectedWorkingSet != activeWorkingSet))
+	if ((nullptr == affectedWorkingSet) || (affectedWorkingSet != core.activeWorkingSet))
 	{
 		return;
 	}
@@ -2085,32 +1890,30 @@ void ServerMainComponent::change_active_softkey_mask(std::shared_ptr<isobus::Vir
 		return;
 	}
 
-	const bool maskReplaced = (newSoftKeyMask != activeWorkingSetSoftkeyMaskObjectID);
-	activeWorkingSetSoftkeyMaskObjectID = newSoftKeyMask;
+	const bool maskReplaced = (newSoftKeyMask != core.activeWorkingSetSoftkeyMaskObjectID);
+	core.activeWorkingSetSoftkeyMaskObjectID = newSoftKeyMask;
 	softKeyMaskRenderer.on_change_active_mask(affectedWorkingSet, maskReplaced);
 
-	if (send_status_message())
+	if (core.send_status_message())
 	{
-		statusMessageTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+		core.statusMessageTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
 	}
 	else
 	{
-		statusMessageTimestamp_ms = 0;
+		core.statusMessageTimestamp_ms = 0;
 	}
 }
 
 void ServerMainComponent::object_pool_parse_finished(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool success)
 {
-	managedWorkingSetIopLoadStateMap.erase(workingSet);
-	workingSetSelector.update_drawn_working_sets(managedWorkingSetList);
+	core.managedWorkingSetIopLoadStateMap.erase(workingSet);
+	workingSetSelector.update_drawn_working_sets(core.managedWorkingSetList);
 
 	if (success)
 	{
 		rejectedWorkingSets.erase(workingSet);
 
-		std::ostringstream nameString;
-		nameString << std::hex << std::setfill('0') << std::setw(16) << workingSet->get_control_function()->get_NAME().get_full_name();
-		loadedNames.insert(nameString.str());
+		loadedNames.insert(VersionStorage::get_client_folder_name(workingSet->get_control_function()->get_NAME()));
 
 		// A new pool is a new activation, and Load Version changes the mask without a callback
 		alarmActivationOrder.erase(workingSet);
@@ -2118,16 +1921,16 @@ void ServerMainComponent::object_pool_parse_finished(std::shared_ptr<isobus::Vir
 		record_alarm_activation(workingSet, activeMaskID);
 
 		// The drawn masks still hold the old pool's objects, and the new pool can set a different active mask
-		if (workingSet == activeWorkingSet)
+		if (workingSet == core.activeWorkingSet)
 		{
-			if (activeMaskID != activeWorkingSetDataMaskObjectID)
+			if (activeMaskID != core.activeWorkingSetDataMaskObjectID)
 			{
 				change_active_mask(workingSet, activeMaskID);
 			}
 			else
 			{
 				dataMaskRenderer.close_replaced_input_dialog(workingSet);
-				activeWorkingSetSoftkeyMaskObjectID = get_soft_key_mask(workingSet->get_object_by_id(activeMaskID));
+				core.activeWorkingSetSoftkeyMaskObjectID = get_soft_key_mask(workingSet->get_object_by_id(activeMaskID));
 				repaint_data_and_soft_key_mask();
 				update_ack_button_visibility();
 			}
@@ -2143,23 +1946,13 @@ void ServerMainComponent::object_pool_parse_finished(std::shared_ptr<isobus::Vir
 
 void ServerMainComponent::select_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
 {
-	auto position = std::find(managedWorkingSetList.begin(), managedWorkingSetList.end(), workingSet);
-	change_selected_working_set(static_cast<std::uint8_t>(std::distance(managedWorkingSetList.begin(), position)));
-}
-
-void ServerMainComponent::object_pool_deleted(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
-{
-	stop_presenting_working_set(workingSet);
+	auto position = std::find(core.managedWorkingSetList.begin(), core.managedWorkingSetList.end(), workingSet);
+	change_selected_working_set(static_cast<std::uint8_t>(std::distance(core.managedWorkingSetList.begin(), position)));
 }
 
 std::uint16_t ServerMainComponent::abort_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
 {
 	return dataMaskRenderer.abort_input(workingSet);
-}
-
-void ServerMainComponent::handle_unexpected_working_set_shutdown(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, UnexpectedShutdownReason)
-{
-	stop_presenting_working_set(workingSet);
 }
 
 void ServerMainComponent::stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
@@ -2184,9 +1977,9 @@ void ServerMainComponent::stop_presenting_working_set(std::shared_ptr<isobus::Vi
 	// The stack already cleared activeWorkingSet if this one was active
 	show_highest_priority_alarm();
 
-	for (std::size_t i = 0; (nullptr == activeWorkingSet) && (i < managedWorkingSetList.size()); i++)
+	for (std::size_t i = 0; (nullptr == core.activeWorkingSet) && (i < core.managedWorkingSetList.size()); i++)
 	{
-		const auto &nextWorkingSet = managedWorkingSetList.at(i);
+		const auto &nextWorkingSet = core.managedWorkingSetList.at(i);
 
 		if ((isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined == nextWorkingSet->get_object_pool_processing_state()) &&
 		    (0 == rejectedWorkingSets.count(nextWorkingSet)))
@@ -2194,26 +1987,26 @@ void ServerMainComponent::stop_presenting_working_set(std::shared_ptr<isobus::Vi
 			change_selected_working_set(static_cast<std::uint8_t>(i));
 		}
 	}
-	workingSetSelector.update_drawn_working_sets(managedWorkingSetList);
+	workingSetSelector.update_drawn_working_sets(core.managedWorkingSetList);
 	update_ack_button_visibility();
 	update_alarm_sound();
 }
 
 void ServerMainComponent::repaint_data_and_soft_key_mask()
 {
-	dataMaskRenderer.on_change_active_mask(activeWorkingSet);
-	softKeyMaskRenderer.on_change_active_mask(activeWorkingSet);
+	dataMaskRenderer.on_change_active_mask(core.activeWorkingSet);
+	softKeyMaskRenderer.on_change_active_mask(core.activeWorkingSet);
 	workingSetSelector.redraw();
 }
 
 bool ServerMainComponent::is_active_alarm_mask() const
 {
-	for (const auto &ws : managedWorkingSetList)
+	for (const auto &ws : core.managedWorkingSetList)
 	{
 		if ((nullptr != ws->get_control_function()) &&
-		    (activeWorkingSetMasterAddress == ws->get_control_function()->get_address()))
+		    (core.activeWorkingSetMasterAddress == ws->get_control_function()->get_address()))
 		{
-			auto activeMask = ws->get_object_by_id(activeWorkingSetDataMaskObjectID);
+			auto activeMask = ws->get_object_by_id(core.activeWorkingSetDataMaskObjectID);
 			return (nullptr != activeMask) && (isobus::VirtualTerminalObjectType::AlarmMask == activeMask->get_object_type());
 		}
 	}
@@ -2339,6 +2132,8 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 	{
 		if (Identifier("LanguageCommand") == child.getType())
 		{
+			auto &languageCommandInterface = core.get_language_command_interface();
+
 			if (!child.getProperty("AreaUnits").isVoid())
 			{
 				languageCommandInterface.set_commanded_area_units(static_cast<isobus::LanguageCommandInterface::AreaUnits>(int(child.getProperty("AreaUnits"))));
@@ -2495,11 +2290,11 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 
 			if (!child.getProperty("SaveIopBeforeParse").isVoid())
 			{
-				saveIopBeforeParse = static_cast<int>(child.getProperty("SaveIopBeforeParse")) != 0;
+				vtSettings.saveIopBeforeParse = static_cast<int>(child.getProperty("SaveIopBeforeParse")) != 0;
 			}
 			else
 			{
-				saveIopBeforeParse = false;
+				vtSettings.saveIopBeforeParse = false;
 			}
 		}
 		else if (Identifier("Window") == child.getType())
@@ -2739,6 +2534,8 @@ void ServerMainComponent::save_settings()
 			}
 		}
 
+		auto &languageCommandInterface = core.get_language_command_interface();
+
 		languageCommandSettings.setProperty("AreaUnits", static_cast<int>(languageCommandInterface.get_commanded_area_units()), nullptr);
 		languageCommandSettings.setProperty("DateFormat", static_cast<int>(languageCommandInterface.get_commanded_date_format()), nullptr);
 		languageCommandSettings.setProperty("DecimalSymbol", static_cast<int>(languageCommandInterface.get_commanded_decimal_symbol()), nullptr);
@@ -2752,8 +2549,8 @@ void ServerMainComponent::save_settings()
 		languageCommandSettings.setProperty("VolumeUnits", static_cast<int>(languageCommandInterface.get_commanded_volume_units()), nullptr);
 		languageCommandSettings.setProperty("CountryCode", String(languageCommandInterface.get_country_code()), nullptr);
 		languageCommandSettings.setProperty("LanguageCode", String(languageCommandInterface.get_language_code()), nullptr);
-		compatibilitySettings.setProperty("Version", get_vt_version_byte(vtSettings.version), nullptr);
-		hardwareSettings.setProperty("DataMaskRenderAreaSize", get_data_mask_area_size_x_pixels(), nullptr);
+		compatibilitySettings.setProperty("Version", core.get_vt_version_byte(vtSettings.version), nullptr);
+		hardwareSettings.setProperty("DataMaskRenderAreaSize", core.get_data_mask_area_size_x_pixels(), nullptr);
 		hardwareSettings.setProperty("VT_Number", vtNumber, nullptr);
 		hardwareSettings.setProperty("SoftKeyDesignatorWidth", vtSettings.softKeys.keyWidth, nullptr);
 		hardwareSettings.setProperty("SoftKeyDesignatorHeight", vtSettings.softKeys.keyHeight, nullptr);
@@ -2773,7 +2570,7 @@ void ServerMainComponent::save_settings()
 		loggingSettings.setProperty("Level", static_cast<int>(isobus::CANStackLogger::get_log_level()), nullptr);
 		// The viewport, because setViewedComponent() makes the logger itself visible
 		loggingSettings.setProperty("Shown", static_cast<int>(loggerViewport.isVisible()), nullptr);
-		loggingSettings.setProperty("SaveIopBeforeParse", static_cast<int>(saveIopBeforeParse), nullptr);
+		loggingSettings.setProperty("SaveIopBeforeParse", static_cast<int>(vtSettings.saveIopBeforeParse), nullptr);
 		loggingSettings.setProperty("LogCANTraffic", static_cast<int>(ASCIILogFile::is_logging_enabled()), nullptr);
 		controlSettings.setProperty("AutoStart", autostart, nullptr);
 		controlSettings.setProperty("AlwaysOnTop", alwaysOnTop, nullptr);
@@ -2828,9 +2625,9 @@ void ServerMainComponent::save_settings()
 void ServerMainComponent::identify_vt()
 {
 	// first check if we have active alarm
-	for (auto &ws : managedWorkingSetList)
+	for (auto &ws : core.managedWorkingSetList)
 	{
-		if (activeWorkingSetMasterAddress == ws->get_control_function()->get_address())
+		if (core.activeWorkingSetMasterAddress == ws->get_control_function()->get_address())
 		{
 			auto activeMask = ws->get_object_by_id(std::static_pointer_cast<isobus::WorkingSet>(ws->get_working_set_object())->get_active_mask());
 			if (nullptr != activeMask && isobus::VirtualTerminalObjectType::AlarmMask == activeMask->get_object_type())
@@ -2851,7 +2648,7 @@ void ServerMainComponent::identify_vt()
 	});
 }
 
-void ServerMainComponent::screen_capture(std::uint8_t item, std::uint8_t path, std::shared_ptr<isobus::ControlFunction> requestor)
+ServerMainComponent::ScreenCaptureResult ServerMainComponent::screen_capture(std::uint8_t item, std::uint8_t path)
 {
 	File saveDir;
 	if (!screenCaptureDirArgument.empty())
@@ -2867,18 +2664,18 @@ void ServerMainComponent::screen_capture(std::uint8_t item, std::uint8_t path, s
 	bool ok = true;
 	std::uint8_t error = 0;
 
-	if (static_cast<isobus::VirtualTerminalServer::ScreenCaptureItem>(item) != isobus::VirtualTerminalServer::ScreenCaptureItem::ScreenImage)
+	if (static_cast<VTCore::ScreenCaptureItem>(item) != VTCore::ScreenCaptureItem::ScreenImage)
 	{
 		LOG_WARNING("[VT Server]: Only the 'Screen Image' (0) screen capture item is supported");
 		ok = false;
-		error |= static_cast<std::uint8_t>(isobus::VirtualTerminalServer::ScreenCaptureResponseErrorBit::UnsupportedItemRequest);
+		error |= static_cast<std::uint8_t>(VTCore::ScreenCaptureResponseErrorBit::UnsupportedItemRequest);
 	}
 
-	if (static_cast<isobus::VirtualTerminalServer::ScreenCapturePath>(path) != isobus::VirtualTerminalServer::ScreenCapturePath::VT_StorageOrRemovableMedia)
+	if (static_cast<VTCore::ScreenCapturePath>(path) != VTCore::ScreenCapturePath::VT_StorageOrRemovableMedia)
 	{
 		LOG_WARNING("[VT Server]: Only 'VT accessible storage/removable media' (1) screen capture path is supported");
 		ok = false;
-		error |= static_cast<std::uint8_t>(isobus::VirtualTerminalServer::ScreenCaptureResponseErrorBit::UnsupportedPathRequest);
+		error |= static_cast<std::uint8_t>(VTCore::ScreenCaptureResponseErrorBit::UnsupportedPathRequest);
 	}
 
 	if (!saveDir.exists())
@@ -2887,7 +2684,7 @@ void ServerMainComponent::screen_capture(std::uint8_t item, std::uint8_t path, s
 		{
 			LOG_ERROR("[VT Server]: Failed to create screen capture directory: %s", saveDir.getFullPathName().toStdString().c_str());
 			ok = false;
-			error |= static_cast<std::uint8_t>(isobus::VirtualTerminalServer::ScreenCaptureResponseErrorBit::RemovableMediaUnavailable);
+			error |= static_cast<std::uint8_t>(VTCore::ScreenCaptureResponseErrorBit::RemovableMediaUnavailable);
 		}
 	}
 
@@ -2895,13 +2692,12 @@ void ServerMainComponent::screen_capture(std::uint8_t item, std::uint8_t path, s
 	{
 		LOG_ERROR("[VT Server]: The screen capture path is not a directory: %s", saveDir.getFullPathName().toStdString().c_str());
 		ok = false;
-		error |= static_cast<std::uint8_t>(isobus::VirtualTerminalServer::ScreenCaptureResponseErrorBit::RemovableMediaUnavailable);
+		error |= static_cast<std::uint8_t>(VTCore::ScreenCaptureResponseErrorBit::RemovableMediaUnavailable);
 	}
 
 	if (!ok)
 	{
-		send_capture_screen_response(item, path, error, 0, requestor);
-		return;
+		return { error, 0 };
 	}
 
 	File saveFile;
@@ -2920,9 +2716,8 @@ void ServerMainComponent::screen_capture(std::uint8_t item, std::uint8_t path, s
 
 	if (saveFileIndex >= 99999)
 	{
-		error = static_cast<std::uint8_t>(isobus::VirtualTerminalServer::ScreenCaptureResponseErrorBit::RemovableMediaUnavailable);
-		send_capture_screen_response(item, path, error, 0, requestor);
-		return;
+		error = static_cast<std::uint8_t>(VTCore::ScreenCaptureResponseErrorBit::RemovableMediaUnavailable);
+		return { error, 0 };
 	}
 
 	Image image(Image::PixelFormat::ARGB, dataMaskRenderer.getWidth() + softKeyMaskRenderer.getWidth(), dataMaskRenderer.getHeight(), true);
@@ -2944,19 +2739,14 @@ void ServerMainComponent::screen_capture(std::uint8_t item, std::uint8_t path, s
 		ok = false;
 	}
 
-	error = ok ? 0 : static_cast<std::uint8_t>(isobus::VirtualTerminalServer::ScreenCaptureResponseErrorBit::AnyOtherError);
-	send_capture_screen_response(item, path, error, saveFileIndex, requestor);
+	error = ok ? 0 : static_cast<std::uint8_t>(VTCore::ScreenCaptureResponseErrorBit::AnyOtherError);
+	return { error, static_cast<std::uint16_t>(saveFileIndex) };
 }
 
 int ServerMainComponent::minimum_height() const
 {
 	// Both areas are drawn at the data mask's height; soft key rows past it are clipped anyway
-	return juce::roundToInt(get_data_mask_area_size_y_pixels() * display_scale());
-}
-
-bool ServerMainComponent::get_scale_pools_to_data_mask() const
-{
-	return vtSettings.scalePoolsToDataMask;
+	return juce::roundToInt(core.get_data_mask_area_size_y_pixels() * display_scale());
 }
 
 double ServerMainComponent::display_scale() const
@@ -2967,8 +2757,8 @@ double ServerMainComponent::display_scale() const
 	}
 
 	// The picker's floored scale is not part of the fit, so in a tiny window it may be slightly wider than assumed
-	const int isoWidth = get_data_mask_area_size_x_pixels() + vtSettings.softKeys.total_width();
-	const int isoHeight = get_data_mask_area_size_y_pixels();
+	const int isoWidth = core.get_data_mask_area_size_x_pixels() + vtSettings.softKeys.total_width();
+	const int isoHeight = core.get_data_mask_area_size_y_pixels();
 
 	if ((isoWidth <= 0) || (isoHeight <= 0) || (getWidth() <= 0) || (getHeight() <= 0))
 	{
@@ -3003,9 +2793,9 @@ void ServerMainComponent::apply_window_size_limits()
 	const double maskScale = fitMasksToWindow ? MINIMUM_DISPLAY_SCALE : 1.0;
 	const double pickerScale = fitMasksToWindow ? MINIMUM_WORKING_SET_SELECTOR_SCALE : 1.0;
 	const int minimumWidth = juce::roundToInt(WorkingSetSelectorComponent::WIDTH * pickerScale) +
-	  juce::roundToInt((get_data_mask_area_size_x_pixels() + vtSettings.softKeys.total_width()) * maskScale);
+	  juce::roundToInt((core.get_data_mask_area_size_x_pixels() + vtSettings.softKeys.total_width()) * maskScale);
 	const int minimumHeight = juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight() +
-	  juce::roundToInt(get_data_mask_area_size_y_pixels() * maskScale);
+	  juce::roundToInt(core.get_data_mask_area_size_y_pixels() * maskScale);
 
 	// The limits apply to the whole window, including a native title bar and borders
 	juce::BorderSize<int> frame;
@@ -3039,10 +2829,7 @@ void ServerMainComponent::release_text_input_focus()
 
 void ServerMainComponent::clear_iso_data()
 {
-	File isoDirectory(getAppDataDir() +
-	                  File::getSeparatorString() +
-	                  ISO_DATA_PATH +
-	                  File::getSeparatorString());
+	File isoDirectory(juce::String(core.get_iso_data_directory().u8string()));
 
 	if (isoDirectory.exists() && isoDirectory.isDirectory())
 	{
