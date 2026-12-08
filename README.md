@@ -59,7 +59,7 @@ We are always adding new features.
 
 ## Download
 
-If you don't want to compile the software yourself or contribute code to this project, the [releases page](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/releases) has Windows installers, macOS .dmg files, Ubuntu .deb packages, a Fedora .rpm package, and a Linux AppImage which you can use to easily run this software. Pick the .deb built for your Ubuntu version. The AppImage runs on most other distros, make it executable with `chmod +x` and run it. The macOS .dmg needs macOS 11 (Big Sur) or newer, on Apple Silicon or Intel.
+If you don't want to compile the software yourself or contribute code to this project, the [releases page](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/releases) has Windows installers, macOS .dmg files, an Ubuntu .deb package, a Fedora .rpm package, and a Linux AppImage which you can use to easily run this software. The .deb is for x86-64 Ubuntu 22.04 and newer. The AppImage runs on most other distros, make it executable with `chmod +x` and run it. The macOS .dmg needs macOS 11 (Big Sur) or newer, on Apple Silicon or Intel.
 
 The application checks GitHub for newer releases on launch, so you'll know when there is a new one.
 
@@ -164,6 +164,16 @@ cmake --build build
 ```
 
 The program ends up under `build/AgISOVirtualTerminal_artefacts/`.
+
+### Running the unit tests
+
+The unit tests cover the JUCE-free VT core in `core/`.
+
+```
+cmake -S . -B build -DAGISOVT_BUILD_TESTS=ON -Wno-dev
+cmake --build build --target agisovt_tests
+ctest --test-dir build --output-on-failure
+```
 
 ### Building vt-render
 

@@ -9,8 +9,11 @@
 #ifndef VERSION_STORAGE_HPP
 #define VERSION_STORAGE_HPP
 
+#include "isobus/isobus/can_NAME.hpp"
+
 #include <cstdint>
 #include <filesystem>
+#include <string>
 #include <vector>
 
 /// @brief Keeps the object pool versions of one client in a folder of its own.
@@ -21,11 +24,16 @@
 class VersionStorage
 {
 public:
-	/// @param[in] clientDirectory The folder of one client, created on the first save
-	explicit VersionStorage(std::filesystem::path clientDirectory);
+	/// @param[in] isoDataDirectory The folder that holds one folder per client
+	/// @param[in] clientNAME Names the client's folder, which is created on the first save
+	VersionStorage(const std::filesystem::path &isoDataDirectory, isobus::NAME clientNAME);
+
+	/// @brief Returns the NAME as 16 lower-case hex digits, the name of the client's folder
+	/// @details The log and the loaded client list use it too, as the diagnostics package finds a loaded client's folder by it
+	static std::string get_client_folder_name(isobus::NAME clientNAME);
 
 	/// @brief Returns each label of one length, 7 or 32, with a version that can be loaded
-	/// @details In the order they were stored, the last stored one last, as a blank label refers to it (ISO 11783-6:2018, E.4 to E.8)
+	/// @details In the order they were stored, the last stored one last, as a blank label refers to it
 	std::vector<std::vector<std::uint8_t>> get_labels(std::size_t labelLength) const;
 
 	/// @brief Returns each label of one length, 7 or 32, whose version is retired

@@ -21,6 +21,8 @@ if(MSVC)
   add_compile_options(/MP)
 endif()
 
+option(AGISOVT_BUILD_TESTS "Build the VT's unit tests" OFF)
+
 set(JUCE_WEB_BROWSER OFF)
 set(BUILD_TESTING OFF)
 
@@ -42,6 +44,10 @@ elseif(APPLE)
   set(CAN_DRIVER "MacCANPCAN")
 else()
   set(CAN_DRIVER "SocketCAN")
+endif()
+
+if(AGISOVT_BUILD_TESTS)
+  list(APPEND CAN_DRIVER "VirtualCAN")
 endif()
 
 find_package(JUCE MODULE)
@@ -97,6 +103,8 @@ juce_add_binary_data(
   SOURCES
   ${AGISOVT_TRANSLATION_FILES})
 
+add_subdirectory(core)
+
 set(AGISOVT_SOURCES
     "src/ApplicationBuildInfo.cpp"
     "src/ServerMainComponent.cpp"
@@ -150,7 +158,6 @@ set(AGISOVT_SOURCES
     "src/VT_NumberComponent.cpp"
     "src/TextDrawingComponent.cpp"
     "src/StringDrawingComponent.cpp"
-    "src/VersionStorage.cpp"
     "src/InputStringFilter.cpp"
     "src/UILanguage.cpp"
     "src/CollapsedButton.cpp")
@@ -165,6 +172,7 @@ target_link_libraries(
           juce::juce_audio_basics
           juce::juce_audio_utils
           AgISOVTTranslations
+          AgISOVTCore
           isobus::Isobus
           isobus::HardwareIntegration
           isobus::Utility
@@ -192,11 +200,17 @@ if(AGISOVT_BUILD_POOL_RENDERER)
             juce::juce_gui_extra
             juce::juce_cryptography
             AgISOVTTranslations
+            AgISOVTCore
             isobus::Isobus
             isobus::HardwareIntegration
             isobus::Utility
             cmake_git_version_tracking
     PUBLIC juce::juce_recommended_config_flags)
+endif()
+
+if(AGISOVT_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(test)
 endif()
 
 if(WIN32)

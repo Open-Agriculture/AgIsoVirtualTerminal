@@ -19,6 +19,7 @@
 #include "ServerMainComponent.hpp"
 #include "StringDrawingComponent.hpp"
 #include "TouchInputListMenu.hpp"
+#include "VTCore.hpp"
 #include "isobus/isobus/can_stack_logger.hpp"
 
 constexpr int DESIGNED_MASK_SIZES[] = { 200, 240, 480 };
@@ -221,7 +222,7 @@ static void show_button_pressed(Component &parent, std::uint16_t buttonID, bool 
 	}
 }
 
-DataMaskRenderAreaComponent::DataMaskRenderAreaComponent(ServerMainComponent &parentServer) :
+DataMaskRenderAreaComponent::DataMaskRenderAreaComponent(VTCore &parentServer) :
   ownerServer(parentServer)
 {
 }
@@ -259,7 +260,7 @@ void DataMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobus::
 			const int renderAreaSize = ownerServer.get_data_mask_area_size_x_pixels();
 			designedMaskSize = renderAreaSize;
 
-			if (ownerServer.get_scale_pools_to_data_mask())
+			if (ownerServer.get_settings().scalePoolsToDataMask)
 			{
 				// Measured once per pool, so commands that move objects cannot flip the scale. Switching working sets measures again.
 				if (measuredWorkingSetObject != workingSetObject)
@@ -549,7 +550,7 @@ void DataMaskRenderAreaComponent::end_input_list(const std::shared_ptr<isobus::I
 		workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
 		process_deselection_macro(list, workingSet);
 	}
-	ownerServer.repaint_on_next_update();
+	needToRepaintActiveArea = true;
 	repaint();
 }
 
