@@ -165,6 +165,16 @@ cmake --build build
 
 The program ends up under `build/AgISOVirtualTerminal_artefacts/`.
 
+### Running the unit tests
+
+The unit tests cover the JUCE-free VT core in `core/`.
+
+```
+cmake -S . -B build -DAGISOVT_BUILD_TESTS=ON -Wno-dev
+cmake --build build --target agisovt_tests
+ctest --test-dir build --output-on-failure
+```
+
 ### Building vt-render
 
 `vt-render` is a developer tool that renders object pools to PNG files with the VT's own drawing code, for example to compare how `main` and a pull request draw a pool. See [tools/vt-render](tools/vt-render/README.md).

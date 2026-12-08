@@ -16,14 +16,14 @@
 
 #include <vector>
 
-class ServerMainComponent;
+class VTCore;
 
 class WorkingSetSelectorComponent : public Component
 {
 public:
-	explicit WorkingSetSelectorComponent(ServerMainComponent &server);
+	WorkingSetSelectorComponent(VTCore &server);
 
-	void update_drawn_working_sets(std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &managedWorkingSetList);
+	void update_drawn_working_sets(const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &managedWorkingSetList);
 
 	void paint(Graphics &g) override;
 	void paintOverChildren(Graphics &g) override;
@@ -73,7 +73,7 @@ private:
 		std::vector<std::shared_ptr<Component>> childComponents;
 	};
 	std::vector<SELECTOR_CHILD_OBJECTS_STRUCT> children;
-	ServerMainComponent &parentServer;
+	VTCore &parentServer;
 	AckButton ackButton;
 	bool ackButtonPressed = false;
 

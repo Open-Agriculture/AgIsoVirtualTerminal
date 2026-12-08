@@ -147,6 +147,12 @@ jobs:
           name: 'Linux AppImage'
           path: '*.AppImage'
           if-no-files-found: error
+      - name: Unit tests
+        run: |
+          cmake -S . -B build -DAGISOVT_BUILD_TESTS=ON -Wno-dev
+          cmake --build build --config Release --target agisovt_tests
+          ctest --test-dir build --output-on-failure
+          build/test/agisovt_tests
   ubuntu_deb_check:
     name: Ubuntu ${{ matrix.version }} deb Check
     needs: ubuntu_22_04_build

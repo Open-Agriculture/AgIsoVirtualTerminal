@@ -6,7 +6,7 @@
 #include "WorkingSetSelectorComponent.hpp"
 #include "DesignatorFit.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
-#include "ServerMainComponent.hpp"
+#include "VTCore.hpp"
 #include "WorkingSetLoadingIndicatorComponent.hpp"
 
 WorkingSetSelectorComponent::AckButton::AckButton() :
@@ -37,7 +37,7 @@ void WorkingSetSelectorComponent::AckButton::paintButton(juce::Graphics &g, bool
 	g.drawText(getButtonText(), textBounds, juce::Justification::centred, false);
 }
 
-WorkingSetSelectorComponent::WorkingSetSelectorComponent(ServerMainComponent &server) :
+WorkingSetSelectorComponent::WorkingSetSelectorComponent(VTCore &server) :
   parentServer(server)
 {
 	setOpaque(false);
@@ -56,7 +56,7 @@ WorkingSetSelectorComponent::WorkingSetSelectorComponent(ServerMainComponent &se
 	ackButton.setVisible(false);
 }
 
-void WorkingSetSelectorComponent::update_drawn_working_sets(std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &managedWorkingSetList)
+void WorkingSetSelectorComponent::update_drawn_working_sets(const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &managedWorkingSetList)
 {
 	children.clear();
 
