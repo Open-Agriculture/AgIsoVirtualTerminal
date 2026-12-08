@@ -9,12 +9,7 @@ bool PictureGraphicComponent::useSoftwareImages = false;
 
 PictureGraphicComponent::PictureGraphicComponent(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, isobus::PictureGraphic sourceObject) :
   isobus::PictureGraphic(sourceObject),
-  parentWorkingSet(workingSet),
-  reconstructedImage(Image::PixelFormat::ARGB,
-                     get_actual_width(),
-                     get_actual_height(),
-                     true,
-                     get_image_type())
+  parentWorkingSet(workingSet)
 {
 	generate_and_store_image();
 	setSize(PictureGraphic::get_width(), PictureGraphic::get_height());
@@ -76,15 +71,19 @@ FillType PictureGraphicComponent::get_fill_pattern(const Component &shape, std::
 		if ((0 < width) && (0 < height) && (rawData.size() >= static_cast<std::size_t>(width) * height))
 		{
 			// Tiled at its actual size, ignoring transparency and flashing
-			Image pattern(Image::PixelFormat::RGB, width, height, false, get_image_type());
-			for (int y = 0; y < height; y++)
+			const auto palette = get_palette(workingSet, std::nullopt);
+			Image decodedPattern(Image::PixelFormat::RGB, width, height, false, SoftwareImageType());
 			{
-				for (int x = 0; x < width; x++)
+				Image::BitmapData pixels(decodedPattern, Image::BitmapData::writeOnly);
+				for (int y = 0; y < height; y++)
 				{
-					const auto vtColour = workingSet->get_colour(rawData[static_cast<std::size_t>(y) * width + x]);
-					pattern.setPixelAt(x, y, Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
+					for (int x = 0; x < width; x++)
+					{
+						pixels.setPixelColour(x, y, palette[rawData[static_cast<std::size_t>(y) * width + x]]);
+					}
 				}
 			}
+			const auto pattern = get_image_type().convert(decodedPattern);
 
 			// Tiles start at the outermost pool object, so they line up across objects. Each soft key is its own
 			// designator.
@@ -108,11 +107,29 @@ FillType PictureGraphicComponent::get_fill_pattern(const Component &shape, std::
 	return retVal;
 }
 
+std::array<Colour, 256> PictureGraphicComponent::get_palette(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::optional<std::uint8_t> transparentIndex)
+{
+	std::array<Colour, 256> palette;
+	for (std::size_t i = 0; i < palette.size(); i++)
+	{
+		const auto vtColour = workingSet->get_colour(static_cast<std::uint8_t>(i));
+		const bool transparent = transparentIndex.has_value() && (transparentIndex.value() == i);
+		palette[i] = Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, transparent ? 0.0f : 1.0f);
+	}
+	return palette;
+}
+
 void PictureGraphicComponent::generate_and_store_image()
 {
 	auto &rawPictureGraphicData = get_raw_data();
 	std::size_t pixelIndex = 0;
-	bool transparencyEnabled = get_option(Options::Transparent);
+	std::optional<std::uint8_t> transparentIndex;
+
+	if (get_option(Options::Transparent))
+	{
+		transparentIndex = get_transparency_colour();
+	}
+	const auto palette = get_palette(parentWorkingSet, transparentIndex);
 
 	// Every rebuild of a mask decodes its pictures again. Image::setPixelAt() maps the image for each pixel, which is
 	// very slow for a native image on Windows, so the pixels are written through one BitmapData of a software image,
@@ -125,15 +142,7 @@ void PictureGraphicComponent::generate_and_store_image()
 		{
 			for (std::uint_fast16_t j = 0; j < get_actual_width(); j++)
 			{
-				auto vtColour = parentWorkingSet->get_colour(rawPictureGraphicData.at(pixelIndex));
-				if (transparencyEnabled)
-				{
-					pixels.setPixelColour(j, i, Colour(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, rawPictureGraphicData.at(pixelIndex) == this->get_transparency_colour() ? 0.0f : 1.0f)));
-				}
-				else
-				{
-					pixels.setPixelColour(j, i, Colour(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f)));
-				}
+				pixels.setPixelColour(j, i, palette[rawPictureGraphicData.at(pixelIndex)]);
 				pixelIndex++;
 			}
 		}

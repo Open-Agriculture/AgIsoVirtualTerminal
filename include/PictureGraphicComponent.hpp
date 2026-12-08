@@ -14,6 +14,7 @@
 
 #include "JuceHeader.h"
 
+#include <array>
 #include <optional>
 
 class PictureGraphicComponent : public isobus::PictureGraphic
@@ -43,6 +44,7 @@ public:
 
 private:
 	static bool useSoftwareImages;
+	static std::array<Colour, 256> get_palette(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::optional<std::uint8_t> transparentIndex);
 	static FillType get_fill_pattern(const Component &shape, std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t pictureId);
 
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> parentWorkingSet;
