@@ -17,7 +17,6 @@
 #include "JuceManagedWorkingSetCache.hpp"
 #include "Main.hpp"
 
-#include "SoftKeyMaskRenderAreaComponent.hpp"
 #include "UILanguage.hpp"
 
 #ifdef JUCE_WINDOWS
@@ -38,7 +37,7 @@ ServerMainComponent::ServerMainComponent(
   ASCIILogFile &canLog_,
   std::uint8_t vtNumberArg,
   std::string screenCaptureDir) :
-  core(serverControlFunction, *this, std::filesystem::u8path(getAppDataDir())), screenCaptureDirArgument(screenCaptureDir), workingSetSelector(core), dataMaskRenderer(core), softKeyMaskRenderer(core), parentCANDrivers(canDrivers), canLog(canLog_)
+  core(serverControlFunction, *this, std::filesystem::u8path(getAppDataDir())), screenCaptureDirArgument(screenCaptureDir), screen(core), parentCANDrivers(canDrivers), canLog(canLog_)
 {
 	isobus::CANStackLogger::set_can_stack_logger_sink(&logger);
 	isobus::CANStackLogger::set_log_level(isobus::CANStackLogger::LoggingLevel::Info);
@@ -83,9 +82,7 @@ ServerMainComponent::ServerMainComponent(
 	mAudioDeviceManager.initialise(0, 1, nullptr, true);
 	alarmPlayer.setSource(&alarmTransport);
 	mAudioDeviceManager.addAudioCallback(&alarmPlayer);
-	addAndMakeVisible(workingSetSelector);
-	addAndMakeVisible(dataMaskRenderer);
-	addAndMakeVisible(softKeyMaskRenderer);
+	addAndMakeVisible(screen);
 	addChildComponent(loggerViewport);
 	addChildComponent(vtNumberComponent);
 	vtNumber = vtNumberArg;
@@ -167,53 +164,47 @@ bool ServerMainComponent::keyStateChanged(bool isKeyDown, Component *originating
 
 std::uint16_t ServerMainComponent::abort_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
 {
-	return dataMaskRenderer.abort_input(workingSet);
+	return screen.abort_input(workingSet);
 }
 
 void ServerMainComponent::show_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced)
 {
-	dataMaskRenderer.on_change_active_mask(workingSet, maskReplaced);
-	softKeyMaskRenderer.on_change_active_mask(workingSet, maskReplaced);
+	screen.show_active_mask(workingSet, maskReplaced);
 }
 
 void ServerMainComponent::show_active_soft_key_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced)
 {
-	softKeyMaskRenderer.on_change_active_mask(workingSet, maskReplaced);
+	screen.show_active_soft_key_mask(workingSet, maskReplaced);
 }
 
 void ServerMainComponent::working_set_cleared()
 {
-	dataMaskRenderer.on_change_active_mask(nullptr);
-	softKeyMaskRenderer.on_change_active_mask(nullptr);
-	workingSetSelector.repaint();
+	screen.working_set_cleared();
 }
 
 void ServerMainComponent::repaint_data_and_soft_key_mask()
 {
-	dataMaskRenderer.on_change_active_mask(core.get_active_working_set());
-	softKeyMaskRenderer.on_change_active_mask(core.get_active_working_set());
-	workingSetSelector.redraw();
+	screen.repaint_data_and_soft_key_mask();
 }
 
 void ServerMainComponent::update_drawn_working_sets(const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &workingSets)
 {
-	workingSetSelector.update_drawn_working_sets(workingSets);
+	screen.update_drawn_working_sets(workingSets);
 }
 
 void ServerMainComponent::close_replaced_input_dialog(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
 {
-	dataMaskRenderer.close_replaced_input_dialog(workingSet);
+	screen.close_replaced_input_dialog(workingSet);
 }
 
 void ServerMainComponent::on_working_set_disconnect(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
 {
-	dataMaskRenderer.on_working_set_disconnect(workingSet);
-	softKeyMaskRenderer.on_working_set_disconnect(workingSet);
+	screen.on_working_set_disconnect(workingSet);
 }
 
 void ServerMainComponent::update_ack_button_visibility()
 {
-	workingSetSelector.set_ack_button_visible(showAckButton && core.is_active_alarm_mask());
+	screen.workingSetSelector.set_ack_button_visible(showAckButton && core.is_active_alarm_mask());
 }
 
 void ServerMainComponent::set_alarm_sound(isobus::AlarmMask::AcousticSignal signal)
@@ -307,7 +298,7 @@ void ServerMainComponent::timerCallback()
 
 	core.repeat_pointing_event();
 
-	if (core.has_loaded_object_pool() && (dataMaskRenderer.needsRepaint() || needToRepaint))
+	if (core.has_loaded_object_pool() && (screen.dataMaskRenderer.needsRepaint() || needToRepaint))
 	{
 		needToRepaint = false;
 		repaint_data_and_soft_key_mask();
@@ -316,7 +307,7 @@ void ServerMainComponent::timerCallback()
 
 	if (core.update_object_pool_transfers())
 	{
-		workingSetSelector.update_iop_load_indicators();
+		screen.workingSetSelector.update_iop_load_indicators();
 	}
 
 	// By the time the timer first runs, this component is inside its window
@@ -377,28 +368,11 @@ void ServerMainComponent::resized()
 	auto lMenuBarHeight = juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight();
 	auto lBounds = getLocalBounds();
 
-	// Each area keeps its native size and is magnified around its own top left corner
-	const auto scale = static_cast<float>(display_scale());
-	const auto pickerScale = static_cast<float>(working_set_selector_scale());
-	const int dataMaskWidth = core.get_data_mask_area_size_x_pixels();
-	const int dataMaskHeight = core.get_data_mask_area_size_y_pixels();
-	const int softKeyWidth = vtSettings.softKeys.total_width();
-	const int pickerLeft = juce::roundToInt(WorkingSetSelectorComponent::WIDTH * pickerScale);
-	const int dataMaskLeft = pickerLeft;
-	const int softKeyLeft = dataMaskLeft + juce::roundToInt(dataMaskWidth * scale);
-
-	// Derived from the scaled mask height, so the picker lines up with the masks whatever its own scale
-	workingSetSelector.setBounds(0, lMenuBarHeight, WorkingSetSelectorComponent::WIDTH, juce::roundToInt((dataMaskHeight * scale) / pickerScale));
-	workingSetSelector.setTransform(juce::AffineTransform::scale(pickerScale, pickerScale, 0.0f, static_cast<float>(lMenuBarHeight)));
-
-	dataMaskRenderer.setBounds(dataMaskLeft, lMenuBarHeight, dataMaskWidth, dataMaskHeight);
-	dataMaskRenderer.setTransform(juce::AffineTransform::scale(scale, scale, static_cast<float>(dataMaskLeft), static_cast<float>(lMenuBarHeight)));
-
-	softKeyMaskRenderer.setBounds(softKeyLeft, lMenuBarHeight, softKeyWidth, dataMaskHeight);
-	softKeyMaskRenderer.setTransform(juce::AffineTransform::scale(scale, scale, static_cast<float>(softKeyLeft), static_cast<float>(lMenuBarHeight)));
+	screen.setBounds(0, lMenuBarHeight, getWidth(), minimum_height());
+	screen.set_scale(static_cast<float>(display_scale()), static_cast<float>(working_set_selector_scale()));
 
 	// Not part of a pool, so placed against the scaled rectangle
-	const auto scaledDataMask = juce::Rectangle<int>(dataMaskLeft, lMenuBarHeight, juce::roundToInt(dataMaskWidth * scale), juce::roundToInt(dataMaskHeight * scale));
+	const auto scaledDataMask = screen.dataMaskRenderer.getBoundsInParent() + screen.getPosition();
 	vtNumberComponent.setBounds(scaledDataMask.getX() + (scaledDataMask.getWidth() / 4),
 	                            scaledDataMask.getY() + (scaledDataMask.getHeight() / 10),
 	                            scaledDataMask.getWidth() / 2,
@@ -944,7 +918,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 		case static_cast<int>(CommandIDs::ScalePoolsToDataMask):
 		{
 			vtSettings.scalePoolsToDataMask = !vtSettings.scalePoolsToDataMask;
-			dataMaskRenderer.on_change_active_mask(core.get_active_working_set());
+			screen.dataMaskRenderer.on_change_active_mask(core.get_active_working_set());
 			mCommandManager.commandStatusChanged();
 			save_settings();
 			retVal = true;
@@ -1224,8 +1198,6 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 		case 3: // Save Reported Hardware
 		{
 			mParent.vtSettings.dataMaskSize = static_cast<std::uint16_t>(mParent.popupMenu->getTextEditorContents("Data Mask Size (height and width)").getIntValue());
-			mParent.dataMaskRenderer.setSize(mParent.vtSettings.dataMaskSize, mParent.vtSettings.dataMaskSize);
-			mParent.softKeyMaskRenderer.setTopLeftPosition(100 + mParent.vtSettings.dataMaskSize, 4 + juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight());
 
 			mParent.vtSettings.softKeys.columnCount = mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key columns").getIntValue();
 			mParent.vtSettings.softKeys.rowCount = mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key rows").getIntValue();
@@ -1237,8 +1209,6 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 			mParent.vtSettings.softKeys.keyWidth = mParent.popupMenu->getTextEditorContents("Soft Key Designator Width").getIntValue();
 			mParent.vtSettings.softKeys.keyHeight = mParent.popupMenu->getTextEditorContents("Soft Key Designator Height").getIntValue();
 			JuceManagedWorkingSetCache::set_softkey_mask_dimension_info(mParent.vtSettings.softKeys);
-
-			mParent.softKeyMaskRenderer.setSize(mParent.vtSettings.softKeys.total_width(), mParent.vtSettings.dataMaskSize);
 
 			mParent.vtNumber = mParent.popupMenu->getTextEditorContents("VT number").getIntValue();
 			if (mParent.vtNumber > 32)
@@ -1386,7 +1356,7 @@ void ServerMainComponent::stop_can_interface()
 	isobus::CANHardwareInterface::assign_can_channel_frame_handler(0, canDriver);
 #endif
 
-	dataMaskRenderer.set_has_started(false);
+	screen.dataMaskRenderer.set_has_started(false);
 	hasStartBeenCalled = false;
 }
 
@@ -1432,7 +1402,7 @@ void ServerMainComponent::start_can_interface()
 	canLog.register_can_listeners();
 
 	bool started = isobus::CANHardwareInterface::start();
-	dataMaskRenderer.set_has_started(true);
+	screen.dataMaskRenderer.set_has_started(true);
 	hasStartBeenCalled = true;
 
 	if (!started)
@@ -1609,8 +1579,6 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 			if (!child.getProperty("DataMaskRenderAreaSize").isVoid())
 			{
 				vtSettings.dataMaskSize = static_cast<std::uint16_t>(static_cast<int>(child.getProperty("DataMaskRenderAreaSize")));
-				dataMaskRenderer.setSize(vtSettings.dataMaskSize, vtSettings.dataMaskSize);
-				softKeyMaskRenderer.setSize(vtSettings.softKeys.total_width(), vtSettings.dataMaskSize);
 			}
 #ifdef JUCE_WINDOWS
 			if (!child.getProperty("TouCANSerial").isVoid())
@@ -1640,7 +1608,6 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 				isobus::CANStackLogger::warn("Socket CAN interface name not yet configured. Using default of \"can0\"");
 			}
 #endif
-			softKeyMaskRenderer.setTopLeftPosition(100 + dataMaskRenderer.getWidth(), 4 + juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight());
 			JuceManagedWorkingSetCache::set_softkey_mask_dimension_info(vtSettings.softKeys);
 		}
 		else if (Identifier("Logging") == child.getType())
@@ -2085,12 +2052,7 @@ ServerMainComponent::ScreenCaptureResult ServerMainComponent::screen_capture(std
 		return { error, 0 };
 	}
 
-	Image image(Image::PixelFormat::ARGB, dataMaskRenderer.getWidth() + softKeyMaskRenderer.getWidth(), dataMaskRenderer.getHeight(), true);
-	Graphics g(image);
-	paint(g);
-	juce::AffineTransform t;
-	g.addTransform(t.translated(-dataMaskRenderer.getX(), -dataMaskRenderer.getY()));
-	paintEntireComponent(g, false);
+	const auto image = screen.capture_masks();
 
 	PNGImageFormat pngFormat;
 	std::unique_ptr<FileOutputStream> stream(saveFile.createOutputStream());

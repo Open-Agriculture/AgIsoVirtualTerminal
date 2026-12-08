@@ -127,16 +127,11 @@ void SoftKeyMaskRenderAreaComponent::update_page_bar(int pageCount)
 
 void SoftKeyMaskRenderAreaComponent::paint(Graphics &g)
 {
-	paint_area(g, getLocalBounds(), getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId), nullptr != parentWorkingSet);
-}
+	g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
 
-void SoftKeyMaskRenderAreaComponent::paint_area(Graphics &g, juce::Rectangle<int> bounds, Colour background, bool hasWorkingSet)
-{
-	g.fillAll(background);
-
-	if (hasWorkingSet)
+	if (nullptr != parentWorkingSet)
 	{
-		g.drawRect(bounds, 1);
+		g.drawRect(0, 0, getWidth(), getHeight(), 1);
 	}
 }
 

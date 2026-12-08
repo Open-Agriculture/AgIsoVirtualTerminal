@@ -13,15 +13,13 @@
 #include "ASCIILogFile.hpp"
 #include "CollapsedButton.hpp"
 #include "ConfigureHardwareWindow.hpp"
-#include "DataMaskRenderAreaComponent.hpp"
 #include "DiagnosticsWindow.hpp"
 #include "LoggerComponent.hpp"
+#include "ScreenComponent.hpp"
 #include "SoftKeyMaskComponent.hpp"
-#include "SoftKeyMaskRenderAreaComponent.hpp"
 #include "UpdateChecker.hpp"
 #include "VTCore.hpp"
 #include "VT_NumberComponent.hpp"
-#include "WorkingSetSelectorComponent.hpp"
 #include "isobus/isobus/isobus_diagnostic_protocol.hpp"
 #include "isobus/isobus/isobus_time_date_interface.hpp"
 
@@ -227,9 +225,7 @@ private:
 
 	juce::ApplicationCommandManager mCommandManager;
 	UpdateChecker updateChecker;
-	WorkingSetSelectorComponent workingSetSelector;
-	DataMaskRenderAreaComponent dataMaskRenderer;
-	SoftKeyMaskRenderAreaComponent softKeyMaskRenderer;
+	ScreenComponent screen;
 	MenuBarComponent menuBar;
 	LoggerComponent logger;
 	Viewport loggerViewport;
