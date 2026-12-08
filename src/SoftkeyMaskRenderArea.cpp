@@ -5,12 +5,12 @@
 *******************************************************************************/
 #include "FocusFrame.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
-#include "ServerMainComponent.hpp"
 #include "SoftKeyMaskRenderAreaComponent.hpp"
+#include "VTCore.hpp"
 
 #include <algorithm>
 
-SoftKeyMaskRenderAreaComponent::SoftKeyMaskRenderAreaComponent(ServerMainComponent &parentServer) :
+SoftKeyMaskRenderAreaComponent::SoftKeyMaskRenderAreaComponent(VTCore &parentServer) :
   ownerServer(parentServer)
 {
 	pageBar.onPageChange = [this](int delta) { change_page(delta); };
@@ -218,7 +218,8 @@ void SoftKeyMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 
 				for (int slot = 0; slot < keyDimensions.key_count(); slot++)
 				{
-					const auto keyBounds = juce::Rectangle<int>(keyDimensions.keyWidth, keyDimensions.keyHeight).withPosition(keyDimensions.key_position(slot));
+					const auto position = keyDimensions.key_position(slot);
+					const auto keyBounds = juce::Rectangle<int>(keyDimensions.keyWidth, keyDimensions.keyHeight).withPosition(position.x, position.y);
 
 					if (keyBounds.contains(relativeEvent.getMouseDownPosition()))
 					{
