@@ -31,6 +31,11 @@ AgISOVirtualTerminalApplication::MainWindow::MainWindow(juce::String name,
 #else
 	canDrivers.push_back(nullptr);
 #endif
+#ifdef ISOBUS_WINDOWSKVASERCANLIB_AVAILABLE
+	canDrivers.push_back(std::make_shared<isobus::KvaserCANlibWindowsPlugin>());
+#else
+	canDrivers.push_back(nullptr);
+#endif
 #elif defined(JUCE_MAC)
 	canDrivers.push_back(std::make_shared<isobus::MacCANPCANPlugin>(PCAN_USBBUS1));
 #else
