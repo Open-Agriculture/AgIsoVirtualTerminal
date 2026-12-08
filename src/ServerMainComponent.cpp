@@ -7,6 +7,10 @@
 
 #include "ASCIILogFile.hpp"
 
+#ifdef ISOBUS_WINDOWSKVASERCANLIB_AVAILABLE
+#include "isobus/hardware_integration/kvaser_canlib_windows_plugin.hpp"
+#endif
+
 #if JUCE_WINDOWS
 extern "C" __declspec(dllimport) int __stdcall DestroyCaret(void);
 #endif
@@ -1401,6 +1405,11 @@ void ServerMainComponent::stop_can_interface_with_alert(const String &title)
 	}
 
 	stop_can_interface();
+	show_can_alert(title, reason);
+}
+
+void ServerMainComponent::show_can_alert(const String &title, const std::string &reason)
+{
 	isobus::CANStackLogger::error(reason.empty() ? title.toStdString() : title.toStdString() + ": " + reason);
 	AlertWindow::showAsync(MessageBoxOptions()
 	                         .withIconType(MessageBoxIconType::WarningIcon)
@@ -1413,6 +1422,12 @@ void ServerMainComponent::stop_can_interface_with_alert(const String &title)
 void ServerMainComponent::start_can_interface()
 {
 	isobus::CANStackLogger::info("Starting CAN interface");
+
+	if (!select_first_kvaser_device())
+	{
+		show_can_alert(NEEDS_TRANS("Could not start the CAN interface"), TRANS("No Kvaser device is connected").toStdString());
+		return;
+	}
 
 	// CANHardwareInterface::stop() removes every listener, so they are added again on each start
 	isobus::CANHardwareInterface::get_periodic_update_event_dispatcher().add_listener([this]() {
@@ -1428,6 +1443,31 @@ void ServerMainComponent::start_can_interface()
 	{
 		stop_can_interface_with_alert(NEEDS_TRANS("Could not start the CAN interface"));
 	}
+}
+
+bool ServerMainComponent::select_first_kvaser_device()
+{
+#ifdef ISOBUS_WINDOWSKVASERCANLIB_AVAILABLE
+	auto kvaserDriver = std::dynamic_pointer_cast<isobus::KvaserCANlibWindowsPlugin>(isobus::CANHardwareInterface::get_assigned_can_channel_frame_handler(0));
+
+	// Without CANlib, open() fails and says that the Kvaser driver isn't installed
+	if ((nullptr != kvaserDriver) && isobus::KvaserCANlibWindowsPlugin::is_canlib_available())
+	{
+		// CANlib numbers the channels again when devices are plugged in or removed, so they are listed at every start.
+		// Kvaser's virtual channels come first and have no serial, so they are skipped: without a device, opening
+		// channel 0 would start the VT on a virtual bus instead of telling the user.
+		for (const auto &device : isobus::KvaserCANlibWindowsPlugin::get_available_devices())
+		{
+			if (!device.serial.empty())
+			{
+				kvaserDriver->reconfigure(std::stoi(device.name), kvaserDriver->get_bitrate());
+				return true;
+			}
+		}
+		return false;
+	}
+#endif
+	return true;
 }
 
 void ServerMainComponent::configure_diagnostic_protocol()

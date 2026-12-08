@@ -62,6 +62,7 @@
     "Metric": "Métrique",
     "No": "Non",
     "No CAN hardware has been configured yet! Before you start the VT for the first time, select which CAN driver to use in the \"configure\" menu.": "Aucun matériel CAN n’a encore été configuré ! Avant de démarrer le VT pour la première fois, sélectionnez le pilote CAN à utiliser dans le menu « configurer ».",
+    "No Kvaser device is connected": "Aucun périphérique Kvaser n’est connecté",
     "No Updates Available": "Aucune mise à jour disponible",
     "No Working Sets Are Active": "Aucun travail n’est actif",
     "No active DTCs": "Aucun DTC actif",

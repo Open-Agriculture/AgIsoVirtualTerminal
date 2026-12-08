@@ -215,6 +215,15 @@ private:
 	/// @param[in] title The title of the alert
 	void stop_can_interface_with_alert(const String &title);
 
+	/// @brief Logs a CAN interface problem and shows it in an alert
+	/// @param[in] title The title of the alert
+	/// @param[in] reason The details, or an empty string to tell the user to check the CAN hardware
+	void show_can_alert(const String &title, const std::string &reason);
+
+	/// @brief If Kvaser is the driver in use, points it at the first connected Kvaser device
+	/// @returns `false` if Kvaser is the driver in use and no Kvaser device is connected, otherwise `true`
+	bool select_first_kvaser_device();
+
 	/// @brief Starts the CAN interface, and stops it again with an alert if a channel could not be opened
 	void start_can_interface();
 
