@@ -668,6 +668,43 @@ TEST_F(VTCoreBusTests, SelectingAnotherWorkingSetShowsItsMask)
 	EXPECT_EQ(1U, window.count("update_ack_button_visibility"));
 }
 
+// Both pools use Data Mask 1000, with different macros, so a mask looked up in the wrong pool shows
+TEST_F(VTCoreBusTests, SwitchingWorkingSetsHidesAndShowsTheMasksOfTheirOwnPools)
+{
+	// clang-format off
+	const Bytes hiddenPool = {
+		// Working Set 0: selectable, active mask 1000
+		0x00, 0x00, 0x00, 0x00, 0x01, 0xE8, 0x03, 0x00, 0x00, 0x00,
+		// Data Mask 1000: On Hide runs macro 10
+		0xE8, 0x03, 0x01, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x04, 0x0A,
+		// Macro 10: background colour of Data Mask 1000 to 5
+		0x0A, 0x00, 0x1C, 0x08, 0x00, 0xA7, 0xE8, 0x03, 0x05, 0xFF, 0xFF, 0xFF, 0xFF
+	};
+	const Bytes shownPool = {
+		// Working Set 0: selectable, active mask 1000
+		0x00, 0x00, 0x00, 0x00, 0x01, 0xE8, 0x03, 0x00, 0x00, 0x00,
+		// Data Mask 1000: On Hide runs macro 20, On Show macro 21
+		0xE8, 0x03, 0x01, 0x00, 0xFF, 0xFF, 0x00, 0x02, 0x04, 0x14, 0x03, 0x15,
+		// Macro 20: background colour of Data Mask 1000 to 6
+		0x14, 0x00, 0x1C, 0x08, 0x00, 0xA7, 0xE8, 0x03, 0x06, 0xFF, 0xFF, 0xFF, 0xFF,
+		// Macro 21: background colour of Data Mask 1000 to 7
+		0x15, 0x00, 0x1C, 0x08, 0x00, 0xA7, 0xE8, 0x03, 0x07, 0xFF, 0xFF, 0xFF, 0xFF
+	};
+	// clang-format on
+	const auto first = connect_client(0x36, hiddenPool);
+	const auto second = connect_client(0x37, shownPool);
+	ASSERT_NE(nullptr, first);
+	ASSERT_NE(nullptr, second);
+	ASSERT_EQ(first, core.get_active_working_set());
+	const auto index = std::find(window.drawnWorkingSets.begin(), window.drawnWorkingSets.end(), second) - window.drawnWorkingSets.begin();
+
+	core.change_selected_working_set(static_cast<std::uint8_t>(index));
+
+	EXPECT_EQ(second, core.get_active_working_set());
+	EXPECT_EQ(5, first->get_object_by_id(1000)->get_background_color());
+	EXPECT_EQ(7, second->get_object_by_id(1000)->get_background_color());
+}
+
 TEST_F(VTCoreBusTests, ChangingTheShownSoftKeyMaskRedrawsTheSoftKeys)
 {
 	const auto workingSet = connect_client(0x38);

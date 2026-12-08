@@ -292,11 +292,15 @@ void VTCore::change_selected_working_set(std::uint8_t index)
 	     can_show_alarm(managedWorkingSetList.at(index))))
 	{
 		const auto &ws = managedWorkingSetList.at(index);
+		const bool workingSetChanged = (activeWorkingSetMasterAddress != ws->get_control_function()->get_address());
 
-		if ((activeWorkingSetMasterAddress != ws->get_control_function()->get_address()) && (nullptr != activeWorkingSet))
+		if (workingSetChanged && (nullptr != activeWorkingSet))
 		{
+			// The hidden mask belongs to the working set being left
+			const auto hiddenMask = activeWorkingSet->get_object_by_id(activeWorkingSetDataMaskObjectID);
 			process_macro(activeWorkingSet->get_working_set_object(), isobus::EventID::OnDeactivate, isobus::VirtualTerminalObjectType::WorkingSet, activeWorkingSet);
-			process_macro(ws->get_object_by_id(std::static_pointer_cast<isobus::WorkingSet>(ws->get_working_set_object())->get_active_mask()), isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::DataMask, activeWorkingSet);
+			process_macro(hiddenMask, isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::DataMask, activeWorkingSet);
+			process_macro(hiddenMask, isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::AlarmMask, activeWorkingSet);
 		}
 
 		activeWorkingSetMasterAddress = ws->get_control_function()->get_address();
@@ -321,10 +325,13 @@ void VTCore::change_selected_working_set(std::uint8_t index)
 
 		report_status();
 
-		if (!maskChangedByActivate && (previousActiveMask != activeWorkingSetDataMaskObjectID))
+		if (!maskChangedByActivate && (workingSetChanged || (previousActiveMask != activeWorkingSetDataMaskObjectID)))
 		{
-			process_macro(ws->get_object_by_id(previousActiveMask), isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::DataMask, ws);
-			process_macro(ws->get_object_by_id(previousActiveMask), isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::AlarmMask, ws);
+			if (!workingSetChanged)
+			{
+				process_macro(ws->get_object_by_id(previousActiveMask), isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::DataMask, ws);
+				process_macro(ws->get_object_by_id(previousActiveMask), isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::AlarmMask, ws);
+			}
 			process_macro(ws->get_object_by_id(activeWorkingSetDataMaskObjectID), isobus::EventID::OnShow, isobus::VirtualTerminalObjectType::DataMask, ws);
 			process_macro(ws->get_object_by_id(activeWorkingSetDataMaskObjectID), isobus::EventID::OnShow, isobus::VirtualTerminalObjectType::AlarmMask, ws);
 		}
