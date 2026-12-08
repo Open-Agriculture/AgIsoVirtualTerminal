@@ -208,6 +208,12 @@ void ServerMainComponent::update_ack_button_visibility()
 	screen.workingSetSelector.set_ack_button_visible(showAckButton && core.is_active_alarm_mask());
 }
 
+void ServerMainComponent::apply_soft_key_layout(int columns, int rows)
+{
+	vtSettings.set_soft_key_layout(columns, rows);
+	JuceManagedWorkingSetCache::set_softkey_mask_dimension_info(vtSettings.softKeys);
+}
+
 void ServerMainComponent::set_alarm_sound(isobus::AlarmMask::AcousticSignal signal)
 {
 	alarmTransport.setSource(nullptr);
@@ -1191,8 +1197,10 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 		{
 			auto version = mParent.popupMenu->getComboBoxComponent("Version")->getSelectedItemIndex() + 2;
 			mParent.vtSettings.version = get_version_from_setting(version);
+			mParent.apply_soft_key_layout(mParent.vtSettings.softKeys.columnCount, mParent.vtSettings.softKeys.rowCount);
 
 			mParent.save_settings();
+			mParent.repaint_data_and_soft_key_mask();
 		}
 		break;
 
@@ -1200,12 +1208,10 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 		{
 			mParent.vtSettings.dataMaskSize = static_cast<std::uint16_t>(mParent.popupMenu->getTextEditorContents("Data Mask Size (height and width)").getIntValue());
 
-			mParent.vtSettings.set_soft_key_layout(mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key columns").getIntValue(),
-			                                       mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key rows").getIntValue());
-
 			mParent.vtSettings.softKeys.keyWidth = mParent.popupMenu->getTextEditorContents("Soft Key Designator Width").getIntValue();
 			mParent.vtSettings.softKeys.keyHeight = mParent.popupMenu->getTextEditorContents("Soft Key Designator Height").getIntValue();
-			JuceManagedWorkingSetCache::set_softkey_mask_dimension_info(mParent.vtSettings.softKeys);
+			mParent.apply_soft_key_layout(mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key columns").getIntValue(),
+			                              mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key rows").getIntValue());
 
 			mParent.vtNumber = mParent.popupMenu->getTextEditorContents("VT number").getIntValue();
 			if (mParent.vtNumber > 32)
@@ -1706,6 +1712,8 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 		child = settings->getChild(index);
 	}
 
+	// Older settings can hold fewer keys than the version needs
+	apply_soft_key_layout(vtSettings.softKeys.columnCount, vtSettings.softKeys.rowCount);
 	update_ack_button_visibility();
 
 	if (!autostart)

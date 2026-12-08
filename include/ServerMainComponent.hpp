@@ -185,6 +185,9 @@ private:
 
 	void check_load_settings(std::shared_ptr<ValueTree> settings);
 
+	/// @brief Sets the physical soft key layout, fitted to the VT version
+	void apply_soft_key_layout(int columns, int rows);
+
 	/// @brief Fills in the ISO 11783-12 identification messages and functionalities
 	void configure_diagnostic_protocol();
 
