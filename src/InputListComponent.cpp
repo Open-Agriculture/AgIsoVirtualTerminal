@@ -30,15 +30,14 @@ void InputListComponent::paintOverChildren(Graphics &g)
 	else if (get_number_children() > 0)
 	{
 		// Add a chevron and an outline to show that this input has choices
-		const float width = static_cast<float>(getWidth());
-		const float height = static_cast<float>(getHeight());
+		const auto area = get_marker_area();
 		const auto dark = Colour(0xff303030);
-		const float half = std::min({ 5.0f, width / 8.0f, (height - 4.0f) / 2.0f });
+		const float half = std::min({ 5.0f, area.getWidth() / 8.0f, (area.getHeight() - 4.0f) / 2.0f });
 
 		if (half >= 2.5f)
 		{
-			const float centreX = width - half - 5.0f;
-			const float centreY = height / 2.0f;
+			const float centreX = area.getRight() - half - 5.0f;
+			const float centreY = area.getCentreY();
 			const float drop = half * 0.6f;
 			Path chevron;
 			chevron.startNewSubPath(centreX - half, centreY - drop);
@@ -50,8 +49,25 @@ void InputListComponent::paintOverChildren(Graphics &g)
 			g.strokePath(chevron, PathStrokeType(2.0f, PathStrokeType::curved, PathStrokeType::rounded));
 		}
 		g.setColour(dark.withAlpha(0.7f));
-		g.drawRoundedRectangle(0.75f, 0.75f, width - 1.5f, height - 1.5f, 3.0f, 1.5f);
+		g.drawRoundedRectangle(area.reduced(0.75f), 3.0f, 1.5f);
 	}
+}
+
+juce::Rectangle<float> InputListComponent::get_marker_area() const
+{
+	// Full list width, but only as tall as the shown item
+	auto area = getLocalBounds();
+
+	if (nullptr != childComponent)
+	{
+		const auto itemArea = area.getIntersection(childComponent->getBounds());
+
+		if (!itemArea.isEmpty())
+		{
+			area = area.withTop(itemArea.getY()).withBottom(itemArea.getBottom());
+		}
+	}
+	return area.toFloat();
 }
 
 void InputListComponent::onChanged(bool initial)
