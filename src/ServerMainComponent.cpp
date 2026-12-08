@@ -26,6 +26,7 @@
 #endif
 #include "isobus/isobus/can_stack_logger.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <fstream>
@@ -1199,12 +1200,8 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 		{
 			mParent.vtSettings.dataMaskSize = static_cast<std::uint16_t>(mParent.popupMenu->getTextEditorContents("Data Mask Size (height and width)").getIntValue());
 
-			mParent.vtSettings.softKeys.columnCount = mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key columns").getIntValue();
-			mParent.vtSettings.softKeys.rowCount = mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key rows").getIntValue();
-			if (mParent.core.get_number_of_physical_soft_keys() != mParent.vtSettings.softKeys.key_count())
-			{
-				mParent.vtSettings.softKeys.rowCount = (mParent.core.get_number_of_physical_soft_keys() / mParent.vtSettings.softKeys.columnCount);
-			}
+			mParent.vtSettings.set_soft_key_layout(mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key columns").getIntValue(),
+			                                       mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key rows").getIntValue());
 
 			mParent.vtSettings.softKeys.keyWidth = mParent.popupMenu->getTextEditorContents("Soft Key Designator Width").getIntValue();
 			mParent.vtSettings.softKeys.keyHeight = mParent.popupMenu->getTextEditorContents("Soft Key Designator Height").getIntValue();
@@ -1570,11 +1567,11 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 			}
 			if (!child.getProperty("SoftkeyColumnCount").isVoid())
 			{
-				vtSettings.softKeys.columnCount = static_cast<std::uint16_t>(static_cast<int>(child.getProperty("SoftkeyColumnCount")));
+				vtSettings.softKeys.columnCount = std::max(1, static_cast<int>(child.getProperty("SoftkeyColumnCount")));
 			}
 			if (!child.getProperty("SoftkeyRowCount").isVoid())
 			{
-				vtSettings.softKeys.rowCount = static_cast<std::uint16_t>(static_cast<int>(child.getProperty("SoftkeyRowCount")));
+				vtSettings.softKeys.rowCount = std::max(1, static_cast<int>(child.getProperty("SoftkeyRowCount")));
 			}
 			if (!child.getProperty("DataMaskRenderAreaSize").isVoid())
 			{
