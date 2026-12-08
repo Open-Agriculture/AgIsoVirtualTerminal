@@ -5,6 +5,8 @@
 *******************************************************************************/
 #include "VTSettings.hpp"
 
+#include <algorithm>
+
 std::uint8_t VTSettings::get_soft_key_descriptor_x_pixel_width() const
 {
 	std::uint8_t retVal = 32;
@@ -79,6 +81,19 @@ std::uint8_t VTSettings::get_physical_soft_key_rows() const
 std::uint8_t VTSettings::get_physical_soft_key_columns() const
 {
 	return softKeys.columnCount < 1 ? 1 : softKeys.columnCount;
+}
+
+void VTSettings::set_soft_key_layout(int columns, int rows)
+{
+	softKeys.columnCount = std::max(1, columns);
+	softKeys.rowCount = std::max(1, rows);
+
+	const int physicalKeys = get_number_of_physical_soft_keys();
+
+	if (softKeys.key_count() < physicalKeys)
+	{
+		softKeys.rowCount = (physicalKeys + softKeys.columnCount - 1) / softKeys.columnCount;
+	}
 }
 
 std::uint16_t VTSettings::get_data_mask_area_size() const

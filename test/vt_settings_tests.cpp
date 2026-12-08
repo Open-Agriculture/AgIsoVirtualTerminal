@@ -122,3 +122,40 @@ TEST_F(VTSettingsTests, EmptyLayoutReportsOneRowAndColumn)
 	EXPECT_EQ(1, settings.get_physical_soft_key_rows());
 	EXPECT_EQ(1, settings.get_physical_soft_key_columns());
 }
+
+TEST_F(VTSettingsTests, ZeroColumnsAndRowsBecomeOne)
+{
+	settings.version = isobus::VirtualTerminalBase::VTVersion::Version3;
+	settings.set_soft_key_layout(0, 0);
+
+	EXPECT_EQ(1, settings.softKeys.columnCount);
+	EXPECT_EQ(1, settings.softKeys.rowCount);
+}
+
+TEST_F(VTSettingsTests, ZeroColumnsOnVersion4HoldSixKeys)
+{
+	settings.version = isobus::VirtualTerminalBase::VTVersion::Version4;
+	settings.set_soft_key_layout(0, 0);
+
+	EXPECT_EQ(1, settings.softKeys.columnCount);
+	EXPECT_EQ(6, settings.softKeys.rowCount);
+}
+
+TEST_F(VTSettingsTests, Version4AddsRowsToHoldSixKeys)
+{
+	settings.version = isobus::VirtualTerminalBase::VTVersion::Version4;
+	settings.set_soft_key_layout(4, 1);
+
+	EXPECT_EQ(4, settings.softKeys.columnCount);
+	EXPECT_EQ(2, settings.softKeys.rowCount);
+	EXPECT_EQ(8, settings.get_number_of_physical_soft_keys());
+}
+
+TEST_F(VTSettingsTests, LayoutWithEnoughKeysIsKept)
+{
+	settings.version = isobus::VirtualTerminalBase::VTVersion::Version5;
+	settings.set_soft_key_layout(2, 6);
+
+	EXPECT_EQ(2, settings.softKeys.columnCount);
+	EXPECT_EQ(6, settings.softKeys.rowCount);
+}
