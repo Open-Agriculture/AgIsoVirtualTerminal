@@ -8,13 +8,13 @@
 
 #include "JuceManagedWorkingSetCache.hpp"
 #include "KeyComponent.hpp"
-#include "Main.hpp"
 #include "PictureGraphicComponent.hpp"
 #include "SoftKeyMaskComponent.hpp"
 #include "SoftKeyMaskRenderAreaComponent.hpp"
 #include "SoftKeyPageBar.hpp"
 #include "WorkingSetComponent.hpp"
 #include "WorkingSetSelectorComponent.hpp"
+#include "git.h"
 
 #include "isobus/isobus/can_stack_logger.hpp"
 #include "isobus/isobus/isobus_virtual_terminal_objects.hpp"
@@ -905,7 +905,8 @@ private:
 		manifest->setProperty("known_issues", Array<var>());
 		manifest->setProperty("pool_sha256", input.sha256.isEmpty() ? var() : var(input.sha256));
 		manifest->setProperty("pool_size", static_cast<int64>(input.data.getSize()));
-		manifest->setProperty("vt_commit", String(AgISOVirtualTerminalApplication::getApplicationBuildInfo()));
+		const std::string gitDescribe(git::Describe());
+		manifest->setProperty("vt_commit", gitDescribe.empty() ? String(ProjectInfo::versionString) : String(gitDescribe + (git::AnyUncommittedChanges() ? "-dirty" : "")));
 		manifest->setProperty("render_settings", describe_settings());
 		manifest->setProperty("load", load.get());
 		manifest->setProperty("images", images);

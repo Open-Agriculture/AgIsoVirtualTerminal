@@ -11,10 +11,6 @@
 #include "isobus/hardware_integration/kvaser_canlib_windows_plugin.hpp"
 #endif
 
-#if JUCE_WINDOWS
-extern "C" __declspec(dllimport) int __stdcall DestroyCaret(void);
-#endif
-
 #include "AckSettingsWindow.hpp"
 #include "AlarmMaskAudio.h"
 #include "IndentedToggleButton.hpp"
@@ -1302,7 +1298,7 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 	mParent.popupMenu.reset();
 
 	// These dialogs carry text fields, so the caret has to be dealt with explicitly
-	ServerMainComponent::release_text_input_focus();
+	DataMaskRenderAreaComponent::release_text_input_focus();
 }
 
 ServerMainComponent::VTVersion ServerMainComponent::get_version_from_setting(std::uint8_t aVersion)
@@ -2182,18 +2178,6 @@ void ServerMainComponent::apply_window_size_limits()
 double ServerMainComponent::working_set_selector_scale() const
 {
 	return juce::jmax(MINIMUM_WORKING_SET_SELECTOR_SCALE, display_scale());
-}
-
-void ServerMainComponent::release_text_input_focus()
-{
-	juce::Component::unfocusAllComponents();
-
-#if JUCE_WINDOWS
-	// Declared here rather than pulling in windows.h, which does not mix well with the JUCE
-	// headers. DestroyCaret works on the calling thread's caret and harmlessly reports failure
-	// when there is none.
-	DestroyCaret();
-#endif
 }
 
 void ServerMainComponent::clear_iso_data()

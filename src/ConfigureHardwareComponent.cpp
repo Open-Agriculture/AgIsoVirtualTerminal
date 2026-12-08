@@ -6,6 +6,7 @@
 #include "ConfigureHardwareComponent.hpp"
 
 #include "ConfigureHardwareWindow.hpp"
+#include "DataMaskRenderAreaComponent.hpp"
 #include "ServerMainComponent.hpp"
 #include "isobus/isobus/can_stack_logger.hpp"
 #include "isobus/utility/to_string.hpp"
@@ -97,7 +98,7 @@ ConfigureHardwareComponent::ConfigureHardwareComponent(ConfigureHardwareWindow &
 		parent.exitModalState(1);
 		parent.setVisible(false);
 		// The dialog is hidden rather than destroyed, so its text caret would otherwise outlive it
-		parent.parentServer.release_text_input_focus();
+		DataMaskRenderAreaComponent::release_text_input_focus();
 	};
 }
 

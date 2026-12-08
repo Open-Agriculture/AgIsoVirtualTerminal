@@ -106,9 +106,9 @@ juce_add_binary_data(
 
 add_subdirectory(core)
 
-set(AGISOVT_SOURCES
-    "src/ApplicationBuildInfo.cpp"
-    "src/ServerMainComponent.cpp"
+# vt-render compiles only these, so none of them may reach the app's windows,
+# logger or settings: VtRender fails to link if one does.
+set(AGISOVT_RENDER_SOURCES
     "src/DataMaskComponent.cpp"
     "src/WorkingSetSelectorComponent.cpp"
     "src/WorkingSetLoadingIndicatorComponent.cpp"
@@ -130,9 +130,6 @@ set(AGISOVT_SOURCES
     "src/SoftKeyMaskComponent.cpp"
     "src/OutputMeterComponent.cpp"
     "src/InputBooleanComponent.cpp"
-    "src/LoggerComponent.cpp"
-    "src/DiagnosticsComponent.cpp"
-    "src/DiagnosticsWindow.cpp"
     "src/InputNumberComponent.cpp"
     "src/OutputEllipseComponent.cpp"
     "src/OutputLineComponent.cpp"
@@ -141,28 +138,37 @@ set(AGISOVT_SOURCES
     "src/OutputPolygonComponent.cpp"
     "src/InputStringComponent.cpp"
     "src/NumberComponent.cpp"
-    "src/AlarmMaskAudio.cpp"
     "src/NumericKeypadComponent.cpp"
     "src/TouchInputListMenu.cpp"
     "src/AppImages.cpp"
-    "src/ASCIILogFile.cpp"
-    "src/ConfigureHardwareWindow.cpp"
-    "src/ConfigureHardwareComponent.cpp"
     "src/StringEncodingConversions.cpp"
     "src/InputListComponent.cpp"
     "src/OutputListComponent.cpp"
     "src/FocusFrame.cpp"
+    "src/TextDrawingComponent.cpp"
+    "src/StringDrawingComponent.cpp"
+    "src/InputStringFilter.cpp")
+
+set(AGISOVT_APP_SOURCES
+    "src/ApplicationBuildInfo.cpp"
+    "src/ServerMainComponent.cpp"
+    "src/LoggerComponent.cpp"
+    "src/DiagnosticsComponent.cpp"
+    "src/DiagnosticsWindow.cpp"
+    "src/AlarmMaskAudio.cpp"
+    "src/ASCIILogFile.cpp"
+    "src/ConfigureHardwareWindow.cpp"
+    "src/ConfigureHardwareComponent.cpp"
     "src/AckSettingsWindow.cpp"
     "src/Settings.cpp"
     "src/UpdateChecker.cpp"
     "src/IndentedToggleButton.cpp"
     "src/VT_NumberComponent.cpp"
-    "src/TextDrawingComponent.cpp"
-    "src/StringDrawingComponent.cpp"
-    "src/InputStringFilter.cpp"
     "src/UILanguage.cpp"
     "src/CollapsedButton.cpp")
-target_sources(AgISOVirtualTerminal PRIVATE src/Main.cpp ${AGISOVT_SOURCES})
+target_sources(
+  AgISOVirtualTerminal PRIVATE src/Main.cpp ${AGISOVT_RENDER_SOURCES}
+                               ${AGISOVT_APP_SOURCES})
 
 target_include_directories(AgISOVirtualTerminal
                            PRIVATE ${CMAKE_CURRENT_LIST_DIR}/include)
@@ -192,15 +198,12 @@ if(AGISOVT_BUILD_POOL_RENDERER)
                      JUCE_USE_XINERAMA=0)
   juce_generate_juce_header(VtRender)
   target_sources(VtRender PRIVATE tools/vt-render/vt_render.cpp
-                                  ${AGISOVT_SOURCES})
+                                  ${AGISOVT_RENDER_SOURCES})
   target_include_directories(VtRender PRIVATE ${CMAKE_CURRENT_LIST_DIR}/include)
   target_link_libraries(
     VtRender
-    PRIVATE juce::juce_audio_basics
-            juce::juce_audio_utils
-            juce::juce_gui_extra
+    PRIVATE juce::juce_gui_extra
             juce::juce_cryptography
-            AgISOVTTranslations
             AgISOVTCore
             isobus::Isobus
             isobus::HardwareIntegration
