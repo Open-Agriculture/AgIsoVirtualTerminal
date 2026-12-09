@@ -6,11 +6,11 @@
 
 *The experimental free and open-source ISOBUS virtual terminal for everyone - from hobbyists to industry!*
 
-[Issues & Suggestions](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/issues) | [Help translate](https://hosted.weblate.org/projects/agisovirtualterminal/) | [Discussions](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/discussions) | [Discord](https://discord.gg/uU2XMVUD4b) | [Telegram](https://t.me/+kzd4-9Je5bo1ZDg6)
+[Issues & Suggestions](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/issues) | [Help translate](https://hosted.weblate.org/engage/agisovirtualterminal/) | [Discussions](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/discussions) | [Discord](https://discord.gg/uU2XMVUD4b) | [Telegram](https://t.me/+kzd4-9Je5bo1ZDg6)
 
 [![Last Commit](https://img.shields.io/github/last-commit/Open-Agriculture/AgIsoVirtualTerminal?display_timestamp=committer)](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/commits/main)
 [![License](https://img.shields.io/github/license/Open-Agriculture/AgIsoVirtualTerminal)](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/blob/main/LICENSE)
-[![Translation status](https://hosted.weblate.org/widget/agisovirtualterminal/svg-badge.svg)](https://hosted.weblate.org/projects/agisovirtualterminal/)
+[![Translation status](https://hosted.weblate.org/widget/agisovirtualterminal/svg-badge.svg)](https://hosted.weblate.org/engage/agisovirtualterminal/)
 
 ⭐ Using AgIsoVirtualTerminal? [Tell us how in the AgIsoStack++ discussion](https://github.com/Open-Agriculture/AgIsoStack-plus-plus/discussions/1035), and give it a star if it is useful for you!
 
@@ -86,7 +86,9 @@ Each implement shows up in the column on the left once it has uploaded its objec
 
 ### Translations
 
-The VT's menus and dialogs can be translated on [Weblate](https://hosted.weblate.org/projects/agisovirtualterminal/), no coding needed. Sign in, pick your language, and translate or review the texts.
+<a href="https://hosted.weblate.org/engage/agisovirtualterminal/"><img src="https://hosted.weblate.org/widget/agisovirtualterminal/open-graph.png" alt="Translation status"></a>
+
+The VT's menus and dialogs can be translated on [Weblate](https://hosted.weblate.org/engage/agisovirtualterminal/), no coding needed. Sign in, pick your language, and translate or review the texts.
 
 [![Translation status](https://hosted.weblate.org/widget/agisovirtualterminal/multi-auto.svg)](https://hosted.weblate.org/engage/agisovirtualterminal/)
 
