@@ -25,6 +25,7 @@
 #include "isobus/hardware_integration/socket_can_interface.hpp"
 #endif
 #include "isobus/isobus/can_stack_logger.hpp"
+#include "isobus/utility/system_timing.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -292,14 +293,19 @@ void ServerMainComponent::timerCallback()
 
 	if (hasStartBeenCalled && isInterfaceRunning && !isAdapterConnected)
 	{
-		stop_can_interface_with_alert(NEEDS_TRANS("The CAN interface stopped"));
+		start_reconnecting();
 		mCommandManager.commandStatusChanged();
 	}
+	else if (isReconnecting)
+	{
+		try_reconnect();
+	}
 
-	if ((isAdapterConnected != canAdapterConnected) || (isInterfaceRunning != canInterfaceRunning))
+	if ((isAdapterConnected != canAdapterConnected) || (isInterfaceRunning != canInterfaceRunning) || (isReconnecting != canReconnecting))
 	{
 		canAdapterConnected = isAdapterConnected;
 		canInterfaceRunning = isInterfaceRunning;
+		canReconnecting = isReconnecting;
 		repaint(getWidth() - CAN_STATUS_INDICATOR_WIDTH, 0, CAN_STATUS_INDICATOR_WIDTH, juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight());
 	}
 
@@ -355,7 +361,7 @@ void ServerMainComponent::paint(juce::Graphics &g)
 	auto statusColour = juce::Colours::grey;
 	juce::String statusText = TRANS("CAN Stopped");
 
-	if (canInterfaceRunning)
+	if (canInterfaceRunning || canReconnecting)
 	{
 		statusColour = canAdapterConnected ? juce::Colours::limegreen : juce::Colours::red;
 		statusText = canAdapterConnected ? TRANS("CAN Connected") : TRANS("CAN Disconnected");
@@ -525,13 +531,13 @@ void ServerMainComponent::getCommandInfo(juce::CommandID commandID, ApplicationC
 
 		case CommandIDs::ConfigureCANHardware:
 		{
-			result.setInfo(TRANS("Configure CAN Hardware"), TRANS("Selects which CAN hardware to connect to"), "Configure", hasStartBeenCalled ? ApplicationCommandInfo::CommandFlags::isDisabled : 0);
+			result.setInfo(TRANS("Configure CAN Hardware"), TRANS("Selects which CAN hardware to connect to"), "Configure", (hasStartBeenCalled || isReconnecting) ? ApplicationCommandInfo::CommandFlags::isDisabled : 0);
 		}
 		break;
 
 		case CommandIDs::StartStop:
 		{
-			result.setInfo(TRANS("Start/Stop"), TRANS("Starts or stops the CAN interface"), "Control", hasStartBeenCalled ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
+			result.setInfo(TRANS("Start/Stop"), TRANS("Starts or stops the CAN interface"), "Control", (hasStartBeenCalled || isReconnecting) ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
 		}
 		break;
 
@@ -839,7 +845,11 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 
 		case static_cast<int>(CommandIDs::StartStop):
 		{
-			if (hasStartBeenCalled)
+			if (isReconnecting)
+			{
+				stop_reconnecting();
+			}
+			else if (hasStartBeenCalled)
 			{
 				stop_can_interface();
 			}
@@ -1377,9 +1387,57 @@ void ServerMainComponent::stop_can_interface_with_alert(const String &title)
 	show_can_alert(title, reason);
 }
 
+void ServerMainComponent::start_reconnecting()
+{
+	auto canDriver = isobus::CANHardwareInterface::get_assigned_can_channel_frame_handler(0);
+	const std::string reason = (nullptr != canDriver) ? canDriver->get_last_error() : std::string();
+
+	isobus::CANStackLogger::warn(reason.empty() ? "The CAN adapter was lost, reconnecting" : "The CAN adapter was lost, reconnecting: " + reason);
+	stop_can_interface();
+	isReconnecting = true;
+	reconnectAttemptTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+	screen.dataMaskRenderer.set_has_started(true); // No "press Start" hint while reconnecting
+}
+
+void ServerMainComponent::try_reconnect()
+{
+	if (!isobus::SystemTiming::time_expired_ms(reconnectAttemptTimestamp_ms, RECONNECT_INTERVAL_MS))
+	{
+		return;
+	}
+	reconnectAttemptTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+	start_can_interface();
+
+	if (hasStartBeenCalled)
+	{
+		isReconnecting = false;
+		isobus::CANStackLogger::info("The CAN adapter is back, the CAN interface restarted");
+		mCommandManager.commandStatusChanged();
+	}
+	else
+	{
+		screen.dataMaskRenderer.set_has_started(true);
+	}
+}
+
+void ServerMainComponent::stop_reconnecting()
+{
+	isobus::CANStackLogger::info("Stopped reconnecting the CAN interface");
+	isReconnecting = false;
+	screen.dataMaskRenderer.set_has_started(false);
+}
+
 void ServerMainComponent::show_can_alert(const String &title, const std::string &reason)
 {
-	isobus::CANStackLogger::error(reason.empty() ? title.toStdString() : title.toStdString() + ": " + reason);
+	const std::string message = reason.empty() ? title.toStdString() : title.toStdString() + ": " + reason;
+
+	// A failed reconnect attempt is only logged
+	if (isReconnecting)
+	{
+		isobus::CANStackLogger::debug(message);
+		return;
+	}
+	isobus::CANStackLogger::error(message);
 	AlertWindow::showAsync(MessageBoxOptions()
 	                         .withIconType(MessageBoxIconType::WarningIcon)
 	                         .withTitle(TRANS(title))
