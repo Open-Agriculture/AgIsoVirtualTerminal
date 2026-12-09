@@ -5,6 +5,8 @@
 *******************************************************************************/
 #include "VTSettings.hpp"
 
+#include <algorithm>
+
 std::uint8_t VTSettings::get_soft_key_descriptor_x_pixel_width() const
 {
 	std::uint8_t retVal = 32;
@@ -33,21 +35,16 @@ std::uint8_t VTSettings::get_soft_key_descriptor_y_pixel_height() const
 
 std::uint8_t VTSettings::get_number_of_possible_virtual_soft_keys_in_soft_key_mask() const
 {
-	constexpr std::uint8_t MAX_VIRTUAL_SOFT_KEYS = 64;
-	std::uint8_t retVal = softKeys.key_count();
+	constexpr int MIN_VIRTUAL_SOFT_KEYS = 6;
+	constexpr int MAX_VIRTUAL_SOFT_KEYS = 64;
+	std::uint8_t retVal;
 
-	// Up to VT version 3 a Soft Key Mask holds from the number of physical Soft Keys up to 64 virtual ones, and from
+	// Up to VT version 3 a Soft Key Mask holds 6 to 64 virtual Soft Keys, at least the physical ones, and from
 	// version 4 exactly 64, so version 3 reporting 64 is valid for both
 	if (version < isobus::VirtualTerminalBase::VTVersion::Version3)
 	{
-		if (retVal > MAX_VIRTUAL_SOFT_KEYS)
-		{
-			retVal = MAX_VIRTUAL_SOFT_KEYS;
-		}
-		else if (retVal < get_number_of_physical_soft_keys())
-		{
-			retVal = get_number_of_physical_soft_keys();
-		}
+		const int keys = std::max({ softKeys.key_count(), static_cast<int>(get_number_of_physical_soft_keys()), MIN_VIRTUAL_SOFT_KEYS });
+		retVal = static_cast<std::uint8_t>(std::min(keys, MAX_VIRTUAL_SOFT_KEYS));
 	}
 	else
 	{
@@ -79,6 +76,19 @@ std::uint8_t VTSettings::get_physical_soft_key_rows() const
 std::uint8_t VTSettings::get_physical_soft_key_columns() const
 {
 	return softKeys.columnCount < 1 ? 1 : softKeys.columnCount;
+}
+
+void VTSettings::set_soft_key_layout(int columns, int rows)
+{
+	softKeys.columnCount = std::max(1, columns);
+	softKeys.rowCount = std::max(1, rows);
+
+	const int physicalKeys = get_number_of_physical_soft_keys();
+
+	if (softKeys.key_count() < physicalKeys)
+	{
+		softKeys.rowCount = (physicalKeys + softKeys.columnCount - 1) / softKeys.columnCount;
+	}
 }
 
 std::uint16_t VTSettings::get_data_mask_area_size() const
