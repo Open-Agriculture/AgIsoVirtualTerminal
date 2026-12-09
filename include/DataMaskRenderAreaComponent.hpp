@@ -84,8 +84,7 @@ private:
 
 	void begin_open_input(std::shared_ptr<isobus::VTObject> object);
 	bool end_open_input();
-	/// @returns The object whose deselection was sent, or NULL_OBJECT_ID
-	std::uint16_t close_input_dialogs(bool runEscMacro = true);
+	void close_input_dialogs();
 	void close_input_modals();
 	void follow_open_input_list();
 	std::unique_ptr<TouchInputListMenu> build_input_list_menu(const std::shared_ptr<isobus::InputList> &list, juce::Rectangle<int> fieldBounds);

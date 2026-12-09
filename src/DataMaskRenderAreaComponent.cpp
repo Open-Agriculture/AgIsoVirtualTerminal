@@ -298,7 +298,7 @@ void DataMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobus::
 	// Every repaint comes through here, so only a new mask or working set ends the edit
 	if (maskChanged)
 	{
-		ownerServer.drop_touched_focus(previousWorkingSet, close_input_dialogs());
+		close_input_dialogs();
 	}
 	else
 	{
@@ -328,8 +328,7 @@ void DataMaskRenderAreaComponent::on_working_set_disconnect(std::shared_ptr<isob
 	{
 		childComponents.clear();
 		parentWorkingSet.reset();
-		// The stack no longer manages the working set, so its macro commands would be NACKed
-		close_input_dialogs(false);
+		close_input_dialogs();
 		repaint();
 	}
 }
@@ -350,11 +349,11 @@ std::uint16_t DataMaskRenderAreaComponent::abort_input(std::shared_ptr<isobus::V
 	return abortedObjectID;
 }
 
-std::uint16_t DataMaskRenderAreaComponent::close_input_dialogs(bool runEscMacro)
+void DataMaskRenderAreaComponent::close_input_dialogs()
 {
 	const auto workingSet = std::move(openInputWorkingSet);
-	const auto input = std::move(openInputObject);
-	const std::uint16_t objectID = (nullptr != input) ? input->get_id() : isobus::NULL_OBJECT_ID;
+	const std::uint16_t objectID = (nullptr != openInputObject) ? openInputObject->get_id() : isobus::NULL_OBJECT_ID;
+	openInputObject.reset();
 
 	if (nullptr != workingSet)
 	{
@@ -369,14 +368,9 @@ std::uint16_t DataMaskRenderAreaComponent::close_input_dialogs(bool runEscMacro)
 		ownerServer.send_select_input_object_message(objectID, false, false, destination);
 		ownerServer.drop_touched_focus(workingSet, objectID);
 		workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
-		if (runEscMacro)
-		{
-			process_input_macro(input, isobus::EventID::OnESC, workingSet);
-		}
 	}
 
 	close_input_modals();
-	return objectID;
 }
 
 void DataMaskRenderAreaComponent::close_replaced_input_dialog(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
@@ -894,7 +888,7 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 								{
 									// It keeps the focus until the operator touches something else
 									ownerServer.send_select_input_object_message(clickedNumber->get_id(), true, false, ownerServer.get_client_control_function_for_working_set(workingSet));
-									if (1 != result)
+									if (0 == result)
 									{
 										process_input_macro(clickedNumber, isobus::EventID::OnESC, workingSet);
 									}
