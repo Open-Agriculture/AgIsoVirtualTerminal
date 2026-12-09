@@ -1,0 +1,113 @@
+/*******************************************************************************
+** @file       can_adapter_match_tests.cpp
+** @author     AhmedWasmi
+** @copyright  The Open-Agriculture Developers
+*******************************************************************************/
+#include "CANAdapterMatch.hpp"
+
+#include <gtest/gtest.h>
+
+namespace
+{
+	isobus::CANDeviceInfo device(const std::string &name, const std::string &serial, bool isVirtual = false)
+	{
+		isobus::CANDeviceInfo info;
+		info.name = name;
+		info.serial = serial;
+		info.description = "Adapter " + name;
+		info.isVirtual = isVirtual;
+		return info;
+	}
+
+	SavedCANAdapter saved_by_serial(const std::string &name, const std::string &serial)
+	{
+		SavedCANAdapter saved;
+		saved.name = name;
+		saved.serial = serial;
+		return saved;
+	}
+
+	SavedCANAdapter saved_virtual(const std::string &name)
+	{
+		SavedCANAdapter saved;
+		saved.name = name;
+		saved.isVirtual = true;
+		return saved;
+	}
+}
+
+TEST(CANAdapterMatchTests, NothingSavedIsNotSet)
+{
+	EXPECT_FALSE(SavedCANAdapter().is_set());
+	EXPECT_TRUE(saved_by_serial("0", "").is_set());
+	EXPECT_TRUE(saved_by_serial("", "A").is_set());
+}
+
+TEST(CANAdapterMatchTests, RenumberedDeviceIsFoundBySerial)
+{
+	// The Leaf was channel 0 when it was picked; after plugging it in again, the virtual channels come first
+	const std::vector<isobus::CANDeviceInfo> devices = { device("0", "", true), device("1", "", true), device("2", "73-30130-00685-0/26840") };
+	isobus::CANDeviceInfo match;
+
+	ASSERT_EQ(CANAdapterMatchResult::Found, find_saved_can_adapter(devices, saved_by_serial("0", "73-30130-00685-0/26840"), match));
+	EXPECT_EQ("2", match.name);
+}
+
+TEST(CANAdapterMatchTests, MissingDeviceIsNotFound)
+{
+	const std::vector<isobus::CANDeviceInfo> devices = { device("0", "", true), device("1", "OTHER") };
+	isobus::CANDeviceInfo match;
+
+	EXPECT_EQ(CANAdapterMatchResult::NotFound, find_saved_can_adapter(devices, saved_by_serial("1", "LEAF"), match));
+	EXPECT_EQ(CANAdapterMatchResult::NotFound, find_saved_can_adapter({}, saved_by_serial("1", "LEAF"), match));
+}
+
+TEST(CANAdapterMatchTests, SameSerialIsDecidedByName)
+{
+	const std::vector<isobus::CANDeviceInfo> devices = { device("0", "SAME"), device("1", "SAME") };
+	isobus::CANDeviceInfo match;
+
+	ASSERT_EQ(CANAdapterMatchResult::Found, find_saved_can_adapter(devices, saved_by_serial("1", "SAME"), match));
+	EXPECT_EQ("1", match.name);
+	// Neither has the saved name, so the VT can't tell which one was picked
+	EXPECT_EQ(CANAdapterMatchResult::Ambiguous, find_saved_can_adapter(devices, saved_by_serial("2", "SAME"), match));
+}
+
+TEST(CANAdapterMatchTests, VirtualChannelOnlyMatchesVirtualChannel)
+{
+	// Channel 0 is now a real device without a readable serial, and the virtual channel moved to 1
+	const std::vector<isobus::CANDeviceInfo> devices = { device("0", ""), device("1", "", true) };
+	isobus::CANDeviceInfo match;
+
+	ASSERT_EQ(CANAdapterMatchResult::Found, find_saved_can_adapter(devices, saved_virtual("1"), match));
+	EXPECT_EQ("1", match.name);
+	EXPECT_EQ(CANAdapterMatchResult::NotFound, find_saved_can_adapter(devices, saved_virtual("0"), match));
+}
+
+TEST(CANAdapterMatchTests, RealDeviceNeverMatchesVirtualChannel)
+{
+	// A real device whose serial couldn't be read is matched by name, but only among real devices
+	const std::vector<isobus::CANDeviceInfo> devices = { device("0", "", true), device("1", "") };
+	isobus::CANDeviceInfo match;
+
+	EXPECT_EQ(CANAdapterMatchResult::NotFound, find_saved_can_adapter(devices, saved_by_serial("0", ""), match));
+	ASSERT_EQ(CANAdapterMatchResult::Found, find_saved_can_adapter(devices, saved_by_serial("1", ""), match));
+	EXPECT_EQ("1", match.name);
+}
+
+TEST(CANAdapterMatchTests, ChannelDriversMatchByName)
+{
+	// Two PCAN-USB with the same device ID: the channel decides
+	const std::vector<isobus::CANDeviceInfo> devices = { device("81", "PCAN-USB/255"), device("82", "PCAN-USB/255") };
+	SavedCANAdapter saved;
+	saved.name = "82";
+	saved.serial = "PCAN-USB/255";
+	saved.matchBy = SavedCANAdapter::MatchBy::Name;
+	isobus::CANDeviceInfo match;
+
+	ASSERT_EQ(CANAdapterMatchResult::Found, find_saved_can_adapter(devices, saved, match));
+	EXPECT_EQ("82", match.name);
+
+	saved.name = "83";
+	EXPECT_EQ(CANAdapterMatchResult::NotFound, find_saved_can_adapter(devices, saved, match));
+}

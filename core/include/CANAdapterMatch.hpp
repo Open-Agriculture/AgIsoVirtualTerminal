@@ -1,0 +1,58 @@
+//================================================================================================
+/// @file CANAdapterMatch.hpp
+///
+/// @brief Finds the CAN adapter the user picked in a fresh listing of the attached adapters
+/// @author AhmedWasmi
+///
+/// @copyright 2026 The Open-Agriculture Developers
+//================================================================================================
+#ifndef CAN_ADAPTER_MATCH_HPP
+#define CAN_ADAPTER_MATCH_HPP
+
+#include "isobus/hardware_integration/can_hardware_plugin.hpp"
+
+#include <string>
+#include <vector>
+
+/// @brief The CAN adapter the user picked, as it is saved in the settings
+struct SavedCANAdapter
+{
+	/// @brief How the adapter is found again in a fresh listing
+	enum class MatchBy
+	{
+		Serial, ///< By `serial`, because `name` can change, like Kvaser's channel numbers
+		Name ///< By `name`, for drivers whose adapters are chosen by channel, like PCAN
+	};
+
+	std::string name; ///< The `name` of the adapter when it was picked
+	std::string serial; ///< The `serial` of the adapter when it was picked
+	std::string description; ///< The `description` of the adapter when it was picked, to tell the user which one is missing
+	bool isVirtual = false; ///< `true` if a virtual channel was picked
+	MatchBy matchBy = MatchBy::Serial; ///< How the adapter is found again
+
+	/// @brief Returns if an adapter was picked
+	/// @returns `true` if an adapter was picked, `false` if the driver's default is used
+	bool is_set() const;
+};
+
+/// @brief The result of looking up the saved adapter
+enum class CANAdapterMatchResult
+{
+	Found, ///< Exactly one listed adapter is the saved one
+	NotFound, ///< No listed adapter is the saved one
+	Ambiguous ///< Several listed adapters could be the saved one, so none is picked
+};
+
+/// @brief Looks up the saved adapter in a fresh listing
+/// @details A saved virtual channel only matches a virtual channel, and a real adapter only a real one, so a
+/// virtual channel never opens a real bus when the numbers shift, and the other way round. Adapters matched by
+/// serial are found whatever their current `name`; if several have the saved serial, the one with the saved `name`
+/// is taken, and if there's none such, the result is ambiguous. A virtual channel and an adapter without a serial
+/// are matched by `name`.
+/// @param[in] devices The adapters the driver lists now
+/// @param[in] saved The saved adapter, which must be set
+/// @param[out] match The listed adapter, if one is found
+/// @returns Whether exactly one adapter was found
+CANAdapterMatchResult find_saved_can_adapter(const std::vector<isobus::CANDeviceInfo> &devices, const SavedCANAdapter &saved, isobus::CANDeviceInfo &match);
+
+#endif // CAN_ADAPTER_MATCH_HPP
