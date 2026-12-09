@@ -325,7 +325,8 @@ void DataMaskRenderAreaComponent::on_working_set_disconnect(std::shared_ptr<isob
 	{
 		childComponents.clear();
 		parentWorkingSet.reset();
-		close_input_dialogs();
+		// The stack no longer manages the working set, so its macro commands would be NACKed
+		close_input_dialogs(false);
 		repaint();
 	}
 }
@@ -338,16 +339,19 @@ std::uint16_t DataMaskRenderAreaComponent::abort_input(std::shared_ptr<isobus::V
 		abortedObjectID = openInputObject->get_id();
 		end_open_input();
 		ownerServer.send_select_input_object_message(abortedObjectID, false, false, ownerServer.get_client_control_function_for_working_set(workingSet));
+		// Here and not in the dialog callback, which runs later and would undo a focus set by an On ESC macro
+		ownerServer.drop_touched_focus(workingSet, abortedObjectID);
+		workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
 		close_input_modals();
 	}
 	return abortedObjectID;
 }
 
-std::uint16_t DataMaskRenderAreaComponent::close_input_dialogs()
+std::uint16_t DataMaskRenderAreaComponent::close_input_dialogs(bool runEscMacro)
 {
 	const auto workingSet = std::move(openInputWorkingSet);
-	const std::uint16_t objectID = (nullptr != openInputObject) ? openInputObject->get_id() : isobus::NULL_OBJECT_ID;
-	openInputObject.reset();
+	const auto input = std::move(openInputObject);
+	const std::uint16_t objectID = (nullptr != input) ? input->get_id() : isobus::NULL_OBJECT_ID;
 
 	if (nullptr != workingSet)
 	{
@@ -360,6 +364,12 @@ std::uint16_t DataMaskRenderAreaComponent::close_input_dialogs()
 		const auto destination = ownerServer.get_client_control_function_for_working_set(workingSet);
 		ownerServer.send_esc_message(objectID, 0, destination);
 		ownerServer.send_select_input_object_message(objectID, false, false, destination);
+		ownerServer.drop_touched_focus(workingSet, objectID);
+		workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
+		if (runEscMacro)
+		{
+			process_input_macro(input, isobus::EventID::OnESC, workingSet);
+		}
 	}
 
 	close_input_modals();
@@ -544,22 +554,26 @@ void DataMaskRenderAreaComponent::end_input_list(const std::shared_ptr<isobus::I
 		}
 		// It keeps the focus until the operator touches something else
 		ownerServer.send_select_input_object_message(list->get_id(), true, false, ownerServer.get_client_control_function_for_working_set(workingSet));
+		// After the selection, so that an On ESC macro that hides the input deselects it last
+		if (0 == result)
+		{
+			process_input_macro(list, isobus::EventID::OnESC, workingSet);
+		}
 	}
 	else
 	{
-		workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
-		process_deselection_macro(list, workingSet);
+		process_input_macro(list, isobus::EventID::OnInputFieldDeselection, workingSet);
 	}
 	needToRepaintActiveArea = true;
 	repaint();
 }
 
-void DataMaskRenderAreaComponent::process_deselection_macro(std::shared_ptr<isobus::VTObject> input, std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
+void DataMaskRenderAreaComponent::process_input_macro(std::shared_ptr<isobus::VTObject> input, isobus::EventID macroEvent, std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
 {
 	// After a pool replacement the input is the old pool's object, and its macro IDs may name other macros in the new pool
 	if (input == workingSet->get_object_by_id(input->get_id()))
 	{
-		ownerServer.process_macro(input, isobus::EventID::OnInputFieldDeselection, input->get_object_type(), workingSet);
+		ownerServer.process_macro(input, macroEvent, input->get_object_type(), workingSet);
 	}
 }
 
@@ -877,11 +891,14 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 								{
 									// It keeps the focus until the operator touches something else
 									ownerServer.send_select_input_object_message(clickedNumber->get_id(), true, false, ownerServer.get_client_control_function_for_working_set(workingSet));
+									if (1 != result)
+									{
+										process_input_macro(clickedNumber, isobus::EventID::OnESC, workingSet);
+									}
 								}
 								else
 								{
-									workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
-									process_deselection_macro(clickedNumber, workingSet);
+									process_input_macro(clickedNumber, isobus::EventID::OnInputFieldDeselection, workingSet);
 								}
 							};
 							inputNumberModal->enterModalState(true, ModalCallbackFunction::create(std::move(resultCallback)), false);
@@ -1015,6 +1032,10 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 								{
 									// It keeps the focus until the operator touches something else
 									ownerServer.send_select_input_object_message(clickedString->get_id(), true, false, ownerServer.get_client_control_function_for_working_set(workingSet));
+									if (0 == result)
+									{
+										process_input_macro(clickedString, isobus::EventID::OnESC, workingSet);
+									}
 								}
 								inputStringModal.reset();
 								repaint();
@@ -1025,8 +1046,7 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 
 								if (closedByVT)
 								{
-									workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
-									process_deselection_macro(clickedString, workingSet);
+									process_input_macro(clickedString, isobus::EventID::OnInputFieldDeselection, workingSet);
 								}
 							};
 							inputStringModal->enterModalState(true, ModalCallbackFunction::create(std::move(resultCallback)), false);
