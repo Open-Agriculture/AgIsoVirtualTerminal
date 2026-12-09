@@ -296,9 +296,11 @@ void VTCore::change_selected_working_set(std::uint8_t index)
 
 		if (workingSetChanged && (nullptr != activeWorkingSet))
 		{
-			// The hidden mask belongs to the working set being left
-			const auto hiddenMask = activeWorkingSet->get_object_by_id(activeWorkingSetDataMaskObjectID);
+			// While it is still the active working set, so a Change Active Mask in an On ESC macro hides and shows its masks
+			escape_open_input(activeWorkingSet);
 			process_macro(activeWorkingSet->get_working_set_object(), isobus::EventID::OnDeactivate, isobus::VirtualTerminalObjectType::WorkingSet, activeWorkingSet);
+			// Read after the macros, as a Change Active Mask in them has already shown its new mask
+			const auto hiddenMask = activeWorkingSet->get_object_by_id(std::static_pointer_cast<isobus::WorkingSet>(activeWorkingSet->get_working_set_object())->get_active_mask());
 			process_macro(hiddenMask, isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::DataMask, activeWorkingSet);
 			process_macro(hiddenMask, isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::AlarmMask, activeWorkingSet);
 		}
@@ -782,6 +784,22 @@ void VTCore::clear_active_working_set()
 
 	report_status();
 	update_alarm_sound();
+}
+
+void VTCore::escape_open_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
+{
+	const std::uint16_t openForInput = workingSet->get_object_open_for_input();
+
+	if (isobus::NULL_OBJECT_ID != openForInput)
+	{
+		send_esc_message(openForInput, 0, workingSet->get_control_function());
+		const auto input = workingSet->get_object_by_id(abort_input(workingSet));
+
+		if (nullptr != input)
+		{
+			process_macro(input, isobus::EventID::OnESC, input->get_object_type(), workingSet);
+		}
+	}
 }
 
 void VTCore::update_alarm_sound()

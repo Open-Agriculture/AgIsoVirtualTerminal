@@ -256,6 +256,9 @@ private:
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> get_highest_priority_alarm_working_set() const;
 	void show_highest_priority_alarm();
 	void clear_active_working_set();
+	/// @brief Ends the working set's open input in the server's own order: VT ESC, the deselect, then On ESC
+	/// @param[in] workingSet The working set whose input is ended
+	void escape_open_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
 	void update_alarm_sound();
 
 	/// @brief Sends VT Status now rather than at its next interval

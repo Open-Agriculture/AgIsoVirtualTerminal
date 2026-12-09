@@ -84,14 +84,13 @@ private:
 
 	void begin_open_input(std::shared_ptr<isobus::VTObject> object);
 	bool end_open_input();
-	/// @returns The object whose deselection was sent, or NULL_OBJECT_ID
-	std::uint16_t close_input_dialogs();
+	void close_input_dialogs();
 	void close_input_modals();
 	void follow_open_input_list();
 	std::unique_ptr<TouchInputListMenu> build_input_list_menu(const std::shared_ptr<isobus::InputList> &list, juce::Rectangle<int> fieldBounds);
 	void show_input_list_menu(std::unique_ptr<TouchInputListMenu> menu, std::shared_ptr<isobus::InputList> list, juce::Rectangle<int> fieldBounds);
 	void end_input_list(const std::shared_ptr<isobus::InputList> &list, const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, int selectedId);
-	void process_deselection_macro(std::shared_ptr<isobus::VTObject> input, std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
+	void process_input_macro(std::shared_ptr<isobus::VTObject> input, isobus::EventID macroEvent, std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
 
 	std::shared_ptr<isobus::VTObject> getClickedChildRecursive(std::shared_ptr<isobus::VTObject> object, int x, int y, std::vector<std::uint16_t> path = {});
 	static bool objectCanBeClicked(std::shared_ptr<isobus::VTObject> object);
