@@ -88,7 +88,7 @@ Each implement shows up in the column on the left once it has uploaded its objec
 
 The VT's menus and dialogs can be translated on [Weblate](https://hosted.weblate.org/projects/agisovirtualterminal/), no coding needed. Sign in, pick your language, and translate or review the texts.
 
-[![Translation status](https://hosted.weblate.org/widget/agisovirtualterminal/agisovirtualterminal/matrix-auto.svg)](https://hosted.weblate.org/projects/agisovirtualterminal/)
+[![Translation status](https://hosted.weblate.org/widget/agisovirtualterminal/multi-auto.svg)](https://hosted.weblate.org/engage/agisovirtualterminal/)
 
 The translations are kept in `translations/`. `en.json` lists every string to translate. After adding or changing a string in `TRANS()`, run `python tools/translations/extract_strings.py` to update it.
 
