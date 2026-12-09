@@ -13,15 +13,13 @@
 #include "ASCIILogFile.hpp"
 #include "CollapsedButton.hpp"
 #include "ConfigureHardwareWindow.hpp"
-#include "DataMaskRenderAreaComponent.hpp"
 #include "DiagnosticsWindow.hpp"
 #include "LoggerComponent.hpp"
+#include "ScreenComponent.hpp"
 #include "SoftKeyMaskComponent.hpp"
-#include "SoftKeyMaskRenderAreaComponent.hpp"
 #include "UpdateChecker.hpp"
 #include "VTCore.hpp"
 #include "VT_NumberComponent.hpp"
-#include "WorkingSetSelectorComponent.hpp"
 #include "isobus/isobus/isobus_diagnostic_protocol.hpp"
 #include "isobus/isobus/isobus_time_date_interface.hpp"
 
@@ -102,15 +100,6 @@ public:
 
 	static std::string getAppDataDir();
 
-	/// @brief Gives up the keyboard focus and destroys the text caret which goes with it.
-	/// @details Windows shows its touch keyboard whenever the thread owns a caret. JUCE creates
-	/// one when a text field takes the focus, and destroys it when the focus goes away, but that
-	/// clean up is deferred to an asynchronous callback and only runs while the field's window
-	/// still has a peer. A dialog which is closed and destroyed before that callback runs
-	/// therefore leaves the caret behind, and a caret belongs to the thread rather than to a
-	/// window, so the touch keyboard then appears on any tap anywhere in the program until it is
-	/// restarted. Call this whenever a dialog holding a text field goes away.
-	static void release_text_input_focus();
 	/**
    * @brief minimum_height
    * @return the on-screen height of the mask render areas, at the current display scale
@@ -236,9 +225,7 @@ private:
 
 	juce::ApplicationCommandManager mCommandManager;
 	UpdateChecker updateChecker;
-	WorkingSetSelectorComponent workingSetSelector;
-	DataMaskRenderAreaComponent dataMaskRenderer;
-	SoftKeyMaskRenderAreaComponent softKeyMaskRenderer;
+	ScreenComponent screen;
 	MenuBarComponent menuBar;
 	LoggerComponent logger;
 	Viewport loggerViewport;
