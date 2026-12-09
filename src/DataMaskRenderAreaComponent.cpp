@@ -16,11 +16,14 @@
 #include "JuceManagedWorkingSetCache.hpp"
 #include "NumberComponent.hpp"
 #include "OutputListComponent.hpp"
-#include "ServerMainComponent.hpp"
 #include "StringDrawingComponent.hpp"
 #include "TouchInputListMenu.hpp"
 #include "VTCore.hpp"
 #include "isobus/isobus/can_stack_logger.hpp"
+
+#if JUCE_WINDOWS
+extern "C" __declspec(dllimport) int __stdcall DestroyCaret(void);
+#endif
 
 constexpr int DESIGNED_MASK_SIZES[] = { 200, 240, 480 };
 
@@ -1021,7 +1024,7 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 
 								// Make sure no text caret survives the dialog, otherwise Windows
 								// keeps re-invoking the touch keyboard on every later tap
-								ServerMainComponent::release_text_input_focus();
+								release_text_input_focus();
 
 								if (closedByVT)
 								{
@@ -1056,6 +1059,18 @@ void DataMaskRenderAreaComponent::set_has_started(bool started)
 {
 	hasStarted = started;
 	repaint();
+}
+
+void DataMaskRenderAreaComponent::release_text_input_focus()
+{
+	juce::Component::unfocusAllComponents();
+
+#if JUCE_WINDOWS
+	// Declared here rather than pulling in windows.h, which does not mix well with the JUCE
+	// headers. DestroyCaret works on the calling thread's caret and harmlessly reports failure
+	// when there is none.
+	DestroyCaret();
+#endif
 }
 
 std::uint32_t DataMaskRenderAreaComponent::InputNumberListener::get_last_value() const

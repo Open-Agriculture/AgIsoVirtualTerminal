@@ -27,6 +27,12 @@ public:
 
 	void paint(Graphics &g) override;
 	void paintOverChildren(Graphics &g) override;
+
+	/// @brief Draws the highlight around a working set's button
+	/// @param g The graphics to draw with
+	/// @param activeWorkingSet The working set to highlight; nothing is drawn if it is null or has no control function
+	void paint_highlight(Graphics &g, const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &activeWorkingSet) const;
+
 	void resized() override;
 	void mouseUp(const MouseEvent &event) override;
 
@@ -43,17 +49,6 @@ public:
 	/// @param index The button's position in the column
 	/// @returns The button's bounds
 	static juce::Rectangle<int> button_bounds(int index);
-
-	/// @brief Fills a button with its working set's background colour
-	/// @param g The graphics context
-	/// @param bounds The button's bounds
-	/// @param workingSet The button's working set
-	static void paint_button_background(Graphics &g, juce::Rectangle<int> bounds, const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet);
-
-	/// @brief Positions and scales a designator in its button
-	/// @param designator The designator's component
-	/// @param bounds The button's bounds
-	static void place_designator(Component &designator, juce::Rectangle<int> bounds);
 
 private:
 	class AckButton : public juce::TextButton

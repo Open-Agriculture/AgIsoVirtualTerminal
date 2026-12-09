@@ -6,8 +6,6 @@
 #include "SoftKeyMaskComponent.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
 
-#include "SoftKeyMaskRenderAreaComponent.hpp"
-
 SoftKeyMaskComponent::SoftKeyMaskComponent(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, isobus::SoftKeyMask sourceObject, SoftKeyMaskDimensions dimensions, std::uint16_t firstKeyIndex) :
   isobus::SoftKeyMask(sourceObject),
   parentWorkingSet(workingSet),
