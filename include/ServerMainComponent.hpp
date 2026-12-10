@@ -191,6 +191,10 @@ private:
 	/// @brief Fills in the ISO 11783-12 identification messages and functionalities
 	void configure_diagnostic_protocol();
 
+	/// @brief Rebuilds the masks for a change to the active working set, and only the working set selector for any other
+	/// @param[in] workingSet The working set whose objects changed
+	void on_repaint_event(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet);
+
 	/// @brief Asks GitHub if a newer release is available and tells the user if there is one
 	/// @param[in] reportWhenUpToDate If true, also show a message when this is already the latest release
 	void check_for_update(bool reportWhenUpToDate);
@@ -269,6 +273,7 @@ private:
 	std::uint8_t vtNumber = 1; // VT number in the range of 1-32
 	std::uint8_t numberOfPoolsToRender = 0;
 	bool needToRepaint = false;
+	bool needToRedrawWorkingSetSelector = false;
 	bool canAdapterConnected = false;
 	bool canInterfaceRunning = false;
 	bool autostart = false;

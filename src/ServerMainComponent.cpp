@@ -78,7 +78,8 @@ ServerMainComponent::ServerMainComponent(
 	configure_diagnostic_protocol();
 	diagnosticProtocol->initialize();
 
-	core.get_on_repaint_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>) { needToRepaint = true; });
+	core.get_on_repaint_event_dispatcher().add_listener([this](const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) { on_repaint_event(workingSet); });
+	core.get_on_focus_object_event_dispatcher().add_listener([this](const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, std::uint16_t, bool) { on_repaint_event(workingSet); });
 
 	alarmFormatManager.registerBasicFormats();
 	mAudioDeviceManager.initialise(0, 1, nullptr, true);
@@ -314,7 +315,13 @@ void ServerMainComponent::timerCallback()
 	if (core.has_loaded_object_pool() && (screen.dataMaskRenderer.needsRepaint() || needToRepaint))
 	{
 		needToRepaint = false;
+		needToRedrawWorkingSetSelector = false;
 		repaint_data_and_soft_key_mask();
+	}
+	else if (needToRedrawWorkingSetSelector)
+	{
+		needToRedrawWorkingSetSelector = false;
+		screen.workingSetSelector.redraw();
 	}
 	core.repeat_held_buttons();
 
@@ -1530,6 +1537,19 @@ void ServerMainComponent::configure_diagnostic_protocol()
 	auto &functionalities = diagnosticProtocol->ControlFunctionFunctionalitiesMessageInterface;
 	functionalities.set_functionality_is_supported(Functionalities::UniversalTerminalServer, generation, true);
 	functionalities.set_minimum_control_function_option_state(isobus::ControlFunctionFunctionalities::MinimumControlFunctionOptions::SupportOfHeartbeatProducer, true);
+}
+
+void ServerMainComponent::on_repaint_event(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
+{
+	// A hidden working set's masks are rebuilt from its object tree when it is selected, so only its designator can change on screen
+	if (core.get_active_working_set() == workingSet)
+	{
+		needToRepaint = true;
+	}
+	else
+	{
+		needToRedrawWorkingSetSelector = true;
+	}
 }
 
 void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> settings)
