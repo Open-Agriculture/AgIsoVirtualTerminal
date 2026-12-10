@@ -206,6 +206,9 @@ private:
 
 	void check_load_settings(std::shared_ptr<ValueTree> settings);
 
+	/// @brief Sets the physical soft key layout, fitted to the VT version
+	void apply_soft_key_layout(int columns, int rows);
+
 	/// @brief Fills in the ISO 11783-12 identification messages and functionalities
 	void configure_diagnostic_protocol();
 
@@ -217,6 +220,15 @@ private:
 	/// @param[in] result The outcome of the check
 	/// @param[in] reportWhenUpToDate If true, also show a message when this is already the latest release
 	void on_update_check_complete(const UpdateChecker::Result &result, bool reportWhenUpToDate);
+
+	/// @brief Stops the CAN interface after the adapter was lost, and starts it again from try_reconnect()
+	void start_reconnecting();
+
+	/// @brief Tries to start the CAN interface again, once every RECONNECT_INTERVAL_MS
+	void try_reconnect();
+
+	/// @brief Gives up reconnecting, as if the user pressed Stop
+	void stop_reconnecting();
 
 	/// @brief Stops the CAN interface, keeps the configured frame handlers and resets the started state
 	void stop_can_interface();
@@ -250,6 +262,7 @@ private:
 	void clear_iso_data();
 
 	static constexpr int CAN_STATUS_INDICATOR_WIDTH = 150;
+	static constexpr std::uint32_t RECONNECT_INTERVAL_MS = 2000;
 	static constexpr juce::int64 UPDATE_CHECK_INTERVAL_MS = 60LL * 60LL * 1000LL;
 	std::string screenCaptureDirArgument = "";
 	ASCIILogFile &canLog;
@@ -293,6 +306,9 @@ private:
 	bool canInterfaceRunning = false;
 	bool autostart = false;
 	bool hasStartBeenCalled = false;
+	bool isReconnecting = false; ///< The adapter was lost and the CAN interface is started again when it is back
+	bool canReconnecting = false; ///< isReconnecting as the status indicator last showed it
+	std::uint32_t reconnectAttemptTimestamp_ms = 0;
 	juce::Component::SafePointer<ServerMainComponent> wakeTarget{ this }; // Made before the CAN thread starts, as JUCE sets up a weak reference holder without a lock
 	bool alarmAckKeyPressed = false;
 	bool showAckButton = false;

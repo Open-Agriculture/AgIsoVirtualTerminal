@@ -29,7 +29,9 @@
 #include "isobus/hardware_integration/socket_can_interface.hpp"
 #endif
 #include "isobus/isobus/can_stack_logger.hpp"
+#include "isobus/utility/system_timing.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <fstream>
@@ -211,6 +213,12 @@ void ServerMainComponent::update_ack_button_visibility()
 	screen.workingSetSelector.set_ack_button_visible(showAckButton && core.is_active_alarm_mask());
 }
 
+void ServerMainComponent::apply_soft_key_layout(int columns, int rows)
+{
+	vtSettings.set_soft_key_layout(columns, rows);
+	JuceManagedWorkingSetCache::set_softkey_mask_dimension_info(vtSettings.softKeys);
+}
+
 void ServerMainComponent::set_alarm_sound(isobus::AlarmMask::AcousticSignal signal)
 {
 	alarmTransport.setSource(nullptr);
@@ -289,14 +297,19 @@ void ServerMainComponent::timerCallback()
 
 	if (hasStartBeenCalled && isInterfaceRunning && !isAdapterConnected)
 	{
-		stop_can_interface_with_alert(NEEDS_TRANS("The CAN interface stopped"));
+		start_reconnecting();
 		mCommandManager.commandStatusChanged();
 	}
+	else if (isReconnecting)
+	{
+		try_reconnect();
+	}
 
-	if ((isAdapterConnected != canAdapterConnected) || (isInterfaceRunning != canInterfaceRunning))
+	if ((isAdapterConnected != canAdapterConnected) || (isInterfaceRunning != canInterfaceRunning) || (isReconnecting != canReconnecting))
 	{
 		canAdapterConnected = isAdapterConnected;
 		canInterfaceRunning = isInterfaceRunning;
+		canReconnecting = isReconnecting;
 		repaint(getWidth() - CAN_STATUS_INDICATOR_WIDTH, 0, CAN_STATUS_INDICATOR_WIDTH, juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight());
 	}
 
@@ -352,7 +365,7 @@ void ServerMainComponent::paint(juce::Graphics &g)
 	auto statusColour = juce::Colours::grey;
 	juce::String statusText = TRANS("CAN Stopped");
 
-	if (canInterfaceRunning)
+	if (canInterfaceRunning || canReconnecting)
 	{
 		statusColour = canAdapterConnected ? juce::Colours::limegreen : juce::Colours::red;
 		statusText = canAdapterConnected ? TRANS("CAN Connected") : TRANS("CAN Disconnected");
@@ -522,13 +535,13 @@ void ServerMainComponent::getCommandInfo(juce::CommandID commandID, ApplicationC
 
 		case CommandIDs::ConfigureCANHardware:
 		{
-			result.setInfo(TRANS("Configure CAN Hardware"), TRANS("Selects which CAN hardware to connect to"), "Configure", hasStartBeenCalled ? ApplicationCommandInfo::CommandFlags::isDisabled : 0);
+			result.setInfo(TRANS("Configure CAN Hardware"), TRANS("Selects which CAN hardware to connect to"), "Configure", (hasStartBeenCalled || isReconnecting) ? ApplicationCommandInfo::CommandFlags::isDisabled : 0);
 		}
 		break;
 
 		case CommandIDs::StartStop:
 		{
-			result.setInfo(TRANS("Start/Stop"), TRANS("Starts or stops the CAN interface"), "Control", hasStartBeenCalled ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
+			result.setInfo(TRANS("Start/Stop"), TRANS("Starts or stops the CAN interface"), "Control", (hasStartBeenCalled || isReconnecting) ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
 		}
 		break;
 
@@ -833,7 +846,11 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 
 		case static_cast<int>(CommandIDs::StartStop):
 		{
-			if (hasStartBeenCalled)
+			if (isReconnecting)
+			{
+				stop_reconnecting();
+			}
+			else if (hasStartBeenCalled)
 			{
 				stop_can_interface();
 			}
@@ -1191,8 +1208,10 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 		{
 			auto version = mParent.popupMenu->getComboBoxComponent("Version")->getSelectedItemIndex() + 2;
 			mParent.vtSettings.version = get_version_from_setting(version);
+			mParent.apply_soft_key_layout(mParent.vtSettings.softKeys.columnCount, mParent.vtSettings.softKeys.rowCount);
 
 			mParent.save_settings();
+			mParent.repaint_data_and_soft_key_mask();
 		}
 		break;
 
@@ -1200,16 +1219,10 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 		{
 			mParent.vtSettings.dataMaskSize = static_cast<std::uint16_t>(mParent.popupMenu->getTextEditorContents("Data Mask Size (height and width)").getIntValue());
 
-			mParent.vtSettings.softKeys.columnCount = mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key columns").getIntValue();
-			mParent.vtSettings.softKeys.rowCount = mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key rows").getIntValue();
-			if (mParent.core.get_number_of_physical_soft_keys() != mParent.vtSettings.softKeys.key_count())
-			{
-				mParent.vtSettings.softKeys.rowCount = (mParent.core.get_number_of_physical_soft_keys() / mParent.vtSettings.softKeys.columnCount);
-			}
-
 			mParent.vtSettings.softKeys.keyWidth = mParent.popupMenu->getTextEditorContents("Soft Key Designator Width").getIntValue();
 			mParent.vtSettings.softKeys.keyHeight = mParent.popupMenu->getTextEditorContents("Soft Key Designator Height").getIntValue();
-			JuceManagedWorkingSetCache::set_softkey_mask_dimension_info(mParent.vtSettings.softKeys);
+			mParent.apply_soft_key_layout(mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key columns").getIntValue(),
+			                              mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key rows").getIntValue());
 
 			mParent.vtNumber = mParent.popupMenu->getTextEditorContents("VT number").getIntValue();
 			if (mParent.vtNumber > 32)
@@ -1375,9 +1388,57 @@ void ServerMainComponent::stop_can_interface_with_alert(const String &title)
 	show_can_alert(title, reason);
 }
 
+void ServerMainComponent::start_reconnecting()
+{
+	auto canDriver = isobus::CANHardwareInterface::get_assigned_can_channel_frame_handler(0);
+	const std::string reason = (nullptr != canDriver) ? canDriver->get_last_error() : std::string();
+
+	isobus::CANStackLogger::warn(reason.empty() ? "The CAN adapter was lost, reconnecting" : "The CAN adapter was lost, reconnecting: " + reason);
+	stop_can_interface();
+	isReconnecting = true;
+	reconnectAttemptTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+	screen.dataMaskRenderer.set_has_started(true); // No "press Start" hint while reconnecting
+}
+
+void ServerMainComponent::try_reconnect()
+{
+	if (!isobus::SystemTiming::time_expired_ms(reconnectAttemptTimestamp_ms, RECONNECT_INTERVAL_MS))
+	{
+		return;
+	}
+	reconnectAttemptTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+	start_can_interface();
+
+	if (hasStartBeenCalled)
+	{
+		isReconnecting = false;
+		isobus::CANStackLogger::info("The CAN adapter is back, the CAN interface restarted");
+		mCommandManager.commandStatusChanged();
+	}
+	else
+	{
+		screen.dataMaskRenderer.set_has_started(true);
+	}
+}
+
+void ServerMainComponent::stop_reconnecting()
+{
+	isobus::CANStackLogger::info("Stopped reconnecting the CAN interface");
+	isReconnecting = false;
+	screen.dataMaskRenderer.set_has_started(false);
+}
+
 void ServerMainComponent::show_can_alert(const String &title, const std::string &reason)
 {
-	isobus::CANStackLogger::error(reason.empty() ? title.toStdString() : title.toStdString() + ": " + reason);
+	const std::string message = reason.empty() ? title.toStdString() : title.toStdString() + ": " + reason;
+
+	// A failed reconnect attempt is only logged
+	if (isReconnecting)
+	{
+		isobus::CANStackLogger::debug(message);
+		return;
+	}
+	isobus::CANStackLogger::error(message);
 	AlertWindow::showAsync(MessageBoxOptions()
 	                         .withIconType(MessageBoxIconType::WarningIcon)
 	                         .withTitle(TRANS(title))
@@ -1719,11 +1780,11 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 			}
 			if (!child.getProperty("SoftkeyColumnCount").isVoid())
 			{
-				vtSettings.softKeys.columnCount = static_cast<std::uint16_t>(static_cast<int>(child.getProperty("SoftkeyColumnCount")));
+				vtSettings.softKeys.columnCount = std::max(1, static_cast<int>(child.getProperty("SoftkeyColumnCount")));
 			}
 			if (!child.getProperty("SoftkeyRowCount").isVoid())
 			{
-				vtSettings.softKeys.rowCount = static_cast<std::uint16_t>(static_cast<int>(child.getProperty("SoftkeyRowCount")));
+				vtSettings.softKeys.rowCount = std::max(1, static_cast<int>(child.getProperty("SoftkeyRowCount")));
 			}
 			if (!child.getProperty("DataMaskRenderAreaSize").isVoid())
 			{
@@ -1871,6 +1932,8 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 		child = settings->getChild(index);
 	}
 
+	// Older settings can hold fewer keys than the version needs
+	apply_soft_key_layout(vtSettings.softKeys.columnCount, vtSettings.softKeys.rowCount);
 	update_ack_button_visibility();
 
 	if (!autostart)

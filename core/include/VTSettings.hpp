@@ -42,6 +42,12 @@ public:
 	/// @returns The configured column count, but at least 1
 	std::uint8_t get_physical_soft_key_columns() const;
 
+	/// @brief Sets the physical soft key layout
+	/// @param[in] columns The number of soft key columns, at least 1 is used
+	/// @param[in] rows The number of soft key rows, at least 1 is used
+	/// @details Rows are added if the layout holds fewer keys than get_number_of_physical_soft_keys()
+	void set_soft_key_layout(int columns, int rows);
+
 	/// @brief Returns the width and height of the data mask area to report
 	/// @returns dataMaskSize, or 480 when it is 0
 	std::uint16_t get_data_mask_area_size() const;
