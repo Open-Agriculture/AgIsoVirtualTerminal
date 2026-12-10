@@ -132,6 +132,7 @@ juce::int64 PictureGraphicComponent::get_image_cache_key(const std::array<Colour
 	combine(get_actual_height());
 	combine(get_width());
 	combine(get_height());
+	combine(useSoftwareImages);
 	for (const auto &colour : palette)
 	{
 		combine(colour.getARGB());
