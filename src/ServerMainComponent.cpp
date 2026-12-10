@@ -312,17 +312,21 @@ void ServerMainComponent::timerCallback()
 
 	core.repeat_pointing_event();
 
-	if (core.has_loaded_object_pool() && (screen.dataMaskRenderer.needsRepaint() || needToRepaint))
+	const bool repaintMasks = core.has_loaded_object_pool() && (screen.dataMaskRenderer.needsRepaint() || needToRepaint);
+	if (repaintMasks)
 	{
 		needToRepaint = false;
-		needToRedrawWorkingSetSelector = false;
 		repaint_data_and_soft_key_mask();
 	}
-	else if (needToRedrawWorkingSetSelector)
+	for (const auto &workingSet : workingSetsToRedraw)
 	{
-		needToRedrawWorkingSetSelector = false;
-		screen.workingSetSelector.redraw();
+		// The working set that asked may no longer be active, so its designator is rebuilt here unless the mask repaint just did it
+		if (!repaintMasks || (core.get_active_working_set() != workingSet))
+		{
+			screen.workingSetSelector.redraw(workingSet);
+		}
 	}
+	workingSetsToRedraw.clear();
 	core.repeat_held_buttons();
 
 	if (core.update_object_pool_transfers())
@@ -1546,10 +1550,7 @@ void ServerMainComponent::on_repaint_event(const std::shared_ptr<isobus::Virtual
 	{
 		needToRepaint = true;
 	}
-	else
-	{
-		needToRedrawWorkingSetSelector = true;
-	}
+	workingSetsToRedraw.insert(workingSet);
 }
 
 void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> settings)

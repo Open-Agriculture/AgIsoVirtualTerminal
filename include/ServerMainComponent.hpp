@@ -26,6 +26,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <set>
 #include <vector>
 
 class ServerMainComponent : public juce::Component
@@ -191,7 +192,7 @@ private:
 	/// @brief Fills in the ISO 11783-12 identification messages and functionalities
 	void configure_diagnostic_protocol();
 
-	/// @brief Rebuilds the masks for a change to the active working set, and only the working set selector for any other
+	/// @brief Queues the working set's designator to be rebuilt, and the masks too if it is the active one
 	/// @param[in] workingSet The working set whose objects changed
 	void on_repaint_event(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet);
 
@@ -273,7 +274,7 @@ private:
 	std::uint8_t vtNumber = 1; // VT number in the range of 1-32
 	std::uint8_t numberOfPoolsToRender = 0;
 	bool needToRepaint = false;
-	bool needToRedrawWorkingSetSelector = false;
+	std::set<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> workingSetsToRedraw;
 	bool canAdapterConnected = false;
 	bool canInterfaceRunning = false;
 	bool autostart = false;
