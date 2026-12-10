@@ -238,6 +238,7 @@ public:
 
 			std::cout << relativePath << std::endl;
 			result = get_worse(result, render(input, outputDirectory.getChildFile(input.id)));
+			ImageCache::releaseUnusedImages();
 		}
 		return result;
 	}
