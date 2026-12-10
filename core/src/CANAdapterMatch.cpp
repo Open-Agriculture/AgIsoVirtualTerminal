@@ -58,3 +58,14 @@ CANAdapterMatchResult find_saved_can_adapter(const std::vector<isobus::CANDevice
 	match = *candidates.front();
 	return CANAdapterMatchResult::Found;
 }
+
+SavedCANAdapter make_saved_can_adapter(const isobus::CANDeviceInfo &device, SavedCANAdapter::MatchBy matchBy)
+{
+	SavedCANAdapter adapter;
+	adapter.name = device.name;
+	adapter.serial = device.serial;
+	adapter.description = device.description;
+	adapter.isVirtual = device.isVirtual;
+	adapter.matchBy = matchBy;
+	return adapter;
+}

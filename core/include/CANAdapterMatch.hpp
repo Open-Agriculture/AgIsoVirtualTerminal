@@ -55,4 +55,10 @@ enum class CANAdapterMatchResult
 /// @returns Whether exactly one adapter was found
 CANAdapterMatchResult find_saved_can_adapter(const std::vector<isobus::CANDeviceInfo> &devices, const SavedCANAdapter &saved, isobus::CANDeviceInfo &match);
 
+/// @brief Makes the adapter to save from a listed adapter
+/// @param[in] device The listed adapter the user picked
+/// @param[in] matchBy How the adapter is found again, `MatchBy::Name` for drivers chosen by channel
+/// @returns The adapter to save
+SavedCANAdapter make_saved_can_adapter(const isobus::CANDeviceInfo &device, SavedCANAdapter::MatchBy matchBy);
+
 #endif // CAN_ADAPTER_MATCH_HPP

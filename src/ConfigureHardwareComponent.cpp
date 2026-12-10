@@ -111,61 +111,8 @@ ConfigureHardwareComponent::ConfigureHardwareComponent(ConfigureHardwareWindow &
 	socketCANNameEditor.setTopLeftPosition(10, 80);
 	addAndMakeVisible(socketCANNameEditor);
 #endif
-	okButton.onClick = [this, &parent]() {
-#ifdef JUCE_WINDOWS
-		const auto driverIndex = static_cast<std::uint32_t>(hardwareInterfaceSelector.getSelectedId() - 1);
-
-		if (3 == hardwareInterfaceSelector.getSelectedId()) // TouCAN
-		{
-			int serial = touCANSerialEditor.getText().trim().getIntValue();
-			std::static_pointer_cast<isobus::TouCANPlugin>(parentCANDrivers.at(driverIndex))->reconfigure(0, static_cast<std::uint32_t>(serial));
-		}
-
-		// The driver and its adapter are applied together, only here, so closing the dialog keeps the previous choice
-		const int adapterItem = adapterSelector.getSelectedId();
-		SavedCANAdapter adapter;
-
-		if (driverIndex != listedDriverIndex)
-		{
-			// A driver that can't list its adapters uses its default
-		}
-		else if (MISSING_ADAPTER_ITEM_ID == adapterItem)
-		{
-			adapter = parent.parentServer.get_saved_can_adapter();
-		}
-		else if ((adapterItem >= FIRST_LISTED_ITEM_ID) && (static_cast<std::size_t>(adapterItem - FIRST_LISTED_ITEM_ID) < listedAdapters.size()))
-		{
-			const isobus::CANDeviceInfo &device = listedAdapters.at(static_cast<std::size_t>(adapterItem - FIRST_LISTED_ITEM_ID));
-			adapter.name = device.name;
-			adapter.serial = device.serial;
-			adapter.description = device.description;
-			adapter.isVirtual = device.isVirtual;
-			// PCAN adapters are chosen by channel, others by serial because their numbers change
-			adapter.matchBy = (ServerMainComponent::PCAN_DRIVER_INDEX == driverIndex) ? SavedCANAdapter::MatchBy::Name : SavedCANAdapter::MatchBy::Serial;
-		}
-
-		if (nullptr != isobus::CANHardwareInterface::get_assigned_can_channel_frame_handler(0))
-		{
-			isobus::CANHardwareInterface::unassign_can_channel_frame_handler(0);
-		}
-		// May replace the driver in the list, so it is assigned afterwards
-		parent.parentServer.set_saved_can_adapter(driverIndex, adapter);
-		isobus::CANHardwareInterface::assign_can_channel_frame_handler(0, parentCANDrivers.at(driverIndex));
-		isobus::CANStackLogger::info("Updated assigned CAN driver.");
-
-		if (adapter.is_set())
-		{
-			isobus::CANStackLogger::info("Selected the CAN adapter " + adapter.description + " (" + adapter.name + ")");
-		}
-#elif JUCE_LINUX
-		std::static_pointer_cast<isobus::SocketCANInterface>(parentCANDrivers.at(0))->set_name(socketCANNameEditor.getText().toStdString());
-		isobus::CANStackLogger::info("Updated socket CAN interface name to: " + socketCANNameEditor.getText().toStdString());
-#endif
-		parent.parentServer.save_settings();
-		parent.exitModalState(1);
-		parent.setVisible(false);
-		// The dialog is hidden rather than destroyed, so its text caret would otherwise outlive it
-		DataMaskRenderAreaComponent::release_text_input_focus();
+	okButton.onClick = [this]() {
+		apply_selection();
 	};
 }
 
@@ -217,19 +164,53 @@ std::vector<isobus::CANDeviceInfo> ConfigureHardwareComponent::list_adapters(std
 	return {};
 }
 
+String ConfigureHardwareComponent::supported_drivers()
+{
+	StringArray drivers;
+#ifdef JUCE_WINDOWS
+	drivers.add("PEAK PCAN USB");
+#ifdef ISOBUS_WINDOWSINNOMAKERUSB2CAN_AVAILABLE
+	drivers.add("Innomaker2CAN");
+#endif
+	drivers.add("TouCAN");
+	drivers.add("SysTec");
+#ifdef ISOBUS_WINDOWSCANDLELIGHT_AVAILABLE
+	drivers.add("candleLight / gs_usb");
+#endif
+#ifdef ISOBUS_WINDOWSKVASERCANLIB_AVAILABLE
+	drivers.add("Kvaser");
+#endif
+#elif JUCE_LINUX
+	drivers.add("SocketCAN");
+#endif
+	return drivers.joinIntoString(", ");
+}
+
+SavedCANAdapter ConfigureHardwareComponent::adapter_for_item(int itemID) const
+{
+	if (MISSING_ADAPTER_ITEM_ID == itemID)
+	{
+		return missingAdapter;
+	}
+	if ((itemID >= FIRST_LISTED_ITEM_ID) && (static_cast<std::size_t>(itemID - FIRST_LISTED_ITEM_ID) < listedAdapters.size()))
+	{
+		// PCAN adapters are chosen by channel, others by serial because their numbers change
+		const auto matchBy = (ServerMainComponent::PCAN_DRIVER_INDEX == listedDriverIndex) ? SavedCANAdapter::MatchBy::Name : SavedCANAdapter::MatchBy::Serial;
+		return make_saved_can_adapter(listedAdapters.at(static_cast<std::size_t>(itemID - FIRST_LISTED_ITEM_ID)), matchBy);
+	}
+	return {};
+}
+
 void ConfigureHardwareComponent::update_adapter_list()
 {
 	const auto driverIndex = static_cast<std::uint32_t>(hardwareInterfaceSelector.getSelectedId() - 1);
 	const bool canList = can_list_adapters(driverIndex);
 
-	// Keeps what the user picked when the list is refreshed
+	// What the user picked is kept when the list is refreshed, and looked up again as Start does, because the
+	// listed names of Kvaser and candleLight adapters change when devices are plugged in or removed
 	const int previousItem = adapterSelector.getSelectedId();
-	std::string previousName;
-	if ((driverIndex == listedDriverIndex) && (previousItem >= FIRST_LISTED_ITEM_ID) && (static_cast<std::size_t>(previousItem - FIRST_LISTED_ITEM_ID) < listedAdapters.size()))
-	{
-		previousName = listedAdapters.at(static_cast<std::size_t>(previousItem - FIRST_LISTED_ITEM_ID)).name;
-	}
 	const bool keepPrevious = (driverIndex == listedDriverIndex) && (0 != previousItem);
+	const SavedCANAdapter previousAdapter = keepPrevious ? adapter_for_item(previousItem) : SavedCANAdapter();
 
 	adapterSelector.setVisible(canList);
 	refreshButton.setVisible(canList);
@@ -263,35 +244,23 @@ void ConfigureHardwareComponent::update_adapter_list()
 		adapterSelector.addItem(text, FIRST_LISTED_ITEM_ID + static_cast<int>(i));
 	}
 
-	// The picked adapter stays selectable when it's missing, so the choice isn't lost and Start can say why it fails
-	auto &server = parentWindow.parentServer;
-	const SavedCANAdapter &saved = server.get_saved_can_adapter();
-	int savedItem = 0;
+	// The adapter to select: the user's pick when refreshing, otherwise the saved one
+	const auto &server = parentWindow.parentServer;
+	SavedCANAdapter wanted;
+	int selectedItem = 0;
 
-	if (driverIndex == server.get_saved_can_adapter_driver())
+	if (keepPrevious)
 	{
-		isobus::CANDeviceInfo match;
-
-		if (CANAdapterMatchResult::Found == find_saved_can_adapter(listedAdapters, saved, match))
-		{
-			for (std::size_t i = 0; i < listedAdapters.size(); i++)
-			{
-				if (listedAdapters.at(i).name == match.name)
-				{
-					savedItem = FIRST_LISTED_ITEM_ID + static_cast<int>(i);
-				}
-			}
-		}
-		else
-		{
-			const String savedText = saved.description.empty() ? String(saved.name) : String(saved.description);
-			adapterSelector.addItem(TRANS("{adapter} (not connected)").replace("{adapter}", savedText), MISSING_ADAPTER_ITEM_ID);
-			savedItem = MISSING_ADAPTER_ITEM_ID;
-		}
+		wanted = previousAdapter;
+		selectedItem = previousItem; // The driver's default, when no adapter was picked
+	}
+	else if (driverIndex == server.get_saved_can_adapter_driver())
+	{
+		wanted = server.get_saved_can_adapter();
 	}
 	else if (ServerMainComponent::KVASER_DRIVER_INDEX == driverIndex)
 	{
-		savedItem = FIRST_DEVICE_ITEM_ID;
+		selectedItem = FIRST_DEVICE_ITEM_ID;
 	}
 	else
 	{
@@ -307,37 +276,85 @@ void ConfigureHardwareComponent::update_adapter_list()
 		{
 			if (listedAdapters.at(i).name == defaultName)
 			{
-				savedItem = FIRST_LISTED_ITEM_ID + static_cast<int>(i);
+				selectedItem = FIRST_LISTED_ITEM_ID + static_cast<int>(i);
 			}
 		}
 	}
 
-	if (keepPrevious)
+	if (wanted.is_set())
 	{
-		savedItem = previousItem;
+		isobus::CANDeviceInfo match;
+		const auto result = find_saved_can_adapter(listedAdapters, wanted, match);
 
-		if (!previousName.empty())
+		if (CANAdapterMatchResult::Found == result)
 		{
-			savedItem = 0;
 			for (std::size_t i = 0; i < listedAdapters.size(); i++)
 			{
-				if (listedAdapters.at(i).name == previousName)
+				if (listedAdapters.at(i).name == match.name)
 				{
-					savedItem = FIRST_LISTED_ITEM_ID + static_cast<int>(i);
+					selectedItem = FIRST_LISTED_ITEM_ID + static_cast<int>(i);
 				}
 			}
 		}
+		else
+		{
+			// The pick stays selectable when it can't be confirmed, so the choice isn't lost and Start can say why it fails
+			const String wantedText = wanted.description.empty() ? String(wanted.name) : String(wanted.description);
+			const String label = (CANAdapterMatchResult::Ambiguous == result) ? TRANS("{adapter} (several adapters match)") : TRANS("{adapter} (not connected)");
+			missingAdapter = wanted;
+			adapterSelector.addItem(label.replace("{adapter}", wantedText), MISSING_ADAPTER_ITEM_ID);
+			selectedItem = MISSING_ADAPTER_ITEM_ID;
+		}
 	}
-	adapterSelector.setSelectedId(savedItem, dontSendNotification);
+	adapterSelector.setSelectedId(selectedItem, dontSendNotification);
 
 	if (listedAdapters.empty())
 	{
 		adapterNote.setText(TRANS("No adapters listed for this driver. Check the cable and that the vendor's driver is installed, then press Refresh. This build supports: {drivers}.")
-		                      .replace("{drivers}", "PEAK PCAN USB, Innomaker2CAN, TouCAN, SysTec, candleLight / gs_usb, Kvaser"),
+		                      .replace("{drivers}", supported_drivers()),
 		                    dontSendNotification);
 		adapterNote.setVisible(true);
 	}
 	repaint();
+}
+
+void ConfigureHardwareComponent::apply_selection()
+{
+#ifdef JUCE_WINDOWS
+	const auto driverIndex = static_cast<std::uint32_t>(hardwareInterfaceSelector.getSelectedId() - 1);
+
+	if (3 == hardwareInterfaceSelector.getSelectedId()) // TouCAN
+	{
+		int serial = touCANSerialEditor.getText().trim().getIntValue();
+		std::static_pointer_cast<isobus::TouCANPlugin>(parentCANDrivers.at(driverIndex))->reconfigure(0, static_cast<std::uint32_t>(serial));
+	}
+
+	// The driver and its adapter are applied together, only here, so closing the dialog keeps the previous choice.
+	// A driver that can't list its adapters uses its default.
+	const SavedCANAdapter adapter = (driverIndex == listedDriverIndex) ? adapter_for_item(adapterSelector.getSelectedId()) : SavedCANAdapter();
+
+	if (nullptr != isobus::CANHardwareInterface::get_assigned_can_channel_frame_handler(0))
+	{
+		isobus::CANHardwareInterface::unassign_can_channel_frame_handler(0);
+	}
+	// May replace the driver in the list, so it is assigned afterwards
+	parentWindow.parentServer.set_saved_can_adapter(driverIndex, adapter);
+	isobus::CANHardwareInterface::assign_can_channel_frame_handler(0, parentCANDrivers.at(driverIndex));
+	isobus::CANStackLogger::info("Updated assigned CAN driver.");
+
+	if (adapter.is_set())
+	{
+		isobus::CANStackLogger::info("Selected the CAN adapter " + adapter.description + " (" + adapter.name + ")");
+	}
+#elif JUCE_LINUX
+	std::static_pointer_cast<isobus::SocketCANInterface>(parentCANDrivers.at(0))->set_name(socketCANNameEditor.getText().toStdString());
+	isobus::CANStackLogger::info("Updated socket CAN interface name to: " + socketCANNameEditor.getText().toStdString());
+#endif
+	parentWindow.parentServer.save_settings();
+	parentWindow.exitModalState(1);
+	parentWindow.setVisible(false);
+	// The dialog is hidden rather than destroyed, so its text caret would otherwise outlive it
+	DataMaskRenderAreaComponent::release_text_input_focus();
 }
 
 void ConfigureHardwareComponent::paint(Graphics &graphics)

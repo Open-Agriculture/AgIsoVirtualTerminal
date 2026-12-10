@@ -86,5 +86,6 @@
     "The selected CAN adapter, {adapter}, is not listed as connected. Connect it, or select another one in the Configure menu.": "L’adaptateur CAN sélectionné, {adapter}, n’est pas listé comme connecté. Connectez-le, ou sélectionnez-en un autre dans le menu Configurer.",
     "{adapter} (not connected)": "{adapter} (non connecté)",
     "{adapter} (virtual)": "{adapter} (virtuel)",
-    "Select the CAN driver to use": "Sélectionnez le pilote CAN à utiliser"
+    "Select the CAN driver to use": "Sélectionnez le pilote CAN à utiliser",
+    "{adapter} (several adapters match)": "{adapter} (plusieurs adaptateurs correspondent)"
 }

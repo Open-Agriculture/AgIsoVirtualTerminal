@@ -23,6 +23,10 @@
 #include "UILanguage.hpp"
 
 #ifdef JUCE_WINDOWS
+// The PCAN header includes windows.h, whose min and max macros would break std::max
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include "isobus/hardware_integration/pcan_basic_windows_plugin.hpp"
 #include "isobus/hardware_integration/toucan_vscp_canal.hpp"
 #elif JUCE_LINUX

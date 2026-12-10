@@ -7,9 +7,10 @@
 
 #include <gtest/gtest.h>
 
-namespace
+class CANAdapterMatchTests : public ::testing::Test
 {
-	isobus::CANDeviceInfo device(const std::string &name, const std::string &serial, bool isVirtual = false)
+protected:
+	static isobus::CANDeviceInfo device(const std::string &name, const std::string &serial, bool isVirtual = false)
 	{
 		isobus::CANDeviceInfo info;
 		info.name = name;
@@ -19,7 +20,7 @@ namespace
 		return info;
 	}
 
-	SavedCANAdapter saved_by_serial(const std::string &name, const std::string &serial)
+	static SavedCANAdapter saved_by_serial(const std::string &name, const std::string &serial)
 	{
 		SavedCANAdapter saved;
 		saved.name = name;
@@ -27,23 +28,23 @@ namespace
 		return saved;
 	}
 
-	SavedCANAdapter saved_virtual(const std::string &name)
+	static SavedCANAdapter saved_virtual(const std::string &name)
 	{
 		SavedCANAdapter saved;
 		saved.name = name;
 		saved.isVirtual = true;
 		return saved;
 	}
-}
+};
 
-TEST(CANAdapterMatchTests, NothingSavedIsNotSet)
+TEST_F(CANAdapterMatchTests, NothingSavedIsNotSet)
 {
 	EXPECT_FALSE(SavedCANAdapter().is_set());
 	EXPECT_TRUE(saved_by_serial("0", "").is_set());
 	EXPECT_TRUE(saved_by_serial("", "A").is_set());
 }
 
-TEST(CANAdapterMatchTests, RenumberedDeviceIsFoundBySerial)
+TEST_F(CANAdapterMatchTests, RenumberedDeviceIsFoundBySerial)
 {
 	// The Leaf was channel 0 when it was picked; after plugging it in again, the virtual channels come first
 	const std::vector<isobus::CANDeviceInfo> devices = { device("0", "", true), device("1", "", true), device("2", "73-30130-00685-0/26840") };
@@ -53,7 +54,7 @@ TEST(CANAdapterMatchTests, RenumberedDeviceIsFoundBySerial)
 	EXPECT_EQ("2", match.name);
 }
 
-TEST(CANAdapterMatchTests, MissingDeviceIsNotFound)
+TEST_F(CANAdapterMatchTests, MissingDeviceIsNotFound)
 {
 	const std::vector<isobus::CANDeviceInfo> devices = { device("0", "", true), device("1", "OTHER") };
 	isobus::CANDeviceInfo match;
@@ -62,7 +63,7 @@ TEST(CANAdapterMatchTests, MissingDeviceIsNotFound)
 	EXPECT_EQ(CANAdapterMatchResult::NotFound, find_saved_can_adapter({}, saved_by_serial("1", "LEAF"), match));
 }
 
-TEST(CANAdapterMatchTests, SameSerialIsDecidedByName)
+TEST_F(CANAdapterMatchTests, SameSerialIsDecidedByName)
 {
 	const std::vector<isobus::CANDeviceInfo> devices = { device("0", "SAME"), device("1", "SAME") };
 	isobus::CANDeviceInfo match;
@@ -73,7 +74,7 @@ TEST(CANAdapterMatchTests, SameSerialIsDecidedByName)
 	EXPECT_EQ(CANAdapterMatchResult::Ambiguous, find_saved_can_adapter(devices, saved_by_serial("2", "SAME"), match));
 }
 
-TEST(CANAdapterMatchTests, VirtualChannelOnlyMatchesVirtualChannel)
+TEST_F(CANAdapterMatchTests, VirtualChannelOnlyMatchesVirtualChannel)
 {
 	// Channel 0 is now a real device without a readable serial, and the virtual channel moved to 1
 	const std::vector<isobus::CANDeviceInfo> devices = { device("0", ""), device("1", "", true) };
@@ -84,7 +85,7 @@ TEST(CANAdapterMatchTests, VirtualChannelOnlyMatchesVirtualChannel)
 	EXPECT_EQ(CANAdapterMatchResult::NotFound, find_saved_can_adapter(devices, saved_virtual("0"), match));
 }
 
-TEST(CANAdapterMatchTests, RealDeviceNeverMatchesVirtualChannel)
+TEST_F(CANAdapterMatchTests, RealDeviceNeverMatchesVirtualChannel)
 {
 	// A real device whose serial couldn't be read is matched by name, but only among real devices
 	const std::vector<isobus::CANDeviceInfo> devices = { device("0", "", true), device("1", "") };
@@ -95,7 +96,7 @@ TEST(CANAdapterMatchTests, RealDeviceNeverMatchesVirtualChannel)
 	EXPECT_EQ("1", match.name);
 }
 
-TEST(CANAdapterMatchTests, ChannelDriversMatchByName)
+TEST_F(CANAdapterMatchTests, ChannelDriversMatchByName)
 {
 	// Two PCAN-USB with the same device ID: the channel decides
 	const std::vector<isobus::CANDeviceInfo> devices = { device("81", "PCAN-USB/255"), device("82", "PCAN-USB/255") };
@@ -110,4 +111,27 @@ TEST(CANAdapterMatchTests, ChannelDriversMatchByName)
 
 	saved.name = "83";
 	EXPECT_EQ(CANAdapterMatchResult::NotFound, find_saved_can_adapter(devices, saved, match));
+}
+
+TEST_F(CANAdapterMatchTests, APickedDeviceIsSavedWithAllItsFields)
+{
+	const SavedCANAdapter saved = make_saved_can_adapter(device("3", "", true), SavedCANAdapter::MatchBy::Serial);
+
+	EXPECT_EQ("3", saved.name);
+	EXPECT_EQ("", saved.serial);
+	EXPECT_EQ("Adapter 3", saved.description);
+	EXPECT_TRUE(saved.isVirtual);
+	EXPECT_EQ(SavedCANAdapter::MatchBy::Serial, saved.matchBy);
+	EXPECT_EQ(SavedCANAdapter::MatchBy::Name, make_saved_can_adapter(device("81", "PCAN-USB/1"), SavedCANAdapter::MatchBy::Name).matchBy);
+}
+
+TEST_F(CANAdapterMatchTests, APickIsFoundAgainAfterTheChannelsAreRenumbered)
+{
+	// Picked in the dialog, then a second Kvaser is plugged in before Refresh and takes the picked channel number
+	const SavedCANAdapter picked = make_saved_can_adapter(device("2", "LEAF"), SavedCANAdapter::MatchBy::Serial);
+	const std::vector<isobus::CANDeviceInfo> devices = { device("0", "", true), device("1", "", true), device("2", "OTHER"), device("3", "LEAF") };
+	isobus::CANDeviceInfo match;
+
+	ASSERT_EQ(CANAdapterMatchResult::Found, find_saved_can_adapter(devices, picked, match));
+	EXPECT_EQ("3", match.name);
 }

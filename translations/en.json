@@ -156,5 +156,6 @@
     "You can use this menu to configure what the server will report to clients in the \"get hardware\" message response, as well as what will be displayed in the data/soft key mask render components of this application. Some of these settings may require you to close and reopen the application to avoid weird discrepancies with connected clients.": "You can use this menu to configure what the server will report to clients in the \"get hardware\" message response, as well as what will be displayed in the data/soft key mask render components of this application. Some of these settings may require you to close and reopen the application to avoid weird discrepancies with connected clients.",
     "You can use this setting to change the version of the ISO11783-6 standard that this server will claim to support in its status messages.": "You can use this setting to change the version of the ISO11783-6 standard that this server will claim to support in its status messages.",
     "{adapter} (not connected)": "{adapter} (not connected)",
+    "{adapter} (several adapters match)": "{adapter} (several adapters match)",
     "{adapter} (virtual)": "{adapter} (virtual)"
 }
