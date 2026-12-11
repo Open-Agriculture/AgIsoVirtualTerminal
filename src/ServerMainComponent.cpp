@@ -10,6 +10,9 @@
 #ifdef ISOBUS_WINDOWSKVASERCANLIB_AVAILABLE
 #include "isobus/hardware_integration/kvaser_canlib_windows_plugin.hpp"
 #endif
+#ifdef ISOBUS_WINDOWSCANDLELIGHT_AVAILABLE
+#include "isobus/hardware_integration/candlelight_windows_plugin.hpp"
+#endif
 
 #include "AckSettingsWindow.hpp"
 #include "AlarmMaskAudio.h"
@@ -20,6 +23,11 @@
 #include "UILanguage.hpp"
 
 #ifdef JUCE_WINDOWS
+// The PCAN header includes windows.h, whose min and max macros would break std::max
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include "isobus/hardware_integration/pcan_basic_windows_plugin.hpp"
 #include "isobus/hardware_integration/toucan_vscp_canal.hpp"
 #elif JUCE_LINUX
 #include "isobus/hardware_integration/socket_can_interface.hpp"
@@ -822,11 +830,8 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 		case static_cast<int>(CommandIDs::ConfigureCANHardware):
 		{
 			configureHardwareWindow = std::make_unique<ConfigureHardwareWindow>(*this, parentCANDrivers);
-			Rectangle<int> area(0, 0, 400, 280);
-			RectanglePlacement placement(RectanglePlacement::centred |
-			                             RectanglePlacement::doNotResize);
-			auto result = placement.appliedTo(area, Desktop::getInstance().getDisplays().getPrimaryDisplay()->userBounds.toNearestInt().reduced(20));
-			configureHardwareWindow->setBounds(result);
+			// Opens over the VT, on its screen, with the size the window took to fit its title bar
+			configureHardwareWindow->centreAroundComponent(this, configureHardwareWindow->getWidth(), configureHardwareWindow->getHeight());
 
 			// A modal dialog is still its own window, so it has to be raised too when the main
 			// window is pinned on top, or it would open behind it.
@@ -1021,7 +1026,7 @@ void ServerMainComponent::show_diagnostics_window()
 	{
 		diagnosticsWindow = std::make_unique<DiagnosticsWindow>(*this);
 		diagnosticsWindow->addToDesktop();
-		Rectangle<int> area(0, 0, DiagnosticsComponent::WIDTH + 40, 400);
+		juce::Rectangle<int> area(0, 0, DiagnosticsComponent::WIDTH + 40, 400);
 		RectanglePlacement placement(RectanglePlacement::centred |
 		                             RectanglePlacement::doNotResize);
 		auto result = placement.appliedTo(area, Desktop::getInstance().getDisplays().getPrimaryDisplay()->userBounds.toNearestInt().reduced(20));
@@ -1450,9 +1455,10 @@ void ServerMainComponent::start_can_interface()
 {
 	isobus::CANStackLogger::info("Starting CAN interface");
 
-	if (!select_first_kvaser_device())
+	std::string adapterProblem;
+	if (!select_saved_can_adapter(adapterProblem))
 	{
-		show_can_alert(NEEDS_TRANS("Could not start the CAN interface"), TRANS("No Kvaser device is connected").toStdString());
+		show_can_alert(NEEDS_TRANS("Could not start the CAN interface"), adapterProblem);
 		return;
 	}
 
@@ -1472,29 +1478,176 @@ void ServerMainComponent::start_can_interface()
 	}
 }
 
-bool ServerMainComponent::select_first_kvaser_device()
+const SavedCANAdapter &ServerMainComponent::get_saved_can_adapter() const
 {
+	return savedCANAdapter;
+}
+
+std::uint32_t ServerMainComponent::get_saved_can_adapter_driver() const
+{
+	return savedCANAdapter.is_set() ? savedCANAdapterDriver : NO_DRIVER_INDEX;
+}
+
+void ServerMainComponent::set_saved_can_adapter(std::uint32_t driverIndex, const SavedCANAdapter &adapter)
+{
+	savedCANAdapter = adapter;
+	savedCANAdapterDriver = adapter.is_set() ? driverIndex : NO_DRIVER_INDEX;
+	make_driver_for_adapter(driverIndex, adapter.is_set() ? adapter.name : std::string());
+}
+
+void ServerMainComponent::make_driver_for_adapter(std::uint32_t driverIndex, const std::string &name)
+{
+	if (driverIndex >= parentCANDrivers.size())
+	{
+		return;
+	}
+
+	std::shared_ptr<isobus::CANHardwarePlugin> newDriver;
+
+#ifdef JUCE_WINDOWS
+	if (PCAN_DRIVER_INDEX == driverIndex)
+	{
+		// On PCAN_USBBUS1 by default, as before
+		newDriver = std::make_shared<isobus::PCANBasicWindowsPlugin>(name.empty() ? static_cast<WORD>(PCAN_USBBUS1) : static_cast<WORD>(String(name).getIntValue()));
+	}
+#endif
+#ifdef ISOBUS_WINDOWSCANDLELIGHT_AVAILABLE
+	if (CANDLELIGHT_DRIVER_INDEX == driverIndex)
+	{
+		// On the first channel of the first device by default, as before
+		std::uint8_t deviceIndex = 0;
+		std::uint8_t channel = 0;
+
+		if ((!name.empty()) && (!isobus::CandleLightWindowsPlugin::parse_device_name(name, deviceIndex, channel)))
+		{
+			isobus::CANStackLogger::warn("Ignoring the candleLight adapter name " + name + ", which can't be read");
+		}
+		newDriver = std::make_shared<isobus::CandleLightWindowsPlugin>(deviceIndex, 250000, channel);
+	}
+#endif
+
+	// Other drivers keep their object
+	if (nullptr == newDriver)
+	{
+		return;
+	}
+
+	const bool wasAssigned = (parentCANDrivers.at(driverIndex) == isobus::CANHardwareInterface::get_assigned_can_channel_frame_handler(0));
+	parentCANDrivers.at(driverIndex) = newDriver;
+
+	// The driver list is how the selected driver is found when saving and in the dialog, so the new one must be assigned
+	if (wasAssigned)
+	{
+		isobus::CANHardwareInterface::unassign_can_channel_frame_handler(0);
+		isobus::CANHardwareInterface::assign_can_channel_frame_handler(0, newDriver);
+	}
+}
+
+bool ServerMainComponent::select_saved_can_adapter(std::string &reason)
+{
+	const auto driver = isobus::CANHardwareInterface::get_assigned_can_channel_frame_handler(0);
+	std::uint32_t driverIndex = NO_DRIVER_INDEX;
+
+	for (std::uint32_t i = 0; i < parentCANDrivers.size(); i++)
+	{
+		if ((nullptr != driver) && (parentCANDrivers.at(i) == driver))
+		{
+			driverIndex = i;
+			break;
+		}
+	}
+
+	const bool hasSavedAdapter = savedCANAdapter.is_set() && (driverIndex == savedCANAdapterDriver);
+	std::vector<isobus::CANDeviceInfo> devices;
+	bool isListed = false;
+
 #ifdef ISOBUS_WINDOWSKVASERCANLIB_AVAILABLE
-	auto kvaserDriver = std::dynamic_pointer_cast<isobus::KvaserCANlibWindowsPlugin>(isobus::CANHardwareInterface::get_assigned_can_channel_frame_handler(0));
+	auto kvaserDriver = std::dynamic_pointer_cast<isobus::KvaserCANlibWindowsPlugin>(driver);
 
 	// Without CANlib, open() fails and says that the Kvaser driver isn't installed
 	if ((nullptr != kvaserDriver) && isobus::KvaserCANlibWindowsPlugin::is_canlib_available())
 	{
-		// CANlib numbers the channels again when devices are plugged in or removed, so they are listed at every start.
-		// Kvaser's virtual channels come first and have no serial, so they are skipped: without a device, opening
-		// channel 0 would start the VT on a virtual bus instead of telling the user.
-		for (const auto &device : isobus::KvaserCANlibWindowsPlugin::get_available_devices())
+		// CANlib numbers the channels again when devices are plugged in or removed, so they are listed at every start
+		devices = isobus::KvaserCANlibWindowsPlugin::get_available_devices();
+		isListed = true;
+
+		if (!hasSavedAdapter)
 		{
-			if (!device.serial.empty())
+			// Kvaser's virtual channels come first, so they are skipped: without a device, opening channel 0 would
+			// start the VT on a virtual bus instead of telling the user
+			for (const auto &device : devices)
 			{
-				kvaserDriver->reconfigure(std::stoi(device.name), kvaserDriver->get_bitrate());
-				return true;
+				if ((!device.isVirtual) && (!device.serial.empty()))
+				{
+					kvaserDriver->reconfigure(std::stoi(device.name), kvaserDriver->get_bitrate());
+					return true;
+				}
 			}
+			reason = TRANS("No Kvaser device is connected").toStdString();
+			return false;
 		}
-		return false;
 	}
 #endif
-	return true;
+#ifdef JUCE_WINDOWS
+	if ((!isListed) && hasSavedAdapter && (nullptr != std::dynamic_pointer_cast<isobus::PCANBasicWindowsPlugin>(driver)))
+	{
+		// The driver was made for the saved channel, so this only checks that it is there
+		devices = isobus::PCANBasicWindowsPlugin::get_available_devices();
+		isListed = true;
+	}
+#endif
+#ifdef ISOBUS_WINDOWSCANDLELIGHT_AVAILABLE
+	const bool isCandleLight = (nullptr != std::dynamic_pointer_cast<isobus::CandleLightWindowsPlugin>(driver));
+	if ((!isListed) && hasSavedAdapter && isCandleLight)
+	{
+		// The device index follows the order Windows lists the adapters in, so it is looked up again
+		devices = isobus::CandleLightWindowsPlugin::get_available_devices();
+		isListed = true;
+	}
+#endif
+
+	// Drivers that can't list their adapters open what they are configured for, as before
+	if ((!isListed) || (!hasSavedAdapter))
+	{
+		return true;
+	}
+
+	isobus::CANDeviceInfo match;
+	const String adapterName = savedCANAdapter.description.empty() ? String(savedCANAdapter.name) : String(savedCANAdapter.description);
+
+	switch (find_saved_can_adapter(devices, savedCANAdapter, match))
+	{
+		case CANAdapterMatchResult::Found:
+		{
+#ifdef ISOBUS_WINDOWSKVASERCANLIB_AVAILABLE
+			if (nullptr != kvaserDriver)
+			{
+				kvaserDriver->reconfigure(std::stoi(match.name), kvaserDriver->get_bitrate());
+			}
+#endif
+#ifdef ISOBUS_WINDOWSCANDLELIGHT_AVAILABLE
+			if (isCandleLight)
+			{
+				make_driver_for_adapter(driverIndex, match.name);
+			}
+#endif
+			isobus::CANStackLogger::info("Using the CAN adapter " + match.description + " (" + match.name + ")");
+			return true;
+		}
+
+		case CANAdapterMatchResult::Ambiguous:
+		{
+			reason = TRANS("Several connected CAN adapters could be the selected one, {adapter}. Select it again in the Configure menu.").replace("{adapter}", adapterName).toStdString();
+			return false;
+		}
+
+		case CANAdapterMatchResult::NotFound:
+		default:
+		{
+			reason = TRANS("The selected CAN adapter, {adapter}, is not listed as connected. Connect it, or select another one in the Configure menu.").replace("{adapter}", adapterName).toStdString();
+			return false;
+		}
+	}
 }
 
 void ServerMainComponent::configure_diagnostic_protocol()
@@ -1655,6 +1808,19 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 				{
 					isobus::CANHardwareInterface::assign_can_channel_frame_handler(0, parentCANDrivers.at(index));
 					isobus::CANStackLogger::debug("CAN Driver selection loaded from config file.");
+
+					// Older settings files have no adapter, so the driver keeps its default, as before
+					SavedCANAdapter adapter;
+					adapter.name = child.getProperty("CANAdapterName", String()).toString().toStdString();
+					adapter.serial = child.getProperty("CANAdapterSerial", String()).toString().toStdString();
+					adapter.description = child.getProperty("CANAdapterDescription", String()).toString().toStdString();
+					adapter.isVirtual = static_cast<bool>(child.getProperty("CANAdapterVirtual", false));
+					adapter.matchBy = (PCAN_DRIVER_INDEX == index) ? SavedCANAdapter::MatchBy::Name : SavedCANAdapter::MatchBy::Serial;
+
+					if (adapter.is_set())
+					{
+						set_saved_can_adapter(index, adapter);
+					}
 				}
 			}
 #elif JUCE_LINUX
@@ -1974,6 +2140,15 @@ void ServerMainComponent::save_settings()
 		if (0xFFFFFFFF != hardwareDriverIndex)
 		{
 			hardwareSettings.setProperty("CANDriver", static_cast<int>(hardwareDriverIndex), nullptr);
+
+			// Saved with its driver, so a changed driver never gets another driver's adapter
+			if (hardwareDriverIndex == get_saved_can_adapter_driver())
+			{
+				hardwareSettings.setProperty("CANAdapterName", String(savedCANAdapter.name), nullptr);
+				hardwareSettings.setProperty("CANAdapterSerial", String(savedCANAdapter.serial), nullptr);
+				hardwareSettings.setProperty("CANAdapterDescription", String(savedCANAdapter.description), nullptr);
+				hardwareSettings.setProperty("CANAdapterVirtual", savedCANAdapter.isVirtual, nullptr);
+			}
 		}
 		loggingSettings.setProperty("Level", static_cast<int>(isobus::CANStackLogger::get_log_level()), nullptr);
 		// The viewport, because setViewedComponent() makes the logger itself visible

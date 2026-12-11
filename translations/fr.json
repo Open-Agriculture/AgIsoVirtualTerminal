@@ -76,5 +76,17 @@
     "Select Hardware Interface": "Sélectionner l’interface matérielle",
     "About": "À propos",
     "Backspace": "Retour en arrière",
-    "Could not start the update check.": "Impossible de lancer la vérification des mises à jour."
+    "Could not start the update check.": "Impossible de lancer la vérification des mises à jour.",
+    "Adapter": "Adaptateur",
+    "First connected Kvaser device": "Premier périphérique Kvaser connecté",
+    "No adapters listed for this driver. Check the cable and that the vendor's driver is installed, then press Refresh. This build supports: {drivers}.": "Aucun adaptateur listé pour ce pilote. Vérifiez le câble et que le pilote du fabricant est installé, puis appuyez sur Actualiser. Cette version prend en charge : {drivers}.",
+    "Refresh": "Actualiser",
+    "Select an adapter": "Sélectionnez un adaptateur",
+    "Several connected CAN adapters could be the selected one, {adapter}. Select it again in the Configure menu.": "Plusieurs adaptateurs CAN connectés pourraient être celui sélectionné, {adapter}. Sélectionnez-le à nouveau dans le menu Configurer.",
+    "The selected CAN adapter, {adapter}, is not listed as connected. Connect it, or select another one in the Configure menu.": "L’adaptateur CAN sélectionné, {adapter}, n’est pas listé comme connecté. Connectez-le, ou sélectionnez-en un autre dans le menu Configurer.",
+    "{adapter} (not connected)": "{adapter} (non connecté)",
+    "{adapter} (virtual)": "{adapter} (virtuel)",
+    "Select the CAN driver to use": "Sélectionnez le pilote CAN à utiliser",
+    "{adapter} (several adapters match)": "{adapter} (plusieurs adaptateurs correspondent)",
+    "{adapter} (S/N {serial})": "{adapter} (n° de série {serial})"
 }

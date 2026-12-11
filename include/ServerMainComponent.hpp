@@ -11,6 +11,7 @@
 #define SERVER_MAIN_COMPONENT_HPP
 
 #include "ASCIILogFile.hpp"
+#include "CANAdapterMatch.hpp"
 #include "CollapsedButton.hpp"
 #include "ConfigureHardwareWindow.hpp"
 #include "DiagnosticsWindow.hpp"
@@ -82,6 +83,26 @@ public:
 	void menuItemSelected(int, int) override;
 
 	void save_settings();
+
+	static constexpr std::uint32_t PCAN_DRIVER_INDEX = 0; ///< Where the PEAK PCAN driver is in the Windows CAN driver list
+	static constexpr std::uint32_t CANDLELIGHT_DRIVER_INDEX = 4; ///< Where the candleLight driver is in the Windows CAN driver list
+	static constexpr std::uint32_t KVASER_DRIVER_INDEX = 5; ///< Where the Kvaser driver is in the Windows CAN driver list
+	static constexpr std::uint32_t NO_DRIVER_INDEX = 0xFFFFFFFF; ///< No driver
+
+	/// @brief Returns the CAN adapter the user picked
+	/// @returns The picked adapter, which isn't set if the driver's default is used
+	const SavedCANAdapter &get_saved_can_adapter() const;
+
+	/// @brief Returns which driver the picked CAN adapter belongs to
+	/// @returns The index in the CAN driver list, or NO_DRIVER_INDEX if no adapter was picked
+	std::uint32_t get_saved_can_adapter_driver() const;
+
+	/// @brief Remembers the CAN adapter the user picked, and points the driver at it if it can't be pointed later
+	/// @details PCAN and candleLight take their adapter in the constructor, so their entry in the CAN driver list is
+	/// replaced, see make_driver_for_adapter(). The CAN interface must be stopped.
+	/// @param[in] driverIndex The index of the driver in the CAN driver list
+	/// @param[in] adapter The picked adapter, or one that isn't set to use the driver's default
+	void set_saved_can_adapter(std::uint32_t driverIndex, const SavedCANAdapter &adapter);
 
 	/// @brief Hides the VT window and shows a small button that brings it back
 	void collapse_window();
@@ -221,9 +242,19 @@ private:
 	/// @param[in] reason The details, or an empty string to tell the user to check the CAN hardware
 	void show_can_alert(const String &title, const std::string &reason);
 
-	/// @brief If Kvaser is the driver in use, points it at the first connected Kvaser device
-	/// @returns `false` if Kvaser is the driver in use and no Kvaser device is connected, otherwise `true`
-	bool select_first_kvaser_device();
+	/// @brief Looks up the picked CAN adapter in a fresh listing and points the driver in use at it
+	/// @details Kvaser renumbers its channels, so it's pointed at the adapter's current channel, or with no adapter
+	/// picked, at the first connected Kvaser device. If the picked adapter can't be confirmed, nothing is opened.
+	/// @param[out] reason Why the adapter can't be used, if it can't
+	/// @returns `false` if the picked adapter, or for Kvaser any device, isn't connected, otherwise `true`
+	bool select_saved_can_adapter(std::string &reason);
+
+	/// @brief Replaces a driver that takes its adapter in the constructor (PCAN, candleLight) with one for an adapter
+	/// @details The new driver is assigned to channel 0 if the old one was, so the selected driver is still found in
+	/// the CAN driver list when saving and in the dialog. Other drivers are left alone. The CAN interface must be stopped.
+	/// @param[in] driverIndex The index of the driver in the CAN driver list
+	/// @param[in] name The `name` of the adapter in the driver's listing, or empty for the driver's default
+	void make_driver_for_adapter(std::uint32_t driverIndex, const std::string &name);
 
 	/// @brief Starts the CAN interface, and stops it again with an alert if a channel could not be opened
 	void start_can_interface();
@@ -260,6 +291,8 @@ private:
 	std::unique_ptr<ConfigureHardwareWindow> configureHardwareWindow;
 	std::unique_ptr<DiagnosticsWindow> diagnosticsWindow;
 	std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> &parentCANDrivers;
+	SavedCANAdapter savedCANAdapter; ///< The CAN adapter the user picked
+	std::uint32_t savedCANAdapterDriver = NO_DRIVER_INDEX; ///< Which driver the picked adapter belongs to
 	int alarmAckKeyCode = juce::KeyPress::escapeKey;
 	juce::int64 lastUpdateCheck = 0;
 	juce::String skippedUpdateVersion;
