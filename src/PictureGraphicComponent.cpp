@@ -5,6 +5,9 @@
 *******************************************************************************/
 #include "PictureGraphicComponent.hpp"
 
+#include <functional>
+#include <string_view>
+
 bool PictureGraphicComponent::useSoftwareImages = false;
 
 PictureGraphicComponent::PictureGraphicComponent(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, isobus::PictureGraphic sourceObject) :
@@ -119,10 +122,26 @@ std::array<Colour, 256> PictureGraphicComponent::get_palette(std::shared_ptr<iso
 	return palette;
 }
 
+juce::int64 PictureGraphicComponent::get_image_cache_key(const std::array<Colour, 256> &palette)
+{
+	const auto &rawData = get_raw_data();
+	std::uint64_t key = std::hash<std::string_view>{}(std::string_view(reinterpret_cast<const char *>(rawData.data()), rawData.size()));
+	const auto combine = [&key](std::uint64_t value) { key ^= value + 0x9e3779b97f4a7c15 + (key << 6) + (key >> 2); };
+
+	combine(get_actual_width());
+	combine(get_actual_height());
+	combine(get_width());
+	combine(get_height());
+	combine(useSoftwareImages);
+	for (const auto &colour : palette)
+	{
+		combine(colour.getARGB());
+	}
+	return static_cast<juce::int64>(key);
+}
+
 void PictureGraphicComponent::generate_and_store_image()
 {
-	auto &rawPictureGraphicData = get_raw_data();
-	std::size_t pixelIndex = 0;
 	std::optional<std::uint8_t> transparentIndex;
 
 	if (get_option(Options::Transparent))
@@ -131,28 +150,40 @@ void PictureGraphicComponent::generate_and_store_image()
 	}
 	const auto palette = get_palette(parentWorkingSet, transparentIndex);
 
-	// Every rebuild of a mask decodes its pictures again. Image::setPixelAt() maps the image for each pixel, which is
-	// very slow for a native image on Windows, so the pixels are written through one BitmapData of a software image,
-	// which is converted once at the end.
-	Image decodedImage(Image::PixelFormat::ARGB, get_actual_width(), get_actual_height(), true, SoftwareImageType());
-	{
-		Image::BitmapData pixels(decodedImage, Image::BitmapData::writeOnly);
+	// Every rebuild of a mask builds its pictures again, so the finished image is shared through ImageCache. The key
+	// covers everything the image is made from, so a new colour map or a reloaded pool makes a new image, and the cache
+	// frees an image a few seconds after no component holds it.
+	const auto cacheKey = get_image_cache_key(palette);
+	reconstructedImage = ImageCache::getFromHashCode(cacheKey);
 
-		for (std::uint_fast16_t i = 0; i < get_actual_height(); i++)
+	if (!reconstructedImage.isValid())
+	{
+		const auto &rawPictureGraphicData = get_raw_data();
+		std::size_t pixelIndex = 0;
+
+		// Image::setPixelAt() maps the image for each pixel, which is very slow for a native image on Windows, so the
+		// pixels are written through one BitmapData of a software image, which is converted once at the end.
+		Image decodedImage(Image::PixelFormat::ARGB, get_actual_width(), get_actual_height(), true, SoftwareImageType());
 		{
-			for (std::uint_fast16_t j = 0; j < get_actual_width(); j++)
+			Image::BitmapData pixels(decodedImage, Image::BitmapData::writeOnly);
+
+			for (std::uint_fast16_t i = 0; i < get_actual_height(); i++)
 			{
-				pixels.setPixelColour(j, i, palette[rawPictureGraphicData.at(pixelIndex)]);
-				pixelIndex++;
+				for (std::uint_fast16_t j = 0; j < get_actual_width(); j++)
+				{
+					pixels.setPixelColour(j, i, palette[rawPictureGraphicData.at(pixelIndex)]);
+					pixelIndex++;
+				}
 			}
 		}
-	}
 
-	if ((get_actual_height() != get_height()) || (get_actual_width() != get_width()))
-	{
-		decodedImage = decodedImage.rescaled(get_width(), get_height());
+		if ((get_actual_height() != get_height()) || (get_actual_width() != get_width()))
+		{
+			decodedImage = decodedImage.rescaled(get_width(), get_height());
+		}
+		reconstructedImage = get_image_type().convert(decodedImage);
+		ImageCache::addImageToCache(reconstructedImage, cacheKey);
 	}
-	reconstructedImage = get_image_type().convert(decodedImage);
 }
 
 void PictureGraphicComponent::paint(Graphics &g)

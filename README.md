@@ -69,7 +69,7 @@ The application checks GitHub for newer releases on launch, so you'll know when 
    - Windows: PEAK PCAN-USB, InnoMaker USB2CAN, TouCAN, SysTec, candleLight / gs_usb, and Kvaser (needs the [Kvaser driver](https://www.kvaser.com/download/), which installs CANlib)
    - Linux: any SocketCAN interface
    - macOS: PEAK PCAN-USB, which needs the PCBUSB library (see [Troubleshooting](#troubleshooting))
-2. On Windows, pick your adapter in "Configure > Configure CAN Hardware". For Kvaser, the VT opens the first Kvaser device it finds when it starts. Kvaser's virtual channels aren't used. On Linux, enter the interface name there instead; it defaults to `can0`. The VT doesn't bring the interface up, so do that first, for example with `sudo ip link set can0 up type can bitrate 250000`. macOS has nothing to configure.
+2. On Windows, pick your driver in "Configure > Configure CAN Hardware", then, for PEAK PCAN, candleLight and Kvaser, the adapter from the list (Refresh lists one plugged in later). The VT finds that adapter again at every Start, and stays stopped with an alert when it isn't connected. Kvaser also lists its virtual channels, for testing without hardware, and with no adapter picked opens the first Kvaser device it finds. On Linux, enter the interface name there instead; it defaults to `can0`. The VT doesn't bring the interface up, so do that first, for example with `sudo ip link set can0 up type can bitrate 250000`. macOS has nothing to configure.
 3. Start the VT with "Control > Start/Stop". Tick "Control > Auto-Start VT on launch" to have it start by itself next time.
 
 Each implement shows up in the column on the left once it has uploaded its object pool. If more than one is connected, click one to show it.
