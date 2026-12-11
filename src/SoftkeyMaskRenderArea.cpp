@@ -5,19 +5,19 @@
 *******************************************************************************/
 #include "FocusFrame.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
-#include "ServerMainComponent.hpp"
 #include "SoftKeyMaskRenderAreaComponent.hpp"
+#include "VTCore.hpp"
 
 #include <algorithm>
 
-SoftKeyMaskRenderAreaComponent::SoftKeyMaskRenderAreaComponent(ServerMainComponent &parentServer) :
+SoftKeyMaskRenderAreaComponent::SoftKeyMaskRenderAreaComponent(VTCore &parentServer) :
   ownerServer(parentServer)
 {
 	pageBar.onPageChange = [this](int delta) { change_page(delta); };
 	addChildComponent(pageBar);
 }
 
-void SoftKeyMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
+void SoftKeyMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced)
 {
 	std::uint16_t activeMaskID = isobus::NULL_OBJECT_ID;
 	std::shared_ptr<isobus::VTObject> softKeyMask;
@@ -52,7 +52,9 @@ void SoftKeyMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobu
 
 	const std::uint16_t softKeyMaskID = (nullptr != softKeyMask) ? softKeyMask->get_id() : isobus::NULL_OBJECT_ID;
 
-	if ((workingSet != parentWorkingSet) || (activeMaskID != previousActiveMaskID) || (softKeyMaskID != previousSoftKeyMaskID))
+	const bool maskChanged = maskReplaced || (workingSet != parentWorkingSet) || (activeMaskID != previousActiveMaskID) || (softKeyMaskID != previousSoftKeyMaskID);
+
+	if (maskChanged)
 	{
 		currentPage = 0;
 	}
@@ -82,6 +84,18 @@ void SoftKeyMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobu
 		addAndMakeVisible(*childComponents.back());
 	}
 	update_page_bar(pageCount);
+
+	if (!pressedKeyBounds.isEmpty())
+	{
+		const auto keyUnderPress = getClickedChildRecursive(softKeyMask, pressedKeyBounds.getCentreX(), pressedKeyBounds.getCentreY());
+
+		// A Key that a command erased is released now, and its mouseUp sends nothing
+		if (maskChanged || (nullptr == keyUnderPress) || (pressedKeyID != keyUnderPress->get_id()))
+		{
+			pressedKeyBounds = {};
+			ownerServer.release_held_buttons();
+		}
+	}
 	repaint();
 }
 
@@ -113,16 +127,11 @@ void SoftKeyMaskRenderAreaComponent::update_page_bar(int pageCount)
 
 void SoftKeyMaskRenderAreaComponent::paint(Graphics &g)
 {
-	paint_area(g, getLocalBounds(), getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId), nullptr != parentWorkingSet);
-}
+	g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
 
-void SoftKeyMaskRenderAreaComponent::paint_area(Graphics &g, juce::Rectangle<int> bounds, Colour background, bool hasWorkingSet)
-{
-	g.fillAll(background);
-
-	if (hasWorkingSet)
+	if (nullptr != parentWorkingSet)
 	{
-		g.drawRect(bounds, 1);
+		g.drawRect(0, 0, getWidth(), getHeight(), 1);
 	}
 }
 
@@ -137,9 +146,10 @@ void SoftKeyMaskRenderAreaComponent::paintOverChildren(Graphics &g)
 		g.drawRect(pressedKeyBounds.expanded(PRESSED_RING_WIDTH), PRESSED_RING_WIDTH);
 	}
 
-	if (nullptr != parentWorkingSet)
+	if ((nullptr != parentWorkingSet) && (!childComponents.empty()))
 	{
-		FocusFrame::paint(g, *this, parentWorkingSet->get_object_focus());
+		auto vtColour = parentWorkingSet->get_colour(std::static_pointer_cast<SoftKeyMaskComponent>(childComponents.front())->get_background_color());
+		FocusFrame::paint(g, *this, parentWorkingSet->get_object_focus(), Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
 	}
 }
 
@@ -203,11 +213,13 @@ void SoftKeyMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 
 				for (int slot = 0; slot < keyDimensions.key_count(); slot++)
 				{
-					const auto keyBounds = juce::Rectangle<int>(keyDimensions.keyWidth, keyDimensions.keyHeight).withPosition(keyDimensions.key_position(slot));
+					const auto position = keyDimensions.key_position(slot);
+					const auto keyBounds = juce::Rectangle<int>(keyDimensions.keyWidth, keyDimensions.keyHeight).withPosition(position.x, position.y);
 
 					if (keyBounds.contains(relativeEvent.getMouseDownPosition()))
 					{
 						pressedKeyBounds = keyBounds;
+						pressedKeyID = clickedObject->get_id();
 						repaint();
 					}
 				}

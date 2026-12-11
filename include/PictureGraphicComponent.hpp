@@ -14,6 +14,7 @@
 
 #include "JuceHeader.h"
 
+#include <array>
 #include <optional>
 
 class PictureGraphicComponent : public isobus::PictureGraphic
@@ -43,7 +44,11 @@ public:
 
 private:
 	static bool useSoftwareImages;
+	static std::array<Colour, 256> get_palette(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::optional<std::uint8_t> transparentIndex);
 	static FillType get_fill_pattern(const Component &shape, std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t pictureId);
+
+	/// @brief Returns the ImageCache key of this picture: a hash of its pixels, both of its sizes, its colours and the image type
+	juce::int64 get_image_cache_key(const std::array<Colour, 256> &palette);
 
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> parentWorkingSet;
 	Image reconstructedImage;

@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 project(
   "AgISOVirtualTerminal"
   LANGUAGES CXX C
-  VERSION 1.7.0)
+  VERSION 1.8.0)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
 
@@ -21,6 +21,8 @@ if(MSVC)
   add_compile_options(/MP)
 endif()
 
+option(AGISOVT_BUILD_TESTS "Build the VT's unit tests" OFF)
+
 set(JUCE_WEB_BROWSER OFF)
 set(BUILD_TESTING OFF)
 
@@ -37,10 +39,16 @@ if(WIN32)
     )
   endif()
   list(APPEND CAN_DRIVER "SYS_TEC")
+  list(APPEND CAN_DRIVER "WindowsCandleLight")
+  list(APPEND CAN_DRIVER "WindowsKvaserCANlib")
 elseif(APPLE)
   set(CAN_DRIVER "MacCANPCAN")
 else()
   set(CAN_DRIVER "SocketCAN")
+endif()
+
+if(AGISOVT_BUILD_TESTS)
+  list(APPEND CAN_DRIVER "VirtualCAN")
 endif()
 
 find_package(JUCE MODULE)
@@ -78,12 +86,29 @@ endif()
 
 target_compile_definitions(AgISOVirtualTerminal PRIVATE JUCE_USE_CURL=1
                                                         JUCE_WEB_BROWSER=0)
+string(SUBSTRING "${CAN_STACK_GIT_TAG}" 0 7 AGISOSTACK_VERSION)
+target_compile_definitions(AgISOVirtualTerminal
+                           PRIVATE AGISOSTACK_VERSION="${AGISOSTACK_VERSION}")
 
 juce_generate_juce_header(AgISOVirtualTerminal)
 
-set(AGISOVT_SOURCES
-    "src/ApplicationBuildInfo.cpp"
-    "src/ServerMainComponent.cpp"
+# The UI translations, kept on Weblate
+file(GLOB AGISOVT_TRANSLATION_FILES CONFIGURE_DEPENDS
+     "${CMAKE_CURRENT_LIST_DIR}/translations/*.json")
+juce_add_binary_data(
+  AgISOVTTranslations
+  HEADER_NAME
+  TranslationFiles.h
+  NAMESPACE
+  TranslationFiles
+  SOURCES
+  ${AGISOVT_TRANSLATION_FILES})
+
+add_subdirectory(core)
+
+# vt-render compiles only these, so none of them may reach the app's windows,
+# logger or settings: VtRender fails to link if one does.
+set(AGISOVT_RENDER_SOURCES
     "src/DataMaskComponent.cpp"
     "src/WorkingSetSelectorComponent.cpp"
     "src/WorkingSetLoadingIndicatorComponent.cpp"
@@ -91,6 +116,7 @@ set(AGISOVT_SOURCES
     "src/WorkingSetComponent.cpp"
     "src/AlarmMaskComponent.cpp"
     "src/DataMaskRenderAreaComponent.cpp"
+    "src/ScreenComponent.cpp"
     "src/JuceManagedWorkingSetCache.cpp"
     "src/OutputRectangleComponent.cpp"
     "src/OutputStringComponent.cpp"
@@ -105,9 +131,6 @@ set(AGISOVT_SOURCES
     "src/SoftKeyMaskComponent.cpp"
     "src/OutputMeterComponent.cpp"
     "src/InputBooleanComponent.cpp"
-    "src/LoggerComponent.cpp"
-    "src/DiagnosticsComponent.cpp"
-    "src/DiagnosticsWindow.cpp"
     "src/InputNumberComponent.cpp"
     "src/OutputEllipseComponent.cpp"
     "src/OutputLineComponent.cpp"
@@ -116,33 +139,51 @@ set(AGISOVT_SOURCES
     "src/OutputPolygonComponent.cpp"
     "src/InputStringComponent.cpp"
     "src/NumberComponent.cpp"
-    "src/AlarmMaskAudio.cpp"
     "src/NumericKeypadComponent.cpp"
+    "src/TouchInputListMenu.cpp"
     "src/AppImages.cpp"
-    "src/ASCIILogFile.cpp"
-    "src/ConfigureHardwareWindow.cpp"
-    "src/ConfigureHardwareComponent.cpp"
     "src/StringEncodingConversions.cpp"
     "src/InputListComponent.cpp"
     "src/OutputListComponent.cpp"
     "src/FocusFrame.cpp"
+    "src/TextDrawingComponent.cpp"
+    "src/StringDrawingComponent.cpp"
+    "src/InputStringFilter.cpp")
+
+set(AGISOVT_APP_SOURCES
+    "src/ApplicationBuildInfo.cpp"
+    "src/ServerMainComponent.cpp"
+    "src/LoggerComponent.cpp"
+    "src/DiagnosticsComponent.cpp"
+    "src/DiagnosticsWindow.cpp"
+    "src/AlarmMaskAudio.cpp"
+    "src/ASCIILogFile.cpp"
+    "src/ConfigureHardwareWindow.cpp"
+    "src/ConfigureHardwareComponent.cpp"
     "src/AckSettingsWindow.cpp"
     "src/Settings.cpp"
     "src/UpdateChecker.cpp"
     "src/IndentedToggleButton.cpp"
     "src/VT_NumberComponent.cpp"
-    "src/TextDrawingComponent.cpp"
-    "src/StringDrawingComponent.cpp"
-    "src/VersionStorage.cpp")
-target_sources(AgISOVirtualTerminal PRIVATE src/Main.cpp ${AGISOVT_SOURCES})
+    "src/UILanguage.cpp"
+    "src/CollapsedButton.cpp")
+target_sources(
+  AgISOVirtualTerminal PRIVATE src/Main.cpp ${AGISOVT_RENDER_SOURCES}
+                               ${AGISOVT_APP_SOURCES})
 
 target_include_directories(AgISOVirtualTerminal
                            PRIVATE ${CMAKE_CURRENT_LIST_DIR}/include)
 
 target_link_libraries(
   AgISOVirtualTerminal
-  PRIVATE juce::juce_gui_extra juce::juce_audio_basics juce::juce_audio_utils
-          isobus::Isobus isobus::HardwareIntegration isobus::Utility
+  PRIVATE juce::juce_gui_extra
+          juce::juce_audio_basics
+          juce::juce_audio_utils
+          AgISOVTTranslations
+          AgISOVTCore
+          isobus::Isobus
+          isobus::HardwareIntegration
+          isobus::Utility
   PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags
          cmake_git_version_tracking)
 
@@ -158,19 +199,23 @@ if(AGISOVT_BUILD_POOL_RENDERER)
                      JUCE_USE_XINERAMA=0)
   juce_generate_juce_header(VtRender)
   target_sources(VtRender PRIVATE tools/vt-render/vt_render.cpp
-                                  ${AGISOVT_SOURCES})
+                                  ${AGISOVT_RENDER_SOURCES})
   target_include_directories(VtRender PRIVATE ${CMAKE_CURRENT_LIST_DIR}/include)
   target_link_libraries(
     VtRender
-    PRIVATE juce::juce_audio_basics
-            juce::juce_audio_utils
-            juce::juce_gui_extra
+    PRIVATE juce::juce_gui_extra
             juce::juce_cryptography
+            AgISOVTCore
             isobus::Isobus
             isobus::HardwareIntegration
             isobus::Utility
             cmake_git_version_tracking
     PUBLIC juce::juce_recommended_config_flags)
+endif()
+
+if(AGISOVT_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(test)
 endif()
 
 if(WIN32)
@@ -222,13 +267,16 @@ if(APPLE)
     BUNDLE DESTINATION . COMPONENT applications)
 else()
   if(UNIX)
-    install(FILES "${CMAKE_SOURCE_DIR}/res/AgISOVirtualTerminal.desktop"
-            DESTINATION share/applications)
+    install(
+      FILES "${CMAKE_SOURCE_DIR}/res/AgISOVirtualTerminal.desktop"
+      DESTINATION share/applications
+      COMPONENT applications)
 
     install(
       FILES "${CMAKE_SOURCE_DIR}/res/AgIsoVT.svg"
       DESTINATION share/icons/hicolor/scalable/apps
-      RENAME AgIsoVT.svg)
+      RENAME AgIsoVT.svg
+      COMPONENT applications)
   endif()
   install(TARGETS AgISOVirtualTerminal RUNTIME DESTINATION bin
                                                COMPONENT applications)
@@ -288,6 +336,12 @@ if(APPLE)
   set(CPACK_SYSTEM_NAME "OSX")
   set(CPACK_PACKAGE_FILE_NAME "${PROJECT_NAME}-${PROJECT_VERSION}")
   set(CPACK_PACKAGE_ICON ${CPACK_NSIS_MUI_ICON})
+endif()
+
+if(UNIX AND NOT APPLE)
+  set(CPACK_INSTALL_CMAKE_PROJECTS
+      "${CMAKE_BINARY_DIR};${PROJECT_NAME};applications;/")
+  set(CPACK_STRIP_FILES ON)
 endif()
 
 # Must be after the last CPACK macros

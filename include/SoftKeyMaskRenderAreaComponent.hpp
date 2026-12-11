@@ -18,25 +18,18 @@
 
 #include <vector>
 
-class ServerMainComponent;
+class VTCore;
 
 class SoftKeyMaskRenderAreaComponent : public Component
 {
 public:
-	SoftKeyMaskRenderAreaComponent(ServerMainComponent &parentServer);
+	SoftKeyMaskRenderAreaComponent(VTCore &parentServer);
 
-	void on_change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
+	void on_change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced = false);
 
 	void on_working_set_disconnect(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
 
 	void paint(Graphics &g) override;
-
-	/// @brief Paints the area behind the soft key mask
-	/// @param g The graphics context
-	/// @param bounds The area to paint
-	/// @param background The background colour
-	/// @param hasWorkingSet Whether a working set is shown
-	static void paint_area(Graphics &g, juce::Rectangle<int> bounds, Colour background, bool hasWorkingSet);
 
 	void paintOverChildren(Graphics &g) override;
 
@@ -59,9 +52,10 @@ private:
 
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> parentWorkingSet;
 	std::vector<std::shared_ptr<Component>> childComponents;
-	ServerMainComponent &ownerServer;
+	VTCore &ownerServer;
 	SoftKeyPageBar pageBar;
 	juce::Rectangle<int> pressedKeyBounds;
+	std::uint16_t pressedKeyID = isobus::NULL_OBJECT_ID;
 	std::uint16_t currentPage = 0;
 	std::uint16_t previousActiveMaskID = isobus::NULL_OBJECT_ID;
 	std::uint16_t previousSoftKeyMaskID = isobus::NULL_OBJECT_ID;

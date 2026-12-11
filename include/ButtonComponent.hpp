@@ -30,9 +30,18 @@ public:
 
 	void set_pressed(bool isPressed);
 
+	/// @brief Releases the button after a short hold, so a quick tap is still seen pressed
+	void release_after_hold();
+
 private:
+	/// @brief Ends a hold, unless the button was pressed or released again since
+	static void end_press_hold(Component::SafePointer<ButtonComponent> button, std::uint32_t hold);
+
+	static constexpr int PRESS_HOLD_MS = 100; ///< How long a released button stays drawn pressed
+
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> parentWorkingSet;
 	std::vector<std::shared_ptr<Component>> childComponents;
+	std::uint32_t pressHold = 0; ///< Counts presses and releases, so an old hold can't release a newer press
 	bool pressed = false;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ButtonComponent)

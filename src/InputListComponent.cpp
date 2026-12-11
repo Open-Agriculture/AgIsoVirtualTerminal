@@ -6,6 +6,8 @@
 #include "InputListComponent.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
 
+#include <algorithm>
+
 InputListComponent::InputListComponent(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, isobus::InputList sourceObject) :
   isobus::InputList(sourceObject),
   parentWorkingSet(workingSet)
@@ -25,6 +27,47 @@ void InputListComponent::paintOverChildren(Graphics &g)
 	{
 		g.fillAll(Colour::fromFloatRGBA(0.5f, 0.5f, 0.5f, 0.5f));
 	}
+	else if (get_number_children() > 0)
+	{
+		// Add a chevron and an outline to show that this input has choices
+		const auto area = get_marker_area();
+		const auto dark = Colour(0xff303030);
+		const float half = std::min({ 5.0f, area.getWidth() / 8.0f, (area.getHeight() - 4.0f) / 2.0f });
+
+		if (half >= 2.5f)
+		{
+			const float centreX = area.getRight() - half - 5.0f;
+			const float centreY = area.getCentreY();
+			const float drop = half * 0.6f;
+			Path chevron;
+			chevron.startNewSubPath(centreX - half, centreY - drop);
+			chevron.lineTo(centreX, centreY + drop);
+			chevron.lineTo(centreX + half, centreY - drop);
+			g.setColour(Colours::white);
+			g.strokePath(chevron, PathStrokeType(4.0f, PathStrokeType::curved, PathStrokeType::rounded));
+			g.setColour(dark);
+			g.strokePath(chevron, PathStrokeType(2.0f, PathStrokeType::curved, PathStrokeType::rounded));
+		}
+		g.setColour(dark.withAlpha(0.7f));
+		g.drawRoundedRectangle(area.reduced(0.75f), 3.0f, 1.5f);
+	}
+}
+
+juce::Rectangle<float> InputListComponent::get_marker_area() const
+{
+	// Full list width, but only as tall as the shown item
+	auto area = getLocalBounds();
+
+	if (nullptr != childComponent)
+	{
+		const auto itemArea = area.getIntersection(childComponent->getBounds());
+
+		if (!itemArea.isEmpty())
+		{
+			area = area.withTop(itemArea.getY()).withBottom(itemArea.getBottom());
+		}
+	}
+	return area.toFloat();
 }
 
 void InputListComponent::onChanged(bool initial)

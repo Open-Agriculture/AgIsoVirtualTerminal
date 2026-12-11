@@ -6,8 +6,6 @@
 #include "SoftKeyMaskComponent.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
 
-#include "SoftKeyMaskRenderAreaComponent.hpp"
-
 SoftKeyMaskComponent::SoftKeyMaskComponent(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, isobus::SoftKeyMask sourceObject, SoftKeyMaskDimensions dimensions, std::uint16_t firstKeyIndex) :
   isobus::SoftKeyMask(sourceObject),
   parentWorkingSet(workingSet),
@@ -69,7 +67,7 @@ void SoftKeyMaskComponent::on_content_changed(bool initial)
 					childComponents.back()->setSize(dimensionInfo.keyWidth, dimensionInfo.keyHeight);
 				}
 				addAndMakeVisible(*childComponents.back());
-				childComponents.back()->setTopLeftPosition(position);
+				childComponents.back()->setTopLeftPosition(position.x, position.y);
 			}
 		}
 	}
@@ -94,25 +92,4 @@ void SoftKeyMaskComponent::paint(Graphics &g)
 		const auto position = dimensionInfo.key_position(slot);
 		g.drawRect(position.x - 1, position.y - 1, dimensionInfo.keyWidth + 2, dimensionInfo.keyHeight + 2);
 	}
-}
-
-int SoftKeyMaskDimensions::key_count() const
-{
-	return columnCount * rowCount;
-}
-
-juce::Point<int> SoftKeyMaskDimensions::key_position(int slot) const
-{
-	return { PADDING + (columnCount - 1 - (slot / rowCount)) * (PADDING + keyWidth),
-		       PADDING + (slot % rowCount) * (PADDING + keyHeight) };
-}
-
-int SoftKeyMaskDimensions::total_width() const
-{
-	return PADDING + (columnCount * (keyWidth + PADDING));
-}
-
-int SoftKeyMaskDimensions::total_height() const
-{
-	return PADDING + (rowCount * (keyHeight + PADDING));
 }

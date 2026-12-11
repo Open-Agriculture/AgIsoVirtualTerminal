@@ -7,8 +7,8 @@
 
 #include "ASCIILogFile.hpp"
 
-#if JUCE_WINDOWS
-extern "C" __declspec(dllimport) int __stdcall DestroyCaret(void);
+#ifdef ISOBUS_WINDOWSKVASERCANLIB_AVAILABLE
+#include "isobus/hardware_integration/kvaser_canlib_windows_plugin.hpp"
 #endif
 
 #include "AckSettingsWindow.hpp"
@@ -16,9 +16,8 @@ extern "C" __declspec(dllimport) int __stdcall DestroyCaret(void);
 #include "IndentedToggleButton.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
 #include "Main.hpp"
-#include "isobus/utility/system_timing.hpp"
 
-#include "SoftKeyMaskRenderAreaComponent.hpp"
+#include "UILanguage.hpp"
 
 #ifdef JUCE_WINDOWS
 #include "isobus/hardware_integration/toucan_vscp_canal.hpp"
@@ -26,33 +25,31 @@ extern "C" __declspec(dllimport) int __stdcall DestroyCaret(void);
 #include "isobus/hardware_integration/socket_can_interface.hpp"
 #endif
 #include "isobus/isobus/can_stack_logger.hpp"
+#include "isobus/utility/system_timing.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <fstream>
-#include <iomanip>
-#include <iterator>
-#include <sstream>
 
 ServerMainComponent::ServerMainComponent(
   std::shared_ptr<isobus::InternalControlFunction> serverControlFunction,
   std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> &canDrivers,
   std::shared_ptr<ValueTree> settings,
-  const std::string &canLogPath_,
+  ASCIILogFile &canLog_,
   std::uint8_t vtNumberArg,
   std::string screenCaptureDir) :
-  VirtualTerminalServer(serverControlFunction), screenCaptureDirArgument(screenCaptureDir), workingSetSelector(*this), dataMaskRenderer(*this), softKeyMaskRenderer(*this), parentCANDrivers(canDrivers), canLogPath(canLogPath_)
+  core(serverControlFunction, *this, std::filesystem::u8path(getAppDataDir())), screenCaptureDirArgument(screenCaptureDir), screen(core), parentCANDrivers(canDrivers), canLog(canLog_)
 {
 	isobus::CANStackLogger::set_can_stack_logger_sink(&logger);
 	isobus::CANStackLogger::set_log_level(isobus::CANStackLogger::LoggingLevel::Info);
-
-	VirtualTerminalServer::initialize();
 
 	logger.setVisible(true);
 	loggerViewport.setVisible(true);
 
 	check_load_settings(settings);
+
+	auto &languageCommandInterface = core.get_language_command_interface();
 
 	if (languageCommandInterface.get_country_code().empty())
 	{
@@ -63,6 +60,7 @@ ServerMainComponent::ServerMainComponent(
 	{
 		languageCommandInterface.set_language_code("en");
 	}
+	UILanguage::apply(languageCommandInterface.get_language_code());
 
 	languageCommandInterface.initialize();
 
@@ -70,37 +68,36 @@ ServerMainComponent::ServerMainComponent(
 	timeServingInterface = std::make_unique<isobus::TimeDateInterface>(serverControlFunction, timerCallback);
 	timeServingInterface->initialize();
 
+	const bool isNewSerialNumber = ecuSerialNumber.isEmpty();
+	if (isNewSerialNumber)
+	{
+		ecuSerialNumber = Uuid().toString().toUpperCase();
+	}
+
 	diagnosticProtocol = std::make_unique<isobus::DiagnosticProtocol>(serverControlFunction);
-	diagnosticProtocol->set_product_identification_brand("Open-Agriculture");
-	diagnosticProtocol->set_product_identification_model("AgIsoVirtualTerminal");
-	diagnosticProtocol->set_software_id_field(0, AgISOVirtualTerminalApplication::getApplicationBuildInfo());
+	configure_diagnostic_protocol();
 	diagnosticProtocol->initialize();
 
-	isobus::CANHardwareInterface::get_periodic_update_event_dispatcher().add_listener([this]() {
-		diagnosticProtocol->update();
-	});
-	get_on_repaint_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>) { this->repaint_on_next_update(); });
-	get_on_change_active_mask_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t workingSet, std::uint16_t newMask) { this->on_change_active_mask_callback(affectedWorkingSet, workingSet, newMask); });
-	get_on_change_active_softkey_mask_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t mask, std::uint16_t newSoftKeyMask) { this->on_change_active_softkey_mask_callback(affectedWorkingSet, mask, newSoftKeyMask); });
-	get_on_focus_object_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t objectID, bool openForInput) { this->on_focus_object_callback(affectedWorkingSet, objectID, openForInput); });
+	core.get_on_repaint_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>) { needToRepaint = true; });
 
 	alarmFormatManager.registerBasicFormats();
 	mAudioDeviceManager.initialise(0, 1, nullptr, true);
 	alarmPlayer.setSource(&alarmTransport);
 	mAudioDeviceManager.addAudioCallback(&alarmPlayer);
-	addAndMakeVisible(workingSetSelector);
-	addAndMakeVisible(dataMaskRenderer);
-	addAndMakeVisible(softKeyMaskRenderer);
+	addAndMakeVisible(screen);
 	addChildComponent(loggerViewport);
 	addChildComponent(vtNumberComponent);
 	vtNumber = vtNumberArg;
 	menuBar.setModel(this);
 	addAndMakeVisible(menuBar);
+	collapseButton.setButtonText(TRANS("Collapse"));
+	collapseButton.onClick = [this]() { collapse_window(); };
+	addAndMakeVisible(collapseButton);
 
 	// Make sure you set the size of the component after
 	// you add any child components.
 	// Includes the menu bar, so a new window opens at exactly 100 %
-	setSize(WorkingSetSelectorComponent::WIDTH + get_data_mask_area_size_x_pixels() + softKeyMaskDimensions.total_width(),
+	setSize(WorkingSetSelectorComponent::WIDTH + core.get_data_mask_area_size_x_pixels() + vtSettings.softKeys.total_width(),
 	        juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight() + minimum_height() + LoggerComponent::HEIGHT);
 
 	logger.setSize(getWidth(), LoggerComponent::HEIGHT);
@@ -122,6 +119,18 @@ ServerMainComponent::ServerMainComponent(
 	{
 		check_for_update(false);
 	}
+
+	if (isNewSerialNumber)
+	{
+		save_settings();
+	}
+
+	// Last, because the CAN threads call into this object as soon as they run
+	if (autostart)
+	{
+		start_can_interface();
+		isobus::CANStackLogger::info("AutoStart enabled. Starting CAN hardware interface.");
+	}
 }
 
 ServerMainComponent::~ServerMainComponent()
@@ -129,118 +138,9 @@ ServerMainComponent::~ServerMainComponent()
 	setApplicationCommandManagerToWatch(nullptr);
 }
 
-bool ServerMainComponent::get_is_enough_memory(std::uint32_t) const
+void ServerMainComponent::join_parsing_threads()
 {
-	return true;
-}
-
-isobus::VirtualTerminalBase::VTVersion ServerMainComponent::get_version() const
-{
-	return versionToReport;
-}
-
-std::uint8_t ServerMainComponent::get_number_of_navigation_soft_keys() const
-{
-	return 0;
-}
-
-std::uint8_t ServerMainComponent::get_soft_key_descriptor_x_pixel_width() const
-{
-	std::uint8_t retVal = 32;
-
-	if (versionToReport == VTVersion::Version6)
-	{
-		retVal = 60; // 60x60 is the minimum size for VT Version 6+
-	}
-	if (softKeyMaskDimensions.keyWidth > retVal)
-	{
-		retVal = softKeyMaskDimensions.keyWidth;
-	}
-	return retVal;
-}
-
-std::uint8_t ServerMainComponent::get_soft_key_descriptor_y_pixel_height() const
-{
-	// Min: 60 pixels wide
-	std::uint8_t retVal = 60;
-
-	if (softKeyMaskDimensions.keyHeight > retVal)
-	{
-		retVal = softKeyMaskDimensions.keyHeight;
-	}
-	return retVal;
-}
-
-std::uint8_t ServerMainComponent::get_number_of_possible_virtual_soft_keys_in_soft_key_mask() const
-{
-	constexpr std::uint8_t MAX_VIRTUAL_SOFT_KEYS = 64;
-	std::uint8_t retVal = softKeyMaskDimensions.key_count();
-
-	// VT Version 3 and prior shall support a maximum of 64 virtual Soft Keys per Soft Key Mask and shall
-	// support as a minimum the number of reported physical Soft Keys
-	if (versionToReport < VTVersion::Version3)
-	{
-		if (retVal > MAX_VIRTUAL_SOFT_KEYS)
-		{
-			retVal = MAX_VIRTUAL_SOFT_KEYS;
-		}
-		else if (retVal < get_number_of_physical_soft_keys())
-		{
-			retVal = get_number_of_physical_soft_keys();
-		}
-	}
-	else
-	{
-		retVal = MAX_VIRTUAL_SOFT_KEYS; // VT Version 4 and later shall support exactly 64 virtual Soft Keys per Soft Key Mask
-	}
-	return retVal;
-}
-std::uint8_t ServerMainComponent::get_number_of_physical_soft_keys() const
-{
-	constexpr std::uint8_t MIN_PHYSICAL_SOFT_KEYS = 6;
-
-	if (versionToReport >= isobus::VirtualTerminalBase::VTVersion::Version4)
-	{
-		// VT Version 4 and later VTs shall provide at least 6 physical Soft Keys.
-		return softKeyMaskDimensions.key_count() < MIN_PHYSICAL_SOFT_KEYS ? MIN_PHYSICAL_SOFT_KEYS : softKeyMaskDimensions.key_count();
-	}
-	else
-	{
-		return softKeyMaskDimensions.key_count();
-	}
-}
-
-std::uint8_t ServerMainComponent::get_physical_soft_key_columns() const
-{
-	return softKeyMaskDimensions.columnCount < 1 ? 1 : softKeyMaskDimensions.columnCount;
-}
-
-std::uint8_t ServerMainComponent::get_physical_soft_key_rows() const
-{
-	return softKeyMaskDimensions.rowCount < 1 ? 1 : softKeyMaskDimensions.rowCount;
-}
-
-std::uint16_t ServerMainComponent::get_data_mask_area_size_x_pixels() const
-{
-	return dataMaskRenderer.getWidth() != 0 ? dataMaskRenderer.getWidth() : 480;
-}
-
-std::uint16_t ServerMainComponent::get_data_mask_area_size_y_pixels() const
-{
-	return dataMaskRenderer.getHeight() != 0 ? dataMaskRenderer.getHeight() : 480;
-}
-
-void ServerMainComponent::suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> /*workingSetWithError*/)
-{
-}
-
-isobus::VirtualTerminalBase::SupportedWideCharsErrorCode ServerMainComponent::get_supported_wide_chars(std::uint8_t,
-                                                                                                       std::uint16_t,
-                                                                                                       std::uint16_t,
-                                                                                                       std::uint8_t &,
-                                                                                                       std::vector<std::uint8_t> &)
-{
-	return isobus::VirtualTerminalBase::SupportedWideCharsErrorCode::AnyOtherError;
+	core.join_parsing_threads();
 }
 
 bool ServerMainComponent::keyPressed(const KeyPress &key, Component *originatingComponent)
@@ -248,7 +148,7 @@ bool ServerMainComponent::keyPressed(const KeyPress &key, Component *originating
 	if (key == alarmAckKeyCode && !alarmAckKeyPressed)
 	{
 		alarmAckKeyPressed = true;
-		send_alarm_ack_command(KeyActivationCode::ButtonPressedOrLatched);
+		core.send_alarm_ack_command(KeyActivationCode::ButtonPressedOrLatched);
 		return true;
 	}
 	return false;
@@ -259,131 +159,138 @@ bool ServerMainComponent::keyStateChanged(bool isKeyDown, Component *originating
 	if (!isKeyDown && alarmAckKeyPressed && !juce::KeyPress::isKeyCurrentlyDown(alarmAckKeyCode))
 	{
 		alarmAckKeyPressed = false;
-		send_alarm_ack_command(KeyActivationCode::ButtonUnlatchedOrReleased);
+		core.send_alarm_ack_command(KeyActivationCode::ButtonUnlatchedOrReleased);
 	}
 	return false;
 }
 
-void ServerMainComponent::send_alarm_ack_command(KeyActivationCode activationCode)
+std::uint16_t ServerMainComponent::abort_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
 {
-	if (KeyActivationCode::ButtonUnlatchedOrReleased == activationCode)
+	return screen.abort_input(workingSet);
+}
+
+void ServerMainComponent::show_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced)
+{
+	screen.show_active_mask(workingSet, maskReplaced);
+}
+
+void ServerMainComponent::show_active_soft_key_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced)
+{
+	screen.show_active_soft_key_mask(workingSet, maskReplaced);
+}
+
+void ServerMainComponent::working_set_cleared()
+{
+	screen.working_set_cleared();
+}
+
+void ServerMainComponent::repaint_data_and_soft_key_mask()
+{
+	screen.repaint_data_and_soft_key_mask();
+}
+
+void ServerMainComponent::update_drawn_working_sets(const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &workingSets)
+{
+	screen.update_drawn_working_sets(workingSets);
+}
+
+void ServerMainComponent::close_replaced_input_dialog(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
+{
+	screen.close_replaced_input_dialog(workingSet);
+}
+
+void ServerMainComponent::on_working_set_disconnect(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
+{
+	screen.on_working_set_disconnect(workingSet);
+}
+
+void ServerMainComponent::update_ack_button_visibility()
+{
+	screen.workingSetSelector.set_ack_button_visible(showAckButton && core.is_active_alarm_mask());
+}
+
+void ServerMainComponent::open_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>, std::uint16_t objectID)
+{
+	screen.dataMaskRenderer.open_input_for_working_set(objectID);
+}
+
+void ServerMainComponent::apply_soft_key_layout(int columns, int rows)
+{
+	vtSettings.set_soft_key_layout(columns, rows);
+	JuceManagedWorkingSetCache::set_softkey_mask_dimension_info(vtSettings.softKeys);
+}
+
+void ServerMainComponent::set_alarm_sound(isobus::AlarmMask::AcousticSignal signal)
+{
+	alarmTransport.setSource(nullptr);
+	alarmSoundSource.reset();
+
+	const void *clip = nullptr;
+	std::size_t clipSize = 0;
+
+	switch (signal)
 	{
-		if (nullptr != alarmAckKeyWs)
+		case isobus::AlarmMask::AcousticSignal::Highest:
 		{
-			send_soft_key_activation_message(activationCode, isobus::NULL_OBJECT_ID, alarmAckKeyMaskId, 0, alarmAckKeyWs);
-			alarmAckKeyMaskId = isobus::NULL_OBJECT_ID;
-			alarmAckKeyWs.reset();
+			clip = AlarmMaskAudio::alarmMaskHigh_mp3;
+			clipSize = AlarmMaskAudio::alarmMaskHigh_mp3Size;
 		}
-		return;
-	}
+		break;
 
-	for (auto &ws : managedWorkingSetList)
-	{
-		if (activeWorkingSetMasterAddress == ws->get_control_function()->get_address())
+		case isobus::AlarmMask::AcousticSignal::Medium:
 		{
-			alarmAckKeyMaskId = std::static_pointer_cast<isobus::WorkingSet>(ws->get_working_set_object())->get_active_mask();
-			alarmAckKeyWs = ws->get_control_function();
-			send_soft_key_activation_message(activationCode, isobus::NULL_OBJECT_ID, alarmAckKeyMaskId, 0, alarmAckKeyWs);
-			return;
+			clip = AlarmMaskAudio::alarmMaskMedium_mp3;
+			clipSize = AlarmMaskAudio::alarmMaskMedium_mp3Size;
+		}
+		break;
+
+		case isobus::AlarmMask::AcousticSignal::Lowest:
+		{
+			clip = AlarmMaskAudio::alarmMaskLow_mp3;
+			clipSize = AlarmMaskAudio::alarmMaskLow_mp3Size;
+		}
+		break;
+
+		case isobus::AlarmMask::AcousticSignal::None:
+		default:
+			break;
+	}
+
+	if (nullptr != clip)
+	{
+		auto reader = alarmFormatManager.createReaderFor(std::make_unique<MemoryInputStream>(clip, clipSize, false));
+
+		if (nullptr != reader)
+		{
+			const double clipSampleRate = reader->sampleRate;
+			alarmSoundSource = std::make_unique<AudioFormatReaderSource>(reader, true);
+			alarmTransport.setSource(alarmSoundSource.get(), 0, nullptr, clipSampleRate);
+			alarmTransport.start();
 		}
 	}
 }
 
-// A version saved in several files by an older version may have grown on every Store after a Load (#271)
-static void log_retired_versions(const VersionStorage &storage, std::size_t labelLength, isobus::NAME clientNAME)
+void ServerMainComponent::on_alarm_shown()
 {
-	for (const auto &label : storage.get_retired_labels(labelLength))
+	if (restoreOnAlarm)
 	{
-		std::ostringstream nameString;
-		nameString << std::hex << std::setfill('0') << std::setw(16) << clientNAME.get_full_name();
-		isobus::CANStackLogger::info("[VT Server]: Not offering version \"" + std::string(label.begin(), label.end()) + "\" of client " + nameString.str() +
-		                             ", an older version stored it in several files. The client has to upload its object pool again.");
+		expand_window();
 	}
 }
 
-std::vector<std::array<std::uint8_t, 7>> ServerMainComponent::get_versions(isobus::NAME clientNAME)
+void ServerMainComponent::post(std::function<void()> work)
 {
-	std::vector<std::array<std::uint8_t, 7>> retVal;
-	const auto storage = get_version_storage(clientNAME);
-	log_retired_versions(storage, 7, clientNAME);
-
-	for (const auto &label : storage.get_labels(7))
-	{
-		std::array<std::uint8_t, 7> versionLabel;
-		std::copy(label.begin(), label.end(), versionLabel.begin());
-		retVal.push_back(versionLabel);
-	}
-
-	if (retVal.empty())
-	{
-		std::ostringstream nameString;
-		nameString << std::hex << std::setfill('0') << std::setw(16) << clientNAME.get_full_name();
-		isobus::CANStackLogger::info("[VT Server]: No saved object pool data for client: " + nameString.str());
-	}
-	return retVal;
-}
-
-std::vector<std::array<std::uint8_t, 32>> ServerMainComponent::get_extended_versions(isobus::NAME clientNAME)
-{
-	std::vector<std::array<std::uint8_t, 32>> retVal;
-	const auto storage = get_version_storage(clientNAME);
-	log_retired_versions(storage, 32, clientNAME);
-
-	for (const auto &label : storage.get_labels(32))
-	{
-		std::array<std::uint8_t, 32> versionLabel;
-		std::copy(label.begin(), label.end(), versionLabel.begin());
-		retVal.push_back(versionLabel);
-	}
-	return retVal;
-}
-
-std::vector<std::uint8_t> ServerMainComponent::get_supported_objects() const
-{
-	// These are defined by ISO 11783-6 Table A.1 "Virtual terminal objects"
-	return { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 37, 39 };
-}
-
-std::vector<std::uint8_t> ServerMainComponent::load_version(const std::vector<std::uint8_t> &versionLabel, isobus::NAME clientNAME)
-{
-	return get_version_storage(clientNAME).load(versionLabel);
-}
-
-bool ServerMainComponent::save_version(const std::vector<std::uint8_t> &objectPool, const std::vector<std::uint8_t> &versionLabel, isobus::NAME clientNAME)
-{
-	return get_version_storage(clientNAME).save(objectPool, versionLabel);
-}
-
-bool ServerMainComponent::delete_version(const std::vector<std::uint8_t> &versionLabel, isobus::NAME clientNAME)
-{
-	return get_version_storage(clientNAME).remove(versionLabel);
-}
-
-bool ServerMainComponent::delete_all_versions(std::uint8_t versionLabelLength, isobus::NAME clientNAME)
-{
-	return get_version_storage(clientNAME).remove_all(versionLabelLength);
-}
-
-bool ServerMainComponent::delete_object_pool(isobus::NAME)
-{
-	return true;
-}
-
-std::uint8_t ServerMainComponent::get_user_layout_datamask_bg_color() const
-{
-	// return with black for now
-	return 0;
-}
-
-std::uint8_t ServerMainComponent::get_user_layout_softkeymask_bg_color() const
-{
-	// return with black for now
-	return 0;
+	juce::MessageManager::callAsync([safeThis = juce::Component::SafePointer<ServerMainComponent>(this), work = std::move(work)]() {
+		if (nullptr != safeThis)
+		{
+			work();
+		}
+	});
 }
 
 void ServerMainComponent::timerCallback()
 {
-	update();
+	core.update();
 
 	auto activeCANDriver = isobus::CANHardwareInterface::get_assigned_can_channel_frame_handler(0);
 	bool isAdapterConnected = (nullptr != activeCANDriver) && activeCANDriver->get_is_valid();
@@ -391,68 +298,34 @@ void ServerMainComponent::timerCallback()
 
 	if (hasStartBeenCalled && isInterfaceRunning && !isAdapterConnected)
 	{
-		stop_can_interface_with_alert("The CAN interface stopped");
+		start_reconnecting();
 		mCommandManager.commandStatusChanged();
 	}
+	else if (isReconnecting)
+	{
+		try_reconnect();
+	}
 
-	if ((isAdapterConnected != canAdapterConnected) || (isInterfaceRunning != canInterfaceRunning))
+	if ((isAdapterConnected != canAdapterConnected) || (isInterfaceRunning != canInterfaceRunning) || (isReconnecting != canReconnecting))
 	{
 		canAdapterConnected = isAdapterConnected;
 		canInterfaceRunning = isInterfaceRunning;
+		canReconnecting = isReconnecting;
 		repaint(getWidth() - CAN_STATUS_INDICATOR_WIDTH, 0, CAN_STATUS_INDICATOR_WIDTH, juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight());
 	}
 
-	bool hasIopLoadInProgress = false;
-	for (auto &ws : managedWorkingSetList)
+	core.repeat_pointing_event();
+
+	if (core.has_loaded_object_pool() && (screen.dataMaskRenderer.needsRepaint() || needToRepaint))
 	{
-		if (isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined == ws->get_object_pool_processing_state())
-		{
-			if (dataMaskRenderer.needsRepaint() || needToRepaint)
-			{
-				needToRepaint = false;
-				repaint_data_and_soft_key_mask();
-			}
-
-			for (auto &heldButton : heldButtons)
-			{
-				if (isobus::SystemTiming::time_expired_ms(heldButton.timestamp_ms, 200))
-				{
-					bool sentMessage = false;
-
-					if (heldButton.isSoftKey)
-					{
-						sentMessage = send_soft_key_activation_message(KeyActivationCode::ButtonStillHeld, heldButton.buttonObjectID, heldButton.activeMaskObjectID, heldButton.buttonKeyCode, heldButton.associatedWorkingSet->get_control_function());
-					}
-					else
-					{
-						sentMessage = send_button_activation_message(KeyActivationCode::ButtonStillHeld, heldButton.buttonObjectID, heldButton.activeMaskObjectID, heldButton.buttonKeyCode, heldButton.associatedWorkingSet->get_control_function());
-					}
-
-					if (sentMessage)
-					{
-						heldButton.timestamp_ms = isobus::SystemTiming::get_timestamp_ms();
-					}
-				}
-			}
-		}
-		else if (ws->is_object_pool_transfer_in_progress())
-		{
-			if (!managedWorkingSetIopLoadStateMap[ws])
-			{
-				// object pool transfer started add working set load indicators
-				workingSetSelector.update_drawn_working_sets(managedWorkingSetList);
-				managedWorkingSetIopLoadStateMap[ws] = true;
-			}
-			else
-			{
-				hasIopLoadInProgress = true;
-			}
-		}
+		needToRepaint = false;
+		repaint_data_and_soft_key_mask();
 	}
+	core.repeat_held_buttons();
 
-	if (hasIopLoadInProgress)
+	if (core.update_object_pool_transfers())
 	{
-		workingSetSelector.update_iop_load_indicators();
+		screen.workingSetSelector.update_iop_load_indicators();
 	}
 
 	// By the time the timer first runs, this component is inside its window
@@ -468,6 +341,16 @@ void ServerMainComponent::timerCallback()
 	}
 }
 
+void ServerMainComponent::request_update()
+{
+	juce::MessageManager::callAsync([safeThis = wakeTarget]() {
+		if (nullptr != safeThis)
+		{
+			safeThis->core.update();
+		}
+	});
+}
+
 void ServerMainComponent::paint(juce::Graphics &g)
 {
 	// (Our component is opaque, so we must completely fill the background with a solid colour)
@@ -481,12 +364,12 @@ void ServerMainComponent::paint(juce::Graphics &g)
 	}
 
 	auto statusColour = juce::Colours::grey;
-	juce::String statusText = "CAN Stopped";
+	juce::String statusText = TRANS("CAN Stopped");
 
-	if (canInterfaceRunning)
+	if (canInterfaceRunning || canReconnecting)
 	{
 		statusColour = canAdapterConnected ? juce::Colours::limegreen : juce::Colours::red;
-		statusText = canAdapterConnected ? "CAN Connected" : "CAN Disconnected";
+		statusText = canAdapterConnected ? TRANS("CAN Connected") : TRANS("CAN Disconnected");
 	}
 	g.setColour(statusColour);
 	g.fillEllipse(statusArea.removeFromLeft(statusArea.getHeight()).reduced(7).toFloat());
@@ -503,28 +386,11 @@ void ServerMainComponent::resized()
 	auto lMenuBarHeight = juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight();
 	auto lBounds = getLocalBounds();
 
-	// Each area keeps its native size and is magnified around its own top left corner
-	const auto scale = static_cast<float>(display_scale());
-	const auto pickerScale = static_cast<float>(working_set_selector_scale());
-	const int dataMaskWidth = get_data_mask_area_size_x_pixels();
-	const int dataMaskHeight = get_data_mask_area_size_y_pixels();
-	const int softKeyWidth = softKeyMaskDimensions.total_width();
-	const int pickerLeft = juce::roundToInt(WorkingSetSelectorComponent::WIDTH * pickerScale);
-	const int dataMaskLeft = pickerLeft;
-	const int softKeyLeft = dataMaskLeft + juce::roundToInt(dataMaskWidth * scale);
-
-	// Derived from the scaled mask height, so the picker lines up with the masks whatever its own scale
-	workingSetSelector.setBounds(0, lMenuBarHeight, WorkingSetSelectorComponent::WIDTH, juce::roundToInt((dataMaskHeight * scale) / pickerScale));
-	workingSetSelector.setTransform(juce::AffineTransform::scale(pickerScale, pickerScale, 0.0f, static_cast<float>(lMenuBarHeight)));
-
-	dataMaskRenderer.setBounds(dataMaskLeft, lMenuBarHeight, dataMaskWidth, dataMaskHeight);
-	dataMaskRenderer.setTransform(juce::AffineTransform::scale(scale, scale, static_cast<float>(dataMaskLeft), static_cast<float>(lMenuBarHeight)));
-
-	softKeyMaskRenderer.setBounds(softKeyLeft, lMenuBarHeight, softKeyWidth, dataMaskHeight);
-	softKeyMaskRenderer.setTransform(juce::AffineTransform::scale(scale, scale, static_cast<float>(softKeyLeft), static_cast<float>(lMenuBarHeight)));
+	screen.setBounds(0, lMenuBarHeight, getWidth(), minimum_height());
+	screen.set_scale(static_cast<float>(display_scale()), static_cast<float>(working_set_selector_scale()));
 
 	// Not part of a pool, so placed against the scaled rectangle
-	const auto scaledDataMask = juce::Rectangle<int>(dataMaskLeft, lMenuBarHeight, juce::roundToInt(dataMaskWidth * scale), juce::roundToInt(dataMaskHeight * scale));
+	const auto scaledDataMask = screen.dataMaskRenderer.getBoundsInParent() + screen.getPosition();
 	vtNumberComponent.setBounds(scaledDataMask.getX() + (scaledDataMask.getWidth() / 4),
 	                            scaledDataMask.getY() + (scaledDataMask.getHeight() / 10),
 	                            scaledDataMask.getWidth() / 2,
@@ -534,7 +400,9 @@ void ServerMainComponent::resized()
 	// explicit size, otherwise it stays 0 x 0 and nothing is drawn even when it is made visible.
 	const int loggerTop = lMenuBarHeight + minimum_height();
 	loggerViewport.setBounds(0, loggerTop, getWidth(), juce::jmax(0, getHeight() - loggerTop));
-	menuBar.setBounds(lBounds.removeFromTop(lMenuBarHeight).withTrimmedRight(CAN_STATUS_INDICATOR_WIDTH));
+	auto menuBarArea = lBounds.removeFromTop(lMenuBarHeight).withTrimmedRight(CAN_STATUS_INDICATOR_WIDTH);
+	collapseButton.setBounds(menuBarArea.removeFromRight(COLLAPSE_BUTTON_WIDTH).reduced(2));
+	menuBar.setBounds(menuBarArea);
 
 	if (nullptr != resizeGrip)
 	{
@@ -591,6 +459,8 @@ void ServerMainComponent::getAllCommands(juce::Array<juce::CommandID> &allComman
 	allCommands.add(static_cast<int>(CommandIDs::CheckForUpdates));
 	allCommands.add(static_cast<int>(CommandIDs::AutoCheckForUpdates));
 	allCommands.add(static_cast<int>(CommandIDs::AlwaysOnTop));
+	allCommands.add(static_cast<int>(CommandIDs::CollapseWindow));
+	allCommands.add(static_cast<int>(CommandIDs::RestoreOnAlarm));
 	allCommands.add(static_cast<int>(CommandIDs::FitMasksToWindow));
 	allCommands.add(static_cast<int>(CommandIDs::ScalePoolsToDataMask));
 #ifdef JUCE_WINDOWS
@@ -606,109 +476,121 @@ void ServerMainComponent::getCommandInfo(juce::CommandID commandID, ApplicationC
 	{
 		case CommandIDs::About:
 		{
-			result.setInfo("About", "Displays information about this application", "About", 0);
+			result.setInfo(TRANS("About"), TRANS("Displays information about this application"), "About", 0);
 		}
 		break;
 
 		case CommandIDs::ConfigureLanguageCommand:
 		{
-			result.setInfo("Language Command", "Change the commanded language, units or country code", "Configure", 0);
+			result.setInfo(TRANS("Language Command"), TRANS("Change the commanded language, units or country code"), "Configure", 0);
 		}
 		break;
 
 		case CommandIDs::ConfigureReportedVersion:
 		{
-			result.setInfo("Version", "Change the VT server's reported version", "Configure", 0);
+			result.setInfo(TRANS("Version"), TRANS("Change the VT server's reported version"), "Configure", 0);
 		}
 		break;
 
 		case CommandIDs::ConfigureReportedHardware:
 		{
-			result.setInfo("Reported Hardware Capabilities", "Change info reported to clients in the get hardware message", "Configure", 0);
+			result.setInfo(TRANS("Reported Hardware Capabilities"), TRANS("Change info reported to clients in the get hardware message"), "Configure", 0);
 		}
 		break;
 
 		case CommandIDs::ConfigureLogging:
 		{
-			result.setInfo("Logging", "Change the logging level", "Configure", 0);
+			result.setInfo(TRANS("Logging"), TRANS("Change the logging level"), "Configure", 0);
 		}
 		break;
 
 		case CommandIDs::GenerateLogPackage:
 		{
-			result.setInfo("Generate Diagnostic Package", "Creates a zip file of diagnostic information", "Troubleshooting", 0);
+			result.setInfo(TRANS("Generate Diagnostic Package"), TRANS("Creates a zip file of diagnostic information"), "Troubleshooting", 0);
 		}
 		break;
 
 		case CommandIDs::GenerateLogPackageFromCurrentSession:
 		{
-			result.setInfo("Generate Diagnostic Package from the current session", "Creates a zip file of diagnostic information from the current session", "Troubleshooting", 0);
+			result.setInfo(TRANS("Generate Diagnostic Package from the current session"), TRANS("Creates a zip file of diagnostic information from the current session"), "Troubleshooting", 0);
 		}
 		break;
 
 		case CommandIDs::ClearISOData:
 		{
-			result.setInfo("Clear ISO Data", "Clears all saved ISO data", "Troubleshooting", 0);
+			result.setInfo(TRANS("Clear ISO Data"), TRANS("Clears all saved ISO data"), "Troubleshooting", 0);
 		}
 		break;
 
 		case CommandIDs::ShowDiagnostics:
 		{
-			result.setInfo("Diagnostics", "Show active diagnostic trouble codes from devices on the bus", "Troubleshooting", 0);
+			result.setInfo(TRANS("Diagnostics"), TRANS("Show active diagnostic trouble codes from devices on the bus"), "Troubleshooting", 0);
 		}
 		break;
 
 		case CommandIDs::ConfigureShortcuts:
 		{
-			result.setInfo("ACK button", "Configure ACK keyboard shortcut and button", "Configure", 0);
+			result.setInfo(TRANS("ACK button"), TRANS("Configure ACK keyboard shortcut and button"), "Configure", 0);
 		}
 		break;
 
 		case CommandIDs::ConfigureCANHardware:
 		{
-			result.setInfo("Configure CAN Hardware", "Selects which CAN hardware to connect to", "Configure", hasStartBeenCalled ? ApplicationCommandInfo::CommandFlags::isDisabled : 0);
+			result.setInfo(TRANS("Configure CAN Hardware"), TRANS("Selects which CAN hardware to connect to"), "Configure", (hasStartBeenCalled || isReconnecting) ? ApplicationCommandInfo::CommandFlags::isDisabled : 0);
 		}
 		break;
 
 		case CommandIDs::StartStop:
 		{
-			result.setInfo("Start/Stop", "Starts or stops the CAN interface", "Control", hasStartBeenCalled ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
+			result.setInfo(TRANS("Start/Stop"), TRANS("Starts or stops the CAN interface"), "Control", (hasStartBeenCalled || isReconnecting) ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
 		}
 		break;
 
 		case CommandIDs::AutoStart:
 		{
-			result.setInfo("Auto-Start VT on launch", "Controls whether or not the VT automatically starts when the program is launched", "Control", autostart ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
+			result.setInfo(TRANS("Auto-Start VT on launch"), TRANS("Controls whether or not the VT automatically starts when the program is launched"), "Control", autostart ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
 		}
 		break;
 
 		case CommandIDs::CheckForUpdates:
 		{
-			result.setInfo("Check for Updates", "Checks GitHub for a newer version of this application", "About", updateChecker.is_check_in_progress() ? ApplicationCommandInfo::CommandFlags::isDisabled : 0);
+			result.setInfo(TRANS("Check for Updates"), TRANS("Checks GitHub for a newer version of this application"), "About", updateChecker.is_check_in_progress() ? ApplicationCommandInfo::CommandFlags::isDisabled : 0);
 		}
 		break;
 
 		case CommandIDs::AutoCheckForUpdates:
 		{
-			result.setInfo("Check for Updates on launch", "Controls whether or not GitHub is checked for a newer version when the program is launched", "About", checkForUpdatesOnStartup ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
+			result.setInfo(TRANS("Check for Updates on launch"), TRANS("Controls whether or not GitHub is checked for a newer version when the program is launched"), "About", checkForUpdatesOnStartup ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
 		}
 		break;
 
 		case CommandIDs::AlwaysOnTop:
 		{
-			result.setInfo("Always on top", "Keeps the VT window in front of other windows", "Control", alwaysOnTop ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
+			result.setInfo(TRANS("Always on top"), TRANS("Keeps the VT window in front of other windows"), "Control", alwaysOnTop ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
+		}
+		break;
+
+		case CommandIDs::CollapseWindow:
+		{
+			result.setInfo(TRANS("Collapse"), TRANS("Hides the VT behind a small button, which brings it back when tapped"), "Control", 0);
+		}
+		break;
+
+		case CommandIDs::RestoreOnAlarm:
+		{
+			result.setInfo(TRANS("Restore on alarm"), TRANS("Brings the VT window back to the front when an alarm mask is shown"), "Control", restoreOnAlarm ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
 		}
 		break;
 
 		case CommandIDs::FitMasksToWindow:
 		{
-			result.setInfo("Fit masks to window", "Scales the data and soft key masks to fill the window", "Control", fitMasksToWindow ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
+			result.setInfo(TRANS("Fit masks to window"), TRANS("Scales the data and soft key masks to fill the window"), "Control", fitMasksToWindow ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
 		}
 		break;
 
 		case CommandIDs::ScalePoolsToDataMask:
 		{
-			result.setInfo("Scale pools to data mask size", "Scales object pools drawn for another data mask size to the configured one, which can also enlarge a pool that leaves space on purpose", "Control", scalePoolsToDataMask ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
+			result.setInfo(TRANS("Scale pools to data mask size"), TRANS("Scales object pools drawn for another data mask size to the configured one, which can also enlarge a pool that leaves space on purpose"), "Control", vtSettings.scalePoolsToDataMask ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
 		}
 		break;
 
@@ -726,12 +608,12 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 	{
 		case static_cast<int>(CommandIDs::About):
 		{
-			popupMenu = std::make_unique<AlertWindow>("About", "", MessageBoxIconType::InfoIcon);
-			popupMenu->addTextBlock("Version: " + String(ProjectInfo::versionString));
+			popupMenu = std::make_unique<AlertWindow>(TRANS("About"), "", MessageBoxIconType::InfoIcon);
+			popupMenu->addTextBlock(TRANS("Version:") + " " + String(ProjectInfo::versionString));
 			popupMenu->addTextBlock("Copyright 2023 Adrian Del Grosso and the Open-Agriculture Developers.");
-			popupMenu->addTextBlock("This software is licensed under the GPL-3.0. You may use or change this software, even commercially, but you may not include it as part of closed-source software. Refer to this project's GitHub page for more details on your license obligations. Please retain the original copyright statements found in this software.");
-			popupMenu->addTextBlock("This is an ISO11783-6 virtual terminal server application based on AgIsoStack++ and the JUCE framework. This software is intended to be used for testing ISO11783 applications that consume AgIsoStack libraries, and serves as a reference implementation of our VT server files in AgIsoStack++.");
-			popupMenu->addButton("OK", 0, KeyPress(KeyPress::returnKey, 0, 0));
+			popupMenu->addTextBlock(TRANS("This software is licensed under the GPL-3.0. You may use or change this software, even commercially, but you may not include it as part of closed-source software. Refer to this project's GitHub page for more details on your license obligations. Please retain the original copyright statements found in this software."));
+			popupMenu->addTextBlock(TRANS("This is an ISO11783-6 virtual terminal server application based on AgIsoStack++ and the JUCE framework. This software is intended to be used for testing ISO11783 applications that consume AgIsoStack libraries, and serves as a reference implementation of our VT server files in AgIsoStack++."));
+			popupMenu->addButton(TRANS("OK"), 0, KeyPress(KeyPress::returnKey, 0, 0));
 			popupMenu->enterModalState(true, ModalCallbackFunction::create(LanguageCommandConfigClosed{ *this }));
 			retVal = true;
 		}
@@ -739,21 +621,23 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 
 		case static_cast<int>(CommandIDs::ConfigureLanguageCommand):
 		{
+			auto &languageCommandInterface = core.get_language_command_interface();
+
 			retVal = true;
-			popupMenu = std::make_unique<AlertWindow>("Configure Language Command", "Use the following options to configure the units, language, and country that the VT will command from its clients.", MessageBoxIconType::NoIcon);
-			popupMenu->addTextEditor("Language Code", languageCommandInterface.get_language_code(), "Language Code");
-			popupMenu->addTextEditor("Country Code", languageCommandInterface.get_country_code(), "Country Code");
-			popupMenu->addComboBox("Area Units", { "Metric", "Imperial/US" }, "Area Units");
-			popupMenu->addComboBox("Date Format", { "ddmmyyyy", "ddyyyymm", "mmyyyydd", "mmddyyyy", "yyyymmdd", "yyyyddmm" }, "Date Format");
-			popupMenu->addComboBox("Decimal Symbol", { "Comma", "Point" }, "Decimal Symbol");
-			popupMenu->addComboBox("Distance Units", { "Metric", "Imperial/US" }, "Distance Units");
-			popupMenu->addComboBox("Force Units", { "Metric", "Imperial/US" }, "Force Units");
-			popupMenu->addComboBox("Generic Units", { "Metric", "Imperial", "US" }, "Generic Units");
-			popupMenu->addComboBox("Mass Units", { "Metric", "Imperial", "US" }, "Mass Units");
-			popupMenu->addComboBox("Pressure Units", { "Metric", "Imperial/US" }, "Pressure Units");
-			popupMenu->addComboBox("Temperature Units", { "Metric", "Imperial/US" }, "Temperature Units");
-			popupMenu->addComboBox("Time Format", { "24 hour", "12 hour" }, "Time Format");
-			popupMenu->addComboBox("Volume Units", { "Metric", "Imperial", "US" }, "Volume Units ");
+			popupMenu = std::make_unique<AlertWindow>(TRANS("Configure Language Command"), TRANS("Use the following options to configure the units, language, and country that the VT will command from its clients."), MessageBoxIconType::NoIcon);
+			popupMenu->addTextEditor("Language Code", languageCommandInterface.get_language_code(), TRANS("Language Code"));
+			popupMenu->addTextEditor("Country Code", languageCommandInterface.get_country_code(), TRANS("Country Code"));
+			popupMenu->addComboBox("Area Units", { TRANS("Metric"), TRANS("Imperial/US") }, TRANS("Area Units"));
+			popupMenu->addComboBox("Date Format", { "ddmmyyyy", "ddyyyymm", "mmyyyydd", "mmddyyyy", "yyyymmdd", "yyyyddmm" }, TRANS("Date Format"));
+			popupMenu->addComboBox("Decimal Symbol", { TRANS("Comma"), TRANS("Point") }, TRANS("Decimal Symbol"));
+			popupMenu->addComboBox("Distance Units", { TRANS("Metric"), TRANS("Imperial/US") }, TRANS("Distance Units"));
+			popupMenu->addComboBox("Force Units", { TRANS("Metric"), TRANS("Imperial/US") }, TRANS("Force Units"));
+			popupMenu->addComboBox("Generic Units", { TRANS("Metric"), TRANS("Imperial"), TRANS("US") }, TRANS("Generic Units"));
+			popupMenu->addComboBox("Mass Units", { TRANS("Metric"), TRANS("Imperial"), TRANS("US") }, TRANS("Mass Units"));
+			popupMenu->addComboBox("Pressure Units", { TRANS("Metric"), TRANS("Imperial/US") }, TRANS("Pressure Units"));
+			popupMenu->addComboBox("Temperature Units", { TRANS("Metric"), TRANS("Imperial/US") }, TRANS("Temperature Units"));
+			popupMenu->addComboBox("Time Format", { TRANS("24 hour"), TRANS("12 hour") }, TRANS("Time Format"));
+			popupMenu->addComboBox("Volume Units", { TRANS("Metric"), TRANS("Imperial"), TRANS("US") }, TRANS("Volume Units"));
 			popupMenu->getComboBoxComponent("Area Units")->setSelectedItemIndex(static_cast<int>(languageCommandInterface.get_commanded_area_units()));
 			popupMenu->getComboBoxComponent("Date Format")->setSelectedItemIndex(static_cast<int>(languageCommandInterface.get_commanded_date_format()));
 			popupMenu->getComboBoxComponent("Decimal Symbol")->setSelectedItemIndex(static_cast<int>(languageCommandInterface.get_commanded_decimal_symbol()));
@@ -765,19 +649,19 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 			popupMenu->getComboBoxComponent("Temperature Units")->setSelectedItemIndex(static_cast<int>(languageCommandInterface.get_commanded_temperature_units()));
 			popupMenu->getComboBoxComponent("Time Format")->setSelectedItemIndex(static_cast<int>(languageCommandInterface.get_commanded_time_format()));
 			popupMenu->getComboBoxComponent("Volume Units")->setSelectedItemIndex(static_cast<int>(languageCommandInterface.get_commanded_volume_units()));
-			popupMenu->addButton("OK", 1, KeyPress(KeyPress::returnKey, 0, 0));
-			popupMenu->addButton("Cancel", 0, KeyPress(KeyPress::escapeKey, 0, 0));
+			popupMenu->addButton(TRANS("OK"), 1, KeyPress(KeyPress::returnKey, 0, 0));
+			popupMenu->addButton(TRANS("Cancel"), 0, KeyPress(KeyPress::escapeKey, 0, 0));
 			popupMenu->enterModalState(true, ModalCallbackFunction::create(LanguageCommandConfigClosed{ *this }));
 		}
 		break;
 
 		case static_cast<int>(CommandIDs::ConfigureReportedVersion):
 		{
-			popupMenu = std::make_unique<AlertWindow>("Configure Reported VT Server Version", "You can use this setting to change the version of the ISO11783-6 standard that this server will claim to support in its status messages.", MessageBoxIconType::NoIcon);
-			popupMenu->addComboBox("Version", { "Version 2 or Older", "Version 3", "Version 4", "Version 5", "Version 6" });
-			popupMenu->addButton("OK", 2, KeyPress(KeyPress::returnKey, 0, 0));
-			popupMenu->addButton("Cancel", 0, KeyPress(KeyPress::escapeKey, 0, 0));
-			popupMenu->getComboBoxComponent("Version")->setSelectedItemIndex(static_cast<int>(versionToReport));
+			popupMenu = std::make_unique<AlertWindow>(TRANS("Configure Reported VT Server Version"), TRANS("You can use this setting to change the version of the ISO11783-6 standard that this server will claim to support in its status messages."), MessageBoxIconType::NoIcon);
+			popupMenu->addComboBox("Version", { TRANS("Version 2 or Older"), TRANS("Version 3"), TRANS("Version 4"), TRANS("Version 5"), TRANS("Version 6") });
+			popupMenu->addButton(TRANS("OK"), 2, KeyPress(KeyPress::returnKey, 0, 0));
+			popupMenu->addButton(TRANS("Cancel"), 0, KeyPress(KeyPress::escapeKey, 0, 0));
+			popupMenu->getComboBoxComponent("Version")->setSelectedItemIndex(static_cast<int>(vtSettings.version));
 			popupMenu->enterModalState(true, ModalCallbackFunction::create(LanguageCommandConfigClosed{ *this }));
 			retVal = true;
 		}
@@ -785,13 +669,13 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 
 		case static_cast<int>(CommandIDs::ConfigureReportedHardware):
 		{
-			popupMenu = std::make_unique<AlertWindow>("Configure Reported VT Capabilities", "You can use this menu to configure what the server will report to clients in the \"get hardware\" message response, as well as what will be displayed in the data/soft key mask render components of this application. Some of these settings may require you to close and reopen the application to avoid weird discrepancies with connected clients.", MessageBoxIconType::NoIcon);
-			popupMenu->addTextEditor("VT number", String(vtNumber), "VT number (1-32, only applied on restart)");
-			popupMenu->addTextEditor("Data Mask Size (height and width)", String(dataMaskRenderer.getWidth()), "Data Mask Size (height and width)");
-			popupMenu->addTextEditor("Soft Key Designator Height", String(get_soft_key_descriptor_y_pixel_height()), "Soft Key Designator Height (min 60)");
-			popupMenu->addTextEditor("Soft Key Designator Width", String(get_soft_key_descriptor_x_pixel_width()), "Soft Key Designator Width (min 60)");
-			popupMenu->addTextEditor("Number of Physical Soft Key columns", String(get_physical_soft_key_columns()), "Number of Physical Soft Key columns (min 1)");
-			popupMenu->addTextEditor("Number of Physical Soft Key rows", String(get_physical_soft_key_rows()), "Number of Physical Soft Key rows (min 1)");
+			popupMenu = std::make_unique<AlertWindow>(TRANS("Configure Reported VT Capabilities"), TRANS("You can use this menu to configure what the server will report to clients in the \"get hardware\" message response, as well as what will be displayed in the data/soft key mask render components of this application. Some of these settings may require you to close and reopen the application to avoid weird discrepancies with connected clients."), MessageBoxIconType::NoIcon);
+			popupMenu->addTextEditor("VT number", String(vtNumber), TRANS("VT number (1-32, only applied on restart)"));
+			popupMenu->addTextEditor("Data Mask Size (height and width)", String(core.get_data_mask_area_size_x_pixels()), TRANS("Data Mask Size (height and width)"));
+			popupMenu->addTextEditor("Soft Key Designator Height", String(core.get_soft_key_descriptor_y_pixel_height()), TRANS("Soft Key Designator Height (min 60)"));
+			popupMenu->addTextEditor("Soft Key Designator Width", String(core.get_soft_key_descriptor_x_pixel_width()), TRANS("Soft Key Designator Width (min 60)"));
+			popupMenu->addTextEditor("Number of Physical Soft Key columns", String(vtSettings.get_physical_soft_key_columns()), TRANS("Number of Physical Soft Key columns (min 1)"));
+			popupMenu->addTextEditor("Number of Physical Soft Key rows", String(vtSettings.get_physical_soft_key_rows()), TRANS("Number of Physical Soft Key rows (min 1)"));
 
 			popupMenu->getTextEditor("VT number")->setInputRestrictions(2, "1234567890");
 			popupMenu->getTextEditor("Data Mask Size (height and width)")->setInputRestrictions(4, "1234567890");
@@ -800,8 +684,8 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 			popupMenu->getTextEditor("Number of Physical Soft Key columns")->setInputRestrictions(1, "1234567890");
 			popupMenu->getTextEditor("Number of Physical Soft Key rows")->setInputRestrictions(2, "1234567890");
 
-			popupMenu->addButton("OK", 3, KeyPress(KeyPress::returnKey, 0, 0));
-			popupMenu->addButton("Cancel", 0, KeyPress(KeyPress::escapeKey, 0, 0));
+			popupMenu->addButton(TRANS("OK"), 3, KeyPress(KeyPress::returnKey, 0, 0));
+			popupMenu->addButton(TRANS("Cancel"), 0, KeyPress(KeyPress::escapeKey, 0, 0));
 			popupMenu->enterModalState(true, ModalCallbackFunction::create(LanguageCommandConfigClosed{ *this }));
 			retVal = true;
 		}
@@ -809,21 +693,21 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 
 		case static_cast<int>(CommandIDs::ConfigureLogging):
 		{
-			popupMenu = std::make_unique<AlertWindow>("Configure Logging", "", MessageBoxIconType::NoIcon);
-			popupMenu->addTextBlock("Select a logging level. The logging level affects what's shown in the logging area, and what is written to the log file. Setting logging to \"debug\" may impact performance.");
-			popupMenu->addComboBox("Logging Level", { "Debug", "Info", "Warning", "Error", "Critical" });
+			popupMenu = std::make_unique<AlertWindow>(TRANS("Configure Logging"), "", MessageBoxIconType::NoIcon);
+			popupMenu->addTextBlock(TRANS("Select a logging level. The logging level affects what's shown in the logging area, and what is written to the log file. Setting logging to \"debug\" may impact performance."));
+			popupMenu->addComboBox("Logging Level", { TRANS("Debug"), TRANS("Info"), TRANS("Warning"), TRANS("Error"), TRANS("Critical") });
 			popupMenu->getComboBoxComponent("Logging Level")->setSelectedItemIndex(static_cast<int>(isobus::CANStackLogger::get_log_level()));
-			popupMenu->addTextBlock("Select if the log window should be shown or hidden. Showing the log window may affect performance.");
-			popupMenu->addComboBox("Logging Window", { "Hidden", "Enabled" });
+			popupMenu->addTextBlock(TRANS("Select if the log window should be shown or hidden. Showing the log window may affect performance."));
+			popupMenu->addComboBox("Logging Window", { TRANS("Hidden"), TRANS("Enabled") });
 			popupMenu->getComboBoxComponent("Logging Window")->setSelectedItemIndex(loggerViewport.isVisible() ? 1 : 0);
-			popupMenu->addTextBlock("Log all CAN traffic to a .asc file. This costs performance on every frame, and can be slow enough to break object pool transfers, so leave it off unless you are diagnosing bus traffic.");
-			popupMenu->addComboBox("CAN Traffic Log", { "Disabled", "Enabled" });
+			popupMenu->addTextBlock(TRANS("Log all CAN traffic to a .asc file. This costs performance on every frame, and can be slow enough to break object pool transfers, so leave it off unless you are diagnosing bus traffic."));
+			popupMenu->addComboBox("CAN Traffic Log", { TRANS("Disabled"), TRANS("Enabled") });
 			popupMenu->getComboBoxComponent("CAN Traffic Log")->setSelectedItemIndex(ASCIILogFile::is_logging_enabled() ? 1 : 0);
-			popupMenu->addTextBlock("Save IOP data before parsing. This allows providing IOP data for debugging parser crashes.");
-			popupMenu->addComboBox("Save IOP data before parsing", { "No", "Yes" });
-			popupMenu->getComboBoxComponent("Save IOP data before parsing")->setSelectedItemIndex(saveIopBeforeParse ? 1 : 0);
-			popupMenu->addButton("OK", 4, KeyPress(KeyPress::returnKey, 0, 0));
-			popupMenu->addButton("Cancel", 0, KeyPress(KeyPress::escapeKey, 0, 0));
+			popupMenu->addTextBlock(TRANS("Save IOP data before parsing. This allows providing IOP data for debugging parser crashes."));
+			popupMenu->addComboBox("Save IOP data before parsing", { TRANS("No"), TRANS("Yes") });
+			popupMenu->getComboBoxComponent("Save IOP data before parsing")->setSelectedItemIndex(vtSettings.saveIopBeforeParse ? 1 : 0);
+			popupMenu->addButton(TRANS("OK"), 4, KeyPress(KeyPress::returnKey, 0, 0));
+			popupMenu->addButton(TRANS("Cancel"), 0, KeyPress(KeyPress::escapeKey, 0, 0));
 			popupMenu->enterModalState(true, ModalCallbackFunction::create(LanguageCommandConfigClosed{ *this }));
 			retVal = true;
 		}
@@ -884,8 +768,8 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 			{
 				AlertWindow::showAsync(MessageBoxOptions()
 				                         .withIconType(MessageBoxIconType::WarningIcon)
-				                         .withTitle("Export Failed")
-				                         .withButton("OK", 1),
+				                         .withTitle(TRANS("Export Failed"))
+				                         .withButton(TRANS("OK"), 1),
 				                       nullptr);
 			}
 			retVal = true;
@@ -896,8 +780,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 		{
 			auto diagnosticFileBuilder = std::make_unique<ZipFile::Builder>();
 
-			// for the current session add the current CAN log file only
-			auto canLogFileName = File(canLogPath);
+			auto canLogFileName = File(canLog.currentLogFile());
 			diagnosticFileBuilder->addFile(canLogFileName, 9, canLogFileName.getFileName());
 
 			diagnosticFileBuilder->addFile(logger.getLogFile(), 9, logger.getLogFile().getFileName());
@@ -907,7 +790,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 			auto iopDirs = userDataFolder.getChildFile("iso_data").findChildFiles(File::TypesOfFileToFind::findDirectories, false, "*");
 			for (auto &iopDir : iopDirs)
 			{
-				if (loadedNames.find(iopDir.getFileName().toStdString()) != loadedNames.end())
+				if (core.get_loaded_names().find(iopDir.getFileName().toStdString()) != core.get_loaded_names().end())
 				{
 					auto childFiles = iopDir.findChildFiles(File::TypesOfFileToFind::findFiles, false, "*.iop");
 					for (auto &file : childFiles)
@@ -967,7 +850,11 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 
 		case static_cast<int>(CommandIDs::StartStop):
 		{
-			if (hasStartBeenCalled)
+			if (isReconnecting)
+			{
+				stop_reconnecting();
+			}
+			else if (hasStartBeenCalled)
 			{
 				stop_can_interface();
 			}
@@ -975,8 +862,8 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 			{
 				AlertWindow::showAsync(MessageBoxOptions()
 				                         .withIconType(MessageBoxIconType::InfoIcon)
-				                         .withTitle("No CAN hardware has been configured yet! Before you start the VT for the first time, select which CAN driver to use in the \"configure\" menu.")
-				                         .withButton("OK", 1),
+				                         .withTitle(TRANS("No CAN hardware has been configured yet! Before you start the VT for the first time, select which CAN driver to use in the \"configure\" menu."))
+				                         .withButton(TRANS("OK"), 1),
 				                       nullptr);
 			}
 			else
@@ -1023,6 +910,22 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 		}
 		break;
 
+		case static_cast<int>(CommandIDs::CollapseWindow):
+		{
+			collapse_window();
+			retVal = true;
+		}
+		break;
+
+		case static_cast<int>(CommandIDs::RestoreOnAlarm):
+		{
+			restoreOnAlarm = !restoreOnAlarm;
+			mCommandManager.commandStatusChanged();
+			save_settings();
+			retVal = true;
+		}
+		break;
+
 		case static_cast<int>(CommandIDs::FitMasksToWindow):
 		{
 			fitMasksToWindow = !fitMasksToWindow;
@@ -1036,8 +939,8 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 
 		case static_cast<int>(CommandIDs::ScalePoolsToDataMask):
 		{
-			scalePoolsToDataMask = !scalePoolsToDataMask;
-			dataMaskRenderer.on_change_active_mask(get_active_working_set());
+			vtSettings.scalePoolsToDataMask = !vtSettings.scalePoolsToDataMask;
+			screen.dataMaskRenderer.on_change_active_mask(core.get_active_working_set());
 			mCommandManager.commandStatusChanged();
 			save_settings();
 			retVal = true;
@@ -1052,7 +955,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 
 StringArray ServerMainComponent::getMenuBarNames()
 {
-	return juce::StringArray("Control", "Configure", "Troubleshooting", "About");
+	return juce::StringArray(TRANS("Control"), TRANS("Configure"), TRANS("Troubleshooting"), TRANS("About"));
 }
 
 PopupMenu ServerMainComponent::getMenuForIndex(int index, const juce::String &)
@@ -1066,6 +969,8 @@ PopupMenu ServerMainComponent::getMenuForIndex(int index, const juce::String &)
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::StartStop));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::AutoStart));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::AlwaysOnTop));
+			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::CollapseWindow));
+			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::RestoreOnAlarm));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::FitMasksToWindow));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::ScalePoolsToDataMask));
 		}
@@ -1132,21 +1037,6 @@ void ServerMainComponent::show_diagnostics_window()
 	diagnosticsWindow->toFront(true);
 }
 
-std::shared_ptr<isobus::ControlFunction> ServerMainComponent::get_client_control_function_for_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) const
-{
-	std::shared_ptr<isobus::ControlFunction> retVal = nullptr;
-
-	for (const auto &ws : managedWorkingSetList)
-	{
-		if (workingSet == ws)
-		{
-			retVal = workingSet->get_control_function();
-			break;
-		}
-	}
-	return retVal;
-}
-
 juce::String ServerMainComponent::get_window_state() const
 {
 	auto *topLevelComponent = getTopLevelComponent();
@@ -1196,162 +1086,77 @@ void ServerMainComponent::apply_always_on_top()
 	}
 }
 
-static bool is_alarm_mask(const std::shared_ptr<isobus::VTObject> &mask)
+void ServerMainComponent::collapse_window()
 {
-	return (nullptr != mask) && (isobus::VirtualTerminalObjectType::AlarmMask == mask->get_object_type());
-}
+	auto *topLevelComponent = getTopLevelComponent();
 
-static std::shared_ptr<isobus::VTObject> get_active_mask(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
-{
-	std::shared_ptr<isobus::VTObject> retVal;
-	auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(workingSet->get_working_set_object());
-
-	if (nullptr != workingSetObject)
+	if ((nullptr != topLevelComponent) && (topLevelComponent != this))
 	{
-		retVal = workingSet->get_object_by_id(workingSetObject->get_active_mask());
-	}
-	return retVal;
-}
-
-void ServerMainComponent::change_selected_working_set(std::uint8_t index)
-{
-	const auto highestAlarmWorkingSet = get_highest_priority_alarm_working_set();
-
-	// The highest priority alarm stays on screen until its owner changes the mask
-	if ((index < managedWorkingSetList.size()) &&
-	    ((nullptr == highestAlarmWorkingSet) || (highestAlarmWorkingSet == managedWorkingSetList.at(index))) &&
-	    (nullptr != managedWorkingSetList.at(index)->get_working_set_object()) &&
-	    (std::static_pointer_cast<isobus::WorkingSet>(managedWorkingSetList.at(index)->get_working_set_object())->get_selectable() ||
-	     can_show_alarm(managedWorkingSetList.at(index))))
-	{
-		bool lProcessActivateDeactivateMacros = false;
-
-		auto &ws = managedWorkingSetList.at(index);
-
-		if (activeWorkingSetMasterAddress != ws->get_control_function()->get_address())
+		if (nullptr == collapsedButton)
 		{
-			lProcessActivateDeactivateMacros = true;
-
-			if (nullptr != activeWorkingSet)
-			{
-				process_macro(activeWorkingSet->get_working_set_object(), isobus::EventID::OnDeactivate, isobus::VirtualTerminalObjectType::WorkingSet, activeWorkingSet);
-				process_macro(ws->get_object_by_id(std::static_pointer_cast<isobus::WorkingSet>(ws->get_working_set_object())->get_active_mask()), isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::DataMask, activeWorkingSet);
-			}
+			collapsedButton = std::make_unique<CollapsedButton>(*this);
+			collapsedButton->setAlwaysOnTop(true); // Even without Always on top, so it is never lost behind other programs
 		}
+		collapsedButton->setTopLeftPosition(get_collapsed_button_position());
 
-		activeWorkingSetMasterAddress = ws->get_control_function()->get_address();
-
-		auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(ws->get_working_set_object());
-		std::uint16_t previousActiveMask = activeWorkingSetDataMaskObjectID;
-		activeWorkingSetDataMaskObjectID = workingSetObject->get_active_mask();
-		activeWorkingSetSoftkeyMaskObjectID = isobus::NULL_OBJECT_ID;
-
-		auto activeMask = ws->get_object_by_id(activeWorkingSetDataMaskObjectID);
-		if (nullptr != activeMask)
+		if (!collapsedButton->isOnDesktop())
 		{
-			if (isobus::VirtualTerminalObjectType::AlarmMask == activeMask->get_object_type())
-			{
-				activeWorkingSetSoftkeyMaskObjectID = std::static_pointer_cast<isobus::AlarmMask>(activeMask)->get_soft_key_mask();
-			}
-			else if (isobus::VirtualTerminalObjectType::DataMask == activeMask->get_object_type())
-			{
-				activeWorkingSetSoftkeyMaskObjectID = std::static_pointer_cast<isobus::DataMask>(activeMask)->get_soft_key_mask();
-				lastDataMaskWorkingSet = ws;
-			}
+			collapsedButton->addToDesktop(juce::ComponentPeer::windowIsTemporary); // No task bar entry
 		}
-
-		dataMaskRenderer.on_change_active_mask(ws);
-		softKeyMaskRenderer.on_change_active_mask(ws);
-		activeWorkingSet = ws;
-		update_ack_button_visibility();
-		process_macro(ws->get_working_set_object(), isobus::EventID::OnActivate, isobus::VirtualTerminalObjectType::WorkingSet, ws);
-
-		if (send_status_message())
-		{
-			statusMessageTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
-		}
-		else
-		{
-			statusMessageTimestamp_ms = 0;
-		}
-
-		if (previousActiveMask != activeWorkingSetDataMaskObjectID)
-		{
-			process_macro(ws->get_object_by_id(previousActiveMask), isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::DataMask, ws);
-			process_macro(ws->get_object_by_id(previousActiveMask), isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::AlarmMask, ws);
-			process_macro(ws->get_object_by_id(activeWorkingSetDataMaskObjectID), isobus::EventID::OnShow, isobus::VirtualTerminalObjectType::DataMask, ws);
-			process_macro(ws->get_object_by_id(activeWorkingSetDataMaskObjectID), isobus::EventID::OnShow, isobus::VirtualTerminalObjectType::AlarmMask, ws);
-		}
-		update_alarm_sound();
+		collapsedButton->setVisible(true);
+		topLevelComponent->setVisible(false);
 	}
 }
 
-void ServerMainComponent::set_button_held(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey)
+void ServerMainComponent::expand_window()
 {
-	HeldButtonData buttonData(workingSet, objectID, maskObjectID, keyCode, isSoftKey);
-	bool alreadyHeld = false;
-
-	for (auto &button : heldButtons)
+	if (nullptr != collapsedButton)
 	{
-		if (buttonData == button)
+		collapsedButton->setVisible(false);
+	}
+
+	auto *window = dynamic_cast<juce::ResizableWindow *>(getTopLevelComponent());
+
+	if (nullptr != window)
+	{
+		window->setVisible(true);
+		if (window->isMinimised())
 		{
-			button.timestamp_ms = isobus::SystemTiming::get_timestamp_ms();
-			alreadyHeld = true;
+			window->setMinimised(false);
 		}
-	}
-
-	if (!alreadyHeld)
-	{
-		heldButtons.push_back(buttonData);
+		window->toFront(true);
 	}
 }
 
-void ServerMainComponent::set_button_released(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey)
+void ServerMainComponent::on_collapsed_button_moved()
 {
-	HeldButtonData buttonData(workingSet, objectID, maskObjectID, keyCode, isSoftKey);
-	bool alreadyHeld = false;
-
-	auto found = std::find(heldButtons.begin(), heldButtons.end(), buttonData);
-	if (heldButtons.end() != found)
-	{
-		heldButtons.erase(found);
-	}
+	collapsedButtonPosition = collapsedButton->getPosition();
+	collapsedButtonPosition = get_collapsed_button_position(); // Back on screen if dragged off it
+	collapsedButton->setTopLeftPosition(*collapsedButtonPosition);
+	save_settings();
 }
 
-void ServerMainComponent::release_held_buttons(bool aborted)
+juce::Point<int> ServerMainComponent::get_collapsed_button_position() const
 {
-	const auto activationCode = (aborted && (versionToReport >= VTVersion::Version4)) ? KeyActivationCode::ButtonPressAborted : KeyActivationCode::ButtonUnlatchedOrReleased;
+	auto bounds = juce::Rectangle<int>(CollapsedButton::SIZE, CollapsedButton::SIZE);
 
-	for (const auto &button : heldButtons)
+	if (collapsedButtonPosition.has_value())
 	{
-		send_held_button_activation(button, activationCode);
-	}
-	heldButtons.clear();
-}
-
-void ServerMainComponent::send_held_button_activation(const HeldButtonData &button, KeyActivationCode activationCode)
-{
-	if (button.isSoftKey)
-	{
-		send_soft_key_activation_message(activationCode,
-		                                 button.buttonObjectID,
-		                                 button.activeMaskObjectID,
-		                                 button.buttonKeyCode,
-		                                 button.associatedWorkingSet->get_control_function());
+		bounds.setPosition(*collapsedButtonPosition);
 	}
 	else
 	{
-		send_button_activation_message(activationCode,
-		                               button.buttonObjectID,
-		                               button.activeMaskObjectID,
-		                               button.buttonKeyCode,
-		                               button.associatedWorkingSet->get_control_function());
+		bounds.setPosition(getTopLevelComponent()->getScreenBounds().getTopRight() - juce::Point<int>(CollapsedButton::SIZE, 0));
 	}
-}
 
-void ServerMainComponent::repaint_on_next_update()
-{
-	needToRepaint = true;
+	// Kept on a screen that exists, for when the saved one is no longer connected
+	const auto *display = juce::Desktop::getInstance().getDisplays().getDisplayForRect(bounds);
+
+	if (nullptr != display)
+	{
+		bounds = bounds.constrainedWithin(display->userBounds.getSmallestIntegerContainer());
+	}
+	return bounds.getPosition();
 }
 
 void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) const noexcept
@@ -1360,6 +1165,8 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 	{
 		case 1: // Save Language Command
 		{
+			auto &languageCommandInterface = mParent.core.get_language_command_interface();
+
 			auto languageCode = mParent.popupMenu->getTextEditorContents("Language Code");
 			auto countryCode = mParent.popupMenu->getTextEditorContents("Country Code");
 			auto areaUnits = static_cast<isobus::LanguageCommandInterface::AreaUnits>(mParent.popupMenu->getComboBoxComponent("Area Units")->getSelectedItemIndex());
@@ -1374,20 +1181,28 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 			auto timeFormat = static_cast<isobus::LanguageCommandInterface::TimeFormats>(mParent.popupMenu->getComboBoxComponent("Time Format")->getSelectedItemIndex());
 			auto volumeUnits = static_cast<isobus::LanguageCommandInterface::VolumeUnits>(mParent.popupMenu->getComboBoxComponent("Volume Units")->getSelectedItemIndex());
 
-			mParent.languageCommandInterface.set_language_code(languageCode.toStdString());
-			mParent.languageCommandInterface.set_country_code(countryCode.toStdString());
-			mParent.languageCommandInterface.set_commanded_area_units(areaUnits);
-			mParent.languageCommandInterface.set_commanded_date_format(dateFormat);
-			mParent.languageCommandInterface.set_commanded_decimal_symbol(decimalSymbol);
-			mParent.languageCommandInterface.set_commanded_distance_units(distanceUnits);
-			mParent.languageCommandInterface.set_commanded_force_units(forceUnits);
-			mParent.languageCommandInterface.set_commanded_generic_units(genericUnits);
-			mParent.languageCommandInterface.set_commanded_mass_units(massUnits);
-			mParent.languageCommandInterface.set_commanded_pressure_units(pressureUnits);
-			mParent.languageCommandInterface.set_commanded_temperature_units(temperatureUnits);
-			mParent.languageCommandInterface.set_commanded_time_format(timeFormat);
-			mParent.languageCommandInterface.set_commanded_volume_units(volumeUnits);
-			mParent.languageCommandInterface.send_language_command();
+			languageCommandInterface.set_language_code(languageCode.toStdString());
+			languageCommandInterface.set_country_code(countryCode.toStdString());
+			languageCommandInterface.set_commanded_area_units(areaUnits);
+			languageCommandInterface.set_commanded_date_format(dateFormat);
+			languageCommandInterface.set_commanded_decimal_symbol(decimalSymbol);
+			languageCommandInterface.set_commanded_distance_units(distanceUnits);
+			languageCommandInterface.set_commanded_force_units(forceUnits);
+			languageCommandInterface.set_commanded_generic_units(genericUnits);
+			languageCommandInterface.set_commanded_mass_units(massUnits);
+			languageCommandInterface.set_commanded_pressure_units(pressureUnits);
+			languageCommandInterface.set_commanded_temperature_units(temperatureUnits);
+			languageCommandInterface.set_commanded_time_format(timeFormat);
+			languageCommandInterface.set_commanded_volume_units(volumeUnits);
+			languageCommandInterface.send_language_command();
+			UILanguage::apply(languageCode.toStdString());
+			if (nullptr != mParent.diagnosticsWindow)
+			{
+				mParent.diagnosticsWindow->setName(TRANS("Diagnostics"));
+			}
+			mParent.collapseButton.setButtonText(TRANS("Collapse"));
+			mParent.menuItemsChanged();
+			mParent.repaint();
 
 			mParent.save_settings();
 		}
@@ -1396,30 +1211,22 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 		case 2: // Save Version
 		{
 			auto version = mParent.popupMenu->getComboBoxComponent("Version")->getSelectedItemIndex() + 2;
-			mParent.versionToReport = get_version_from_setting(version);
+			mParent.vtSettings.version = get_version_from_setting(version);
+			mParent.apply_soft_key_layout(mParent.vtSettings.softKeys.columnCount, mParent.vtSettings.softKeys.rowCount);
 
 			mParent.save_settings();
+			mParent.repaint_data_and_soft_key_mask();
 		}
 		break;
 
 		case 3: // Save Reported Hardware
 		{
-			auto dataMaskSize = mParent.popupMenu->getTextEditorContents("Data Mask Size (height and width)");
-			mParent.dataMaskRenderer.setSize(dataMaskSize.getIntValue(), dataMaskSize.getIntValue());
-			mParent.softKeyMaskRenderer.setTopLeftPosition(100 + dataMaskSize.getIntValue(), 4 + juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight());
+			mParent.vtSettings.dataMaskSize = static_cast<std::uint16_t>(mParent.popupMenu->getTextEditorContents("Data Mask Size (height and width)").getIntValue());
 
-			mParent.softKeyMaskDimensions.columnCount = mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key columns").getIntValue();
-			mParent.softKeyMaskDimensions.rowCount = mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key rows").getIntValue();
-			if (mParent.get_number_of_physical_soft_keys() != mParent.softKeyMaskDimensions.key_count())
-			{
-				mParent.softKeyMaskDimensions.rowCount = (mParent.get_number_of_physical_soft_keys() / mParent.softKeyMaskDimensions.columnCount);
-			}
-
-			mParent.softKeyMaskDimensions.keyWidth = mParent.popupMenu->getTextEditorContents("Soft Key Designator Width").getIntValue();
-			mParent.softKeyMaskDimensions.keyHeight = mParent.popupMenu->getTextEditorContents("Soft Key Designator Height").getIntValue();
-			JuceManagedWorkingSetCache::set_softkey_mask_dimension_info(mParent.softKeyMaskDimensions);
-
-			mParent.softKeyMaskRenderer.setSize(mParent.softKeyMaskDimensions.total_width(), dataMaskSize.getIntValue());
+			mParent.vtSettings.softKeys.keyWidth = mParent.popupMenu->getTextEditorContents("Soft Key Designator Width").getIntValue();
+			mParent.vtSettings.softKeys.keyHeight = mParent.popupMenu->getTextEditorContents("Soft Key Designator Height").getIntValue();
+			mParent.apply_soft_key_layout(mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key columns").getIntValue(),
+			                              mParent.popupMenu->getTextEditorContents("Number of Physical Soft Key rows").getIntValue());
 
 			mParent.vtNumber = mParent.popupMenu->getTextEditorContents("VT number").getIntValue();
 			if (mParent.vtNumber > 32)
@@ -1454,7 +1261,7 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 			mParent.resized(); // The masks fit around the logging window
 
 			ASCIILogFile::set_logging_enabled(1 == mParent.popupMenu->getComboBoxComponent("CAN Traffic Log")->getSelectedItemIndex());
-			mParent.saveIopBeforeParse = (mParent.popupMenu->getComboBoxComponent("Save IOP data before parsing")->getSelectedItemIndex() == 1);
+			mParent.vtSettings.saveIopBeforeParse = (mParent.popupMenu->getComboBoxComponent("Save IOP data before parsing")->getSelectedItemIndex() == 1);
 			mParent.save_settings();
 		}
 		break;
@@ -1479,25 +1286,7 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 	mParent.popupMenu.reset();
 
 	// These dialogs carry text fields, so the caret has to be dealt with explicitly
-	ServerMainComponent::release_text_input_focus();
-}
-
-ServerMainComponent::HeldButtonData::HeldButtonData(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey) :
-  isSoftKey(isSoftKey),
-  associatedWorkingSet(workingSet),
-  timestamp_ms(isobus::SystemTiming::get_timestamp_ms()),
-  buttonObjectID(objectID),
-  activeMaskObjectID(maskObjectID),
-  buttonKeyCode(keyCode)
-{
-}
-
-bool ServerMainComponent::HeldButtonData::operator==(const HeldButtonData &other) const
-{
-	return ((other.activeMaskObjectID == activeMaskObjectID) &&
-	        (other.associatedWorkingSet == associatedWorkingSet) &&
-	        (other.buttonObjectID == buttonObjectID) &&
-	        (other.buttonKeyCode == buttonKeyCode));
+	DataMaskRenderAreaComponent::release_text_input_focus();
 }
 
 ServerMainComponent::VTVersion ServerMainComponent::get_version_from_setting(std::uint8_t aVersion)
@@ -1536,13 +1325,6 @@ ServerMainComponent::VTVersion ServerMainComponent::get_version_from_setting(std
 	return retVal;
 }
 
-VersionStorage ServerMainComponent::get_version_storage(isobus::NAME clientNAME) const
-{
-	std::ostringstream nameString;
-	nameString << std::hex << std::setfill('0') << std::setw(16) << clientNAME.get_full_name();
-	return VersionStorage(std::filesystem::u8path(getAppDataDir()) / ISO_DATA_PATH / nameString.str());
-}
-
 bool ServerMainComponent::timeAndDateCallback(isobus::TimeDateInterface::TimeAndDate &timeAndDate)
 {
 	auto now = std::chrono::system_clock::now();
@@ -1565,483 +1347,6 @@ bool ServerMainComponent::timeAndDateCallback(isobus::TimeDateInterface::TimeAnd
 	timeAndDate.localHourOffset = static_cast<std::int8_t>(localTime.tm_hour - utcTime.tm_hour);
 	timeAndDate.localMinuteOffset = static_cast<std::int8_t>(localTime.tm_min - utcTime.tm_min);
 	return true;
-}
-
-void ServerMainComponent::transferred_object_pool_parse_start(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const
-{
-	if (!saveIopBeforeParse)
-	{
-		return;
-	}
-
-	auto debugIopSavePath = juce::String(File::getSpecialLocation(File::userApplicationDataDirectory).getFullPathName().toStdString() +
-	                                     File::getSeparatorString() +
-	                                     "Open-Agriculture" +
-	                                     File::getSeparatorString() + "debug.iop")
-	                          .toStdString();
-
-	LOG_INFO("[WS]: Saving IOP data to  %s before parsing", debugIopSavePath.c_str());
-	std::ofstream fs(debugIopSavePath, std::ios::out | std::ios::binary);
-	for (auto i = 0; i < workingSet->get_number_iop_files(); i++)
-	{
-		fs.write(reinterpret_cast<const char *>(workingSet->get_iop_raw_data(i).data()), static_cast<std::streamsize>(workingSet->get_iop_raw_data(i).size()));
-	}
-	fs.close();
-}
-
-// VT version 6 lets a working set that is not selectable show alarms.
-// The working set has to be version 6 too, but the stack doesn't keep the version it reports.
-bool ServerMainComponent::can_show_alarm(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const
-{
-	auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(workingSet->get_working_set_object());
-
-	return (nullptr != workingSetObject) &&
-	  is_alarm_mask(get_active_mask(workingSet)) &&
-	  (workingSetObject->get_selectable() || (6 <= get_vt_version_byte(get_version())));
-}
-
-// Resending the same alarm mask keeps its place in the queue
-void ServerMainComponent::record_alarm_activation(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, std::uint16_t mask)
-{
-	if (!is_alarm_mask(workingSet->get_object_by_id(mask)))
-	{
-		alarmActivationOrder.erase(workingSet);
-	}
-	else if ((0 == alarmActivationOrder.count(workingSet)) || (mask != alarmActivationOrder.at(workingSet).first))
-	{
-		alarmActivationOrder[workingSet] = { mask, nextAlarmActivation++ };
-	}
-}
-
-// The lowest priority value wins, then the earliest activation
-std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> ServerMainComponent::get_highest_priority_alarm_working_set() const
-{
-	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> retVal;
-	std::shared_ptr<isobus::AlarmMask> highestAlarm;
-	std::uint32_t highestAlarmOrder = 0;
-
-	for (const auto &activation : alarmActivationOrder)
-	{
-		if (can_show_alarm(activation.first) && (0 == rejectedWorkingSets.count(activation.first)))
-		{
-			auto alarm = std::static_pointer_cast<isobus::AlarmMask>(get_active_mask(activation.first));
-
-			if ((nullptr == highestAlarm) ||
-			    (alarm->get_mask_priority() < highestAlarm->get_mask_priority()) ||
-			    ((alarm->get_mask_priority() == highestAlarm->get_mask_priority()) && (activation.second.second < highestAlarmOrder)))
-			{
-				retVal = activation.first;
-				highestAlarm = alarm;
-				highestAlarmOrder = activation.second.second;
-			}
-		}
-	}
-	return retVal;
-}
-
-void ServerMainComponent::show_highest_priority_alarm()
-{
-	const auto highestAlarmWorkingSet = get_highest_priority_alarm_working_set();
-
-	if ((nullptr != highestAlarmWorkingSet) && (highestAlarmWorkingSet != activeWorkingSet))
-	{
-		select_working_set(highestAlarmWorkingSet);
-	}
-}
-
-void ServerMainComponent::clear_active_working_set()
-{
-	const auto workingSet = activeWorkingSet;
-	const auto hiddenMask = workingSet->get_object_by_id(activeWorkingSetDataMaskObjectID);
-
-	// Cleared first, because a macro can select a working set again
-	activeWorkingSet = nullptr;
-	activeWorkingSetMasterAddress = isobus::NULL_CAN_ADDRESS;
-	activeWorkingSetDataMaskObjectID = isobus::NULL_OBJECT_ID;
-	activeWorkingSetSoftkeyMaskObjectID = isobus::NULL_OBJECT_ID;
-	dataMaskRenderer.on_change_active_mask(nullptr);
-	softKeyMaskRenderer.on_change_active_mask(nullptr);
-	workingSetSelector.repaint();
-	update_ack_button_visibility();
-	process_macro(hiddenMask, isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::AlarmMask, workingSet);
-	process_macro(workingSet->get_working_set_object(), isobus::EventID::OnDeactivate, isobus::VirtualTerminalObjectType::WorkingSet, workingSet);
-
-	if (send_status_message())
-	{
-		statusMessageTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
-	}
-	else
-	{
-		statusMessageTimestamp_ms = 0;
-	}
-	update_alarm_sound();
-}
-
-void ServerMainComponent::update_alarm_sound()
-{
-	const auto displayedMask = ((nullptr != activeWorkingSet) && (0 == rejectedWorkingSets.count(activeWorkingSet))) ? activeWorkingSet->get_object_by_id(activeWorkingSetDataMaskObjectID) : nullptr;
-	const auto displayedAlarmMask = is_alarm_mask(displayedMask) ? displayedMask : nullptr;
-
-	if (displayedAlarmMask != soundedAlarmMask)
-	{
-		soundedAlarmMask = displayedAlarmMask;
-		alarmTransport.setSource(nullptr);
-		alarmSoundSource.reset();
-
-		const void *clip = nullptr;
-		std::size_t clipSize = 0;
-
-		if (nullptr != soundedAlarmMask)
-		{
-			switch (std::static_pointer_cast<isobus::AlarmMask>(soundedAlarmMask)->get_signal_priority())
-			{
-				case isobus::AlarmMask::AcousticSignal::Highest:
-				{
-					clip = AlarmMaskAudio::alarmMaskHigh_mp3;
-					clipSize = AlarmMaskAudio::alarmMaskHigh_mp3Size;
-				}
-				break;
-
-				case isobus::AlarmMask::AcousticSignal::Medium:
-				{
-					clip = AlarmMaskAudio::alarmMaskMedium_mp3;
-					clipSize = AlarmMaskAudio::alarmMaskMedium_mp3Size;
-				}
-				break;
-
-				case isobus::AlarmMask::AcousticSignal::Lowest:
-				{
-					clip = AlarmMaskAudio::alarmMaskLow_mp3;
-					clipSize = AlarmMaskAudio::alarmMaskLow_mp3Size;
-				}
-				break;
-
-				case isobus::AlarmMask::AcousticSignal::None:
-				default:
-					break;
-			}
-		}
-
-		if (nullptr != clip)
-		{
-			auto reader = alarmFormatManager.createReaderFor(std::make_unique<MemoryInputStream>(clip, clipSize, false));
-
-			if (nullptr != reader)
-			{
-				const double clipSampleRate = reader->sampleRate;
-				alarmSoundSource = std::make_unique<AudioFormatReaderSource>(reader, true);
-				alarmTransport.setSource(alarmSoundSource.get(), 0, nullptr, clipSampleRate);
-				alarmTransport.start();
-			}
-		}
-	}
-}
-
-void ServerMainComponent::on_change_active_mask_callback(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t, std::uint16_t newMask)
-{
-	if (juce::MessageManager::existsAndIsCurrentThread())
-	{
-		// A macro's mask change must be finished before the rest of the macro runs
-		change_active_mask(affectedWorkingSet, newMask);
-	}
-	else
-	{
-		// The CAN thread holds stack locks here, and the message thread may be waiting on them or joining this thread
-		juce::MessageManager::callAsync([safeThis = juce::Component::SafePointer<ServerMainComponent>(this), affectedWorkingSet, newMask]() {
-			if (nullptr != safeThis)
-			{
-				safeThis->change_active_mask(affectedWorkingSet, newMask);
-			}
-		});
-	}
-}
-
-void ServerMainComponent::change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t newMask)
-{
-	// A deferred call can arrive after the working set shut down or deleted its pool
-	if ((isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined != affectedWorkingSet->get_object_pool_processing_state()) ||
-	    (nullptr == affectedWorkingSet->get_working_set_object()) ||
-	    (managedWorkingSetList.end() == std::find(managedWorkingSetList.begin(), managedWorkingSetList.end(), affectedWorkingSet)))
-	{
-		return;
-	}
-
-	auto newActiveMask = affectedWorkingSet->get_object_by_id(newMask);
-	record_alarm_activation(affectedWorkingSet, newMask);
-
-	const auto highestAlarmWorkingSet = get_highest_priority_alarm_working_set();
-	bool showNewMask = (affectedWorkingSet == activeWorkingSet);
-	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSetToSelect;
-
-	if (affectedWorkingSet != activeWorkingSet)
-	{
-		workingSetToSelect = (highestAlarmWorkingSet == affectedWorkingSet) ? affectedWorkingSet : nullptr;
-	}
-	else
-	{
-		const bool wasShowingAlarm = is_alarm_mask(activeWorkingSet->get_object_by_id(activeWorkingSetDataMaskObjectID));
-
-		if ((wasShowingAlarm || is_alarm_mask(newActiveMask)) && (nullptr != highestAlarmWorkingSet) && (highestAlarmWorkingSet != activeWorkingSet))
-		{
-			workingSetToSelect = highestAlarmWorkingSet;
-			showNewMask = false;
-		}
-		else if (wasShowingAlarm && !is_alarm_mask(newActiveMask) && (lastDataMaskWorkingSet != activeWorkingSet))
-		{
-			workingSetToSelect = lastDataMaskWorkingSet;
-			showNewMask = false;
-		}
-	}
-
-	if (!showNewMask)
-	{
-		// Macros run even when the display does not change
-		process_macro(newActiveMask, isobus::EventID::OnChangeActiveMask, isobus::VirtualTerminalObjectType::AlarmMask, affectedWorkingSet);
-		process_macro(newActiveMask, isobus::EventID::OnChangeActiveMask, isobus::VirtualTerminalObjectType::DataMask, affectedWorkingSet);
-
-		// A macro that changed the mask again was handled by its own callback
-		if (newMask == std::static_pointer_cast<isobus::WorkingSet>(affectedWorkingSet->get_working_set_object())->get_active_mask())
-		{
-			if (nullptr != workingSetToSelect)
-			{
-				select_working_set(workingSetToSelect);
-				show_highest_priority_alarm();
-			}
-			else if (affectedWorkingSet == activeWorkingSet)
-			{
-				clear_active_working_set();
-			}
-		}
-	}
-	else
-	{
-		dataMaskRenderer.on_change_active_mask(activeWorkingSet);
-		softKeyMaskRenderer.on_change_active_mask(activeWorkingSet);
-
-		if (activeWorkingSetDataMaskObjectID != newMask)
-		{
-			activeWorkingSetDataMaskObjectID = newMask;
-
-			if (send_status_message())
-			{
-				statusMessageTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
-			}
-			else
-			{
-				statusMessageTimestamp_ms = 0;
-			}
-		}
-
-		update_ack_button_visibility();
-		update_alarm_sound();
-
-		if (nullptr != newActiveMask)
-		{
-			if (isobus::VirtualTerminalObjectType::AlarmMask == newActiveMask->get_object_type())
-			{
-				auto alarmMask = std::static_pointer_cast<isobus::AlarmMask>(newActiveMask);
-				activeWorkingSetSoftkeyMaskObjectID = alarmMask->get_soft_key_mask();
-
-				process_macro(newActiveMask, isobus::EventID::OnShow, isobus::VirtualTerminalObjectType::AlarmMask, affectedWorkingSet);
-				process_macro(newActiveMask, isobus::EventID::OnChangeActiveMask, isobus::VirtualTerminalObjectType::AlarmMask, affectedWorkingSet);
-			}
-			else if (isobus::VirtualTerminalObjectType::DataMask == newActiveMask->get_object_type())
-			{
-				auto dataMask = std::static_pointer_cast<isobus::DataMask>(newActiveMask);
-				activeWorkingSetSoftkeyMaskObjectID = dataMask->get_soft_key_mask();
-				lastDataMaskWorkingSet = activeWorkingSet;
-				// Also process macros for the actual datamask (container) show event
-				process_macro(newActiveMask, isobus::EventID::OnShow, isobus::VirtualTerminalObjectType::DataMask, affectedWorkingSet);
-				process_macro(newActiveMask, isobus::EventID::OnChangeActiveMask, isobus::VirtualTerminalObjectType::DataMask, affectedWorkingSet);
-			}
-		}
-	}
-}
-
-void ServerMainComponent::on_change_active_softkey_mask_callback(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t mask, std::uint16_t newSoftKeyMask)
-{
-	// Called from the CAN thread, so the work is handed to the message thread
-	juce::Component::SafePointer<ServerMainComponent> safeThis(this);
-
-	juce::MessageManager::callAsync([safeThis, affectedWorkingSet, mask, newSoftKeyMask]() {
-		if (nullptr != safeThis)
-		{
-			safeThis->change_active_softkey_mask(affectedWorkingSet, mask, newSoftKeyMask);
-		}
-	});
-}
-
-void ServerMainComponent::on_focus_object_callback(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t objectID, bool openForInput)
-{
-	// Called from the CAN thread, so the work is handed to the message thread
-	juce::Component::SafePointer<ServerMainComponent> safeThis(this);
-
-	juce::MessageManager::callAsync([safeThis, affectedWorkingSet, objectID, openForInput]() {
-		if (nullptr != safeThis)
-		{
-			safeThis->focus_object(affectedWorkingSet, objectID, openForInput);
-		}
-	});
-}
-
-void ServerMainComponent::focus_object(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t objectID, bool openForInput)
-{
-	// Another working set's focus shows when it becomes active
-	if ((nullptr == affectedWorkingSet) || (affectedWorkingSet != activeWorkingSet))
-	{
-		return;
-	}
-
-	dataMaskRenderer.repaint();
-	softKeyMaskRenderer.repaint();
-
-	if (openForInput && (isobus::NULL_OBJECT_ID != objectID))
-	{
-		dataMaskRenderer.open_input_for_working_set(objectID);
-	}
-}
-
-void ServerMainComponent::change_active_softkey_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t mask, std::uint16_t newSoftKeyMask)
-{
-	if ((nullptr == affectedWorkingSet) || (affectedWorkingSet != activeWorkingSet))
-	{
-		return;
-	}
-
-	// A mask that is not on screen shows its new soft keys when it becomes active
-	auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(affectedWorkingSet->get_working_set_object());
-
-	if ((nullptr == workingSetObject) || (mask != workingSetObject->get_active_mask()))
-	{
-		return;
-	}
-
-	activeWorkingSetSoftkeyMaskObjectID = newSoftKeyMask;
-	softKeyMaskRenderer.on_change_active_mask(affectedWorkingSet);
-
-	if (send_status_message())
-	{
-		statusMessageTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
-	}
-	else
-	{
-		statusMessageTimestamp_ms = 0;
-	}
-}
-
-void ServerMainComponent::object_pool_parse_finished(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool success)
-{
-	if (success)
-	{
-		rejectedWorkingSets.erase(workingSet);
-		workingSetSelector.update_drawn_working_sets(managedWorkingSetList);
-
-		std::ostringstream nameString;
-		nameString << std::hex << std::setfill('0') << std::setw(16) << workingSet->get_control_function()->get_NAME().get_full_name();
-		loadedNames.insert(nameString.str());
-
-		// A new pool is a new activation, and Load Version changes the mask without a callback
-		alarmActivationOrder.erase(workingSet);
-		record_alarm_activation(workingSet, std::static_pointer_cast<isobus::WorkingSet>(workingSet->get_working_set_object())->get_active_mask());
-	}
-	else
-	{
-		rejectedWorkingSets.insert(workingSet);
-	}
-	show_highest_priority_alarm();
-	update_alarm_sound();
-}
-
-void ServerMainComponent::select_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
-{
-	auto position = std::find(managedWorkingSetList.begin(), managedWorkingSetList.end(), workingSet);
-	change_selected_working_set(static_cast<std::uint8_t>(std::distance(managedWorkingSetList.begin(), position)));
-}
-
-void ServerMainComponent::object_pool_deleted(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
-{
-	stop_presenting_working_set(workingSet);
-}
-
-std::uint16_t ServerMainComponent::abort_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
-{
-	// CAN thread, under the stack's callback mutex: waiting on the message thread could deadlock, so only closing the dialog is deferred
-	const std::uint16_t abortedObjectID = dataMaskRenderer.abort_input(workingSet);
-
-	if (isobus::NULL_OBJECT_ID != abortedObjectID)
-	{
-		juce::MessageManager::callAsync([safeThis = juce::Component::SafePointer<ServerMainComponent>(this)]() {
-			if (nullptr != safeThis)
-			{
-				safeThis->dataMaskRenderer.close_aborted_input_dialogs();
-			}
-		});
-	}
-	return abortedObjectID;
-}
-
-void ServerMainComponent::handle_unexpected_working_set_shutdown(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, UnexpectedShutdownReason)
-{
-	stop_presenting_working_set(workingSet);
-}
-
-void ServerMainComponent::stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
-{
-	rejectedWorkingSets.erase(workingSet);
-	alarmActivationOrder.erase(workingSet);
-	if (lastDataMaskWorkingSet == workingSet)
-	{
-		lastDataMaskWorkingSet.reset();
-	}
-	auto removedButtons = std::stable_partition(heldButtons.begin(), heldButtons.end(), [&workingSet](const HeldButtonData &button) { return workingSet != button.associatedWorkingSet; });
-	std::for_each(removedButtons, heldButtons.end(), [this](const HeldButtonData &button) { send_held_button_activation(button, KeyActivationCode::ButtonUnlatchedOrReleased); });
-	heldButtons.erase(removedButtons, heldButtons.end());
-	dataMaskRenderer.on_working_set_disconnect(workingSet);
-	softKeyMaskRenderer.on_working_set_disconnect(workingSet);
-
-	// The stack already cleared activeWorkingSet if this one was active
-	show_highest_priority_alarm();
-
-	for (std::size_t i = 0; (nullptr == activeWorkingSet) && (i < managedWorkingSetList.size()); i++)
-	{
-		const auto &nextWorkingSet = managedWorkingSetList.at(i);
-
-		if ((isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined == nextWorkingSet->get_object_pool_processing_state()) &&
-		    (0 == rejectedWorkingSets.count(nextWorkingSet)))
-		{
-			change_selected_working_set(static_cast<std::uint8_t>(i));
-		}
-	}
-	workingSetSelector.update_drawn_working_sets(managedWorkingSetList);
-	update_ack_button_visibility();
-	update_alarm_sound();
-}
-
-void ServerMainComponent::repaint_data_and_soft_key_mask()
-{
-	dataMaskRenderer.on_change_active_mask(activeWorkingSet);
-	softKeyMaskRenderer.on_change_active_mask(activeWorkingSet);
-	workingSetSelector.redraw();
-}
-
-bool ServerMainComponent::is_active_alarm_mask() const
-{
-	for (const auto &ws : managedWorkingSetList)
-	{
-		if ((nullptr != ws->get_control_function()) &&
-		    (activeWorkingSetMasterAddress == ws->get_control_function()->get_address()))
-		{
-			auto activeMask = ws->get_object_by_id(activeWorkingSetDataMaskObjectID);
-			return (nullptr != activeMask) && (isobus::VirtualTerminalObjectType::AlarmMask == activeMask->get_object_type());
-		}
-	}
-
-	return false;
-}
-
-void ServerMainComponent::update_ack_button_visibility()
-{
-	workingSetSelector.set_ack_button_visible(showAckButton && is_active_alarm_mask());
 }
 
 void ServerMainComponent::stop_can_interface()
@@ -2069,7 +1374,7 @@ void ServerMainComponent::stop_can_interface()
 	isobus::CANHardwareInterface::assign_can_channel_frame_handler(0, canDriver);
 #endif
 
-	dataMaskRenderer.set_has_started(false);
+	screen.dataMaskRenderer.set_has_started(false);
 	hasStartBeenCalled = false;
 }
 
@@ -2084,26 +1389,152 @@ void ServerMainComponent::stop_can_interface_with_alert(const String &title)
 	}
 
 	stop_can_interface();
-	isobus::CANStackLogger::error(reason.empty() ? title.toStdString() : title.toStdString() + ": " + reason);
+	show_can_alert(title, reason);
+}
+
+void ServerMainComponent::start_reconnecting()
+{
+	auto canDriver = isobus::CANHardwareInterface::get_assigned_can_channel_frame_handler(0);
+	const std::string reason = (nullptr != canDriver) ? canDriver->get_last_error() : std::string();
+
+	isobus::CANStackLogger::warn(reason.empty() ? "The CAN adapter was lost, reconnecting" : "The CAN adapter was lost, reconnecting: " + reason);
+	stop_can_interface();
+	isReconnecting = true;
+	reconnectAttemptTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+	screen.dataMaskRenderer.set_has_started(true); // No "press Start" hint while reconnecting
+}
+
+void ServerMainComponent::try_reconnect()
+{
+	if (!isobus::SystemTiming::time_expired_ms(reconnectAttemptTimestamp_ms, RECONNECT_INTERVAL_MS))
+	{
+		return;
+	}
+	reconnectAttemptTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+	start_can_interface();
+
+	if (hasStartBeenCalled)
+	{
+		isReconnecting = false;
+		isobus::CANStackLogger::info("The CAN adapter is back, the CAN interface restarted");
+		mCommandManager.commandStatusChanged();
+	}
+	else
+	{
+		screen.dataMaskRenderer.set_has_started(true);
+	}
+}
+
+void ServerMainComponent::stop_reconnecting()
+{
+	isobus::CANStackLogger::info("Stopped reconnecting the CAN interface");
+	isReconnecting = false;
+	screen.dataMaskRenderer.set_has_started(false);
+}
+
+void ServerMainComponent::show_can_alert(const String &title, const std::string &reason)
+{
+	const std::string message = reason.empty() ? title.toStdString() : title.toStdString() + ": " + reason;
+
+	// A failed reconnect attempt is only logged
+	if (isReconnecting)
+	{
+		isobus::CANStackLogger::debug(message);
+		return;
+	}
+	isobus::CANStackLogger::error(message);
 	AlertWindow::showAsync(MessageBoxOptions()
 	                         .withIconType(MessageBoxIconType::WarningIcon)
-	                         .withTitle(title)
-	                         .withMessage(reason.empty() ? String("Check the CAN hardware in the Configure menu, then press Start.") : String(reason))
-	                         .withButton("OK", 1),
+	                         .withTitle(TRANS(title))
+	                         .withMessage(reason.empty() ? TRANS("Check the CAN hardware in the Configure menu, then press Start.") : String(reason))
+	                         .withButton(TRANS("OK"), 1),
 	                       nullptr);
 }
 
 void ServerMainComponent::start_can_interface()
 {
 	isobus::CANStackLogger::info("Starting CAN interface");
+
+	if (!select_first_kvaser_device())
+	{
+		show_can_alert(NEEDS_TRANS("Could not start the CAN interface"), TRANS("No Kvaser device is connected").toStdString());
+		return;
+	}
+
+	// CANHardwareInterface::stop() removes every listener, so they are added again on each start
+	isobus::CANHardwareInterface::get_periodic_update_event_dispatcher().add_listener([this]() {
+		diagnosticProtocol->update();
+	});
+	canLog.register_can_listeners();
+
 	bool started = isobus::CANHardwareInterface::start();
-	dataMaskRenderer.set_has_started(true);
+	screen.dataMaskRenderer.set_has_started(true);
 	hasStartBeenCalled = true;
 
 	if (!started)
 	{
-		stop_can_interface_with_alert("Could not start the CAN interface");
+		stop_can_interface_with_alert(NEEDS_TRANS("Could not start the CAN interface"));
 	}
+}
+
+bool ServerMainComponent::select_first_kvaser_device()
+{
+#ifdef ISOBUS_WINDOWSKVASERCANLIB_AVAILABLE
+	auto kvaserDriver = std::dynamic_pointer_cast<isobus::KvaserCANlibWindowsPlugin>(isobus::CANHardwareInterface::get_assigned_can_channel_frame_handler(0));
+
+	// Without CANlib, open() fails and says that the Kvaser driver isn't installed
+	if ((nullptr != kvaserDriver) && isobus::KvaserCANlibWindowsPlugin::is_canlib_available())
+	{
+		// CANlib numbers the channels again when devices are plugged in or removed, so they are listed at every start.
+		// Kvaser's virtual channels come first and have no serial, so they are skipped: without a device, opening
+		// channel 0 would start the VT on a virtual bus instead of telling the user.
+		for (const auto &device : isobus::KvaserCANlibWindowsPlugin::get_available_devices())
+		{
+			if (!device.serial.empty())
+			{
+				kvaserDriver->reconfigure(std::stoi(device.name), kvaserDriver->get_bitrate());
+				return true;
+			}
+		}
+		return false;
+	}
+#endif
+	return true;
+}
+
+void ServerMainComponent::configure_diagnostic_protocol()
+{
+	using ECUIdentificationFields = isobus::DiagnosticProtocol::ECUIdentificationFields;
+	using Functionalities = isobus::ControlFunctionFunctionalities::Functionalities;
+
+	diagnosticProtocol->set_product_identification_code(ecuSerialNumber.toStdString()); // Unique together with the brand, see ISO 11783-12 A.14
+	diagnosticProtocol->set_product_identification_brand("Open-Agriculture");
+	diagnosticProtocol->set_product_identification_model("AgIsoVirtualTerminal");
+	diagnosticProtocol->set_software_id_field(0, AgISOVirtualTerminalApplication::getApplicationBuildInfo());
+#ifdef AGISOSTACK_VERSION
+	diagnosticProtocol->set_software_id_field(1, "AgIsoStack++ " AGISOSTACK_VERSION);
+#endif
+	diagnosticProtocol->set_ecu_id_field(ECUIdentificationFields::PartNumber, ecuPartNumber.toStdString());
+	diagnosticProtocol->set_ecu_id_field(ECUIdentificationFields::SerialNumber, ecuSerialNumber.toStdString());
+	diagnosticProtocol->set_ecu_id_field(ECUIdentificationFields::Location, "Cab");
+	diagnosticProtocol->set_ecu_id_field(ECUIdentificationFields::Type, "Virtual Terminal");
+	diagnosticProtocol->set_ecu_id_field(ECUIdentificationFields::ManufacturerName, "Open-Agriculture");
+	diagnosticProtocol->set_ecu_id_field(ECUIdentificationFields::HardwareID, ecuHardwareId.toStdString());
+
+	// UT 1 is VT version 2, UT 2 is VT version 3 to 5, UT 3 is VT version 6
+	std::uint8_t generation = 2;
+	if (VTVersion::Version2OrOlder == vtSettings.version)
+	{
+		generation = 1;
+	}
+	else if (VTVersion::Version6 == vtSettings.version)
+	{
+		generation = 3;
+	}
+
+	auto &functionalities = diagnosticProtocol->ControlFunctionFunctionalitiesMessageInterface;
+	functionalities.set_functionality_is_supported(Functionalities::UniversalTerminalServer, generation, true);
+	functionalities.set_minimum_control_function_option_state(isobus::ControlFunctionFunctionalities::MinimumControlFunctionOptions::SupportOfHeartbeatProducer, true);
 }
 
 void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> settings)
@@ -2115,6 +1546,8 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 	{
 		if (Identifier("LanguageCommand") == child.getType())
 		{
+			auto &languageCommandInterface = core.get_language_command_interface();
+
 			if (!child.getProperty("AreaUnits").isVoid())
 			{
 				languageCommandInterface.set_commanded_area_units(static_cast<isobus::LanguageCommandInterface::AreaUnits>(int(child.getProperty("AreaUnits"))));
@@ -2168,36 +1601,50 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 				languageCommandInterface.set_language_code(String(child.getProperty("LanguageCode").toString()).toStdString());
 			}
 		}
+		else if (Identifier("Identification") == child.getType())
+		{
+			// "*" and "#" are delimiters in the ISO 11783-12 messages
+			if (!child.getProperty("PartNumber").isVoid())
+			{
+				ecuPartNumber = child.getProperty("PartNumber").toString().removeCharacters("*#");
+			}
+			if (!child.getProperty("SerialNumber").isVoid())
+			{
+				ecuSerialNumber = child.getProperty("SerialNumber").toString().removeCharacters("*#");
+			}
+			if (!child.getProperty("HardwareID").isVoid())
+			{
+				ecuHardwareId = child.getProperty("HardwareID").toString().removeCharacters("*#");
+			}
+		}
 		else if (Identifier("Compatibility") == child.getType())
 		{
 			if (!child.getProperty("Version").isVoid())
 			{
-				versionToReport = get_version_from_setting(static_cast<std::uint8_t>(static_cast<int>(child.getProperty("Version"))));
+				vtSettings.version = get_version_from_setting(static_cast<std::uint8_t>(static_cast<int>(child.getProperty("Version"))));
 			}
 		}
 		else if (Identifier("Hardware") == child.getType())
 		{
 			if (!child.getProperty("SoftKeyDesignatorWidth").isVoid())
 			{
-				softKeyMaskDimensions.keyWidth = static_cast<std::uint16_t>(static_cast<int>(child.getProperty("SoftKeyDesignatorWidth")));
+				vtSettings.softKeys.keyWidth = static_cast<std::uint16_t>(static_cast<int>(child.getProperty("SoftKeyDesignatorWidth")));
 			}
 			if (!child.getProperty("SoftKeyDesignatorHeight").isVoid())
 			{
-				softKeyMaskDimensions.keyHeight = static_cast<std::uint16_t>(static_cast<int>(child.getProperty("SoftKeyDesignatorHeight")));
+				vtSettings.softKeys.keyHeight = static_cast<std::uint16_t>(static_cast<int>(child.getProperty("SoftKeyDesignatorHeight")));
 			}
 			if (!child.getProperty("SoftkeyColumnCount").isVoid())
 			{
-				softKeyMaskDimensions.columnCount = static_cast<std::uint16_t>(static_cast<int>(child.getProperty("SoftkeyColumnCount")));
+				vtSettings.softKeys.columnCount = std::max(1, static_cast<int>(child.getProperty("SoftkeyColumnCount")));
 			}
 			if (!child.getProperty("SoftkeyRowCount").isVoid())
 			{
-				softKeyMaskDimensions.rowCount = static_cast<std::uint16_t>(static_cast<int>(child.getProperty("SoftkeyRowCount")));
+				vtSettings.softKeys.rowCount = std::max(1, static_cast<int>(child.getProperty("SoftkeyRowCount")));
 			}
 			if (!child.getProperty("DataMaskRenderAreaSize").isVoid())
 			{
-				dataMaskRenderer.setSize(static_cast<std::uint16_t>(static_cast<int>(child.getProperty("DataMaskRenderAreaSize"))), static_cast<std::uint16_t>(static_cast<int>(child.getProperty("DataMaskRenderAreaSize"))));
-				softKeyMaskRenderer.setSize(softKeyMaskDimensions.total_width(),
-				                            static_cast<int>(child.getProperty("DataMaskRenderAreaSize")));
+				vtSettings.dataMaskSize = static_cast<std::uint16_t>(static_cast<int>(child.getProperty("DataMaskRenderAreaSize")));
 			}
 #ifdef JUCE_WINDOWS
 			if (!child.getProperty("TouCANSerial").isVoid())
@@ -2227,8 +1674,7 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 				isobus::CANStackLogger::warn("Socket CAN interface name not yet configured. Using default of \"can0\"");
 			}
 #endif
-			softKeyMaskRenderer.setTopLeftPosition(100 + dataMaskRenderer.getWidth(), 4 + juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight());
-			JuceManagedWorkingSetCache::set_softkey_mask_dimension_info(softKeyMaskDimensions);
+			JuceManagedWorkingSetCache::set_softkey_mask_dimension_info(vtSettings.softKeys);
 		}
 		else if (Identifier("Logging") == child.getType())
 		{
@@ -2255,11 +1701,11 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 
 			if (!child.getProperty("SaveIopBeforeParse").isVoid())
 			{
-				saveIopBeforeParse = static_cast<int>(child.getProperty("SaveIopBeforeParse")) != 0;
+				vtSettings.saveIopBeforeParse = static_cast<int>(child.getProperty("SaveIopBeforeParse")) != 0;
 			}
 			else
 			{
-				saveIopBeforeParse = false;
+				vtSettings.saveIopBeforeParse = false;
 			}
 		}
 		else if (Identifier("Window") == child.getType())
@@ -2272,12 +1718,6 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 			if (!child.getProperty("AutoStart").isVoid())
 			{
 				autostart = static_cast<bool>(static_cast<int>(child.getProperty("AutoStart")));
-
-				if (autostart)
-				{
-					start_can_interface();
-					isobus::CANStackLogger::info("AutoStart enabled. Starting CAN hardware interface.");
-				}
 			}
 
 			if (!child.getProperty("AlarmAckKey").isVoid())
@@ -2318,13 +1758,25 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 
 			if (!child.getProperty("ScalePoolsToDataMask").isVoid())
 			{
-				scalePoolsToDataMask = static_cast<bool>(static_cast<int>(child.getProperty("ScalePoolsToDataMask")));
+				vtSettings.scalePoolsToDataMask = static_cast<bool>(static_cast<int>(child.getProperty("ScalePoolsToDataMask")));
+			}
+
+			if (!child.getProperty("RestoreOnAlarm").isVoid())
+			{
+				restoreOnAlarm = static_cast<bool>(static_cast<int>(child.getProperty("RestoreOnAlarm")));
+			}
+
+			if ((!child.getProperty("CollapsedButtonX").isVoid()) && (!child.getProperty("CollapsedButtonY").isVoid()))
+			{
+				collapsedButtonPosition = juce::Point<int>(static_cast<int>(child.getProperty("CollapsedButtonX")), static_cast<int>(child.getProperty("CollapsedButtonY")));
 			}
 		}
 		index++;
 		child = settings->getChild(index);
 	}
 
+	// Older settings can hold fewer keys than the version needs
+	apply_soft_key_layout(vtSettings.softKeys.columnCount, vtSettings.softKeys.rowCount);
 	update_ack_button_visibility();
 
 	if (!autostart)
@@ -2358,9 +1810,9 @@ void ServerMainComponent::check_for_update(bool reportWhenUpToDate)
 		{
 			AlertWindow::showAsync(MessageBoxOptions()
 			                         .withIconType(MessageBoxIconType::WarningIcon)
-			                         .withTitle("Update Check Failed")
-			                         .withMessage("Could not start the update check.")
-			                         .withButton("OK", 1),
+			                         .withTitle(TRANS("Update Check Failed"))
+			                         .withMessage(TRANS("Could not start the update check."))
+			                         .withButton(TRANS("OK"), 1),
 			                       nullptr);
 		}
 	}
@@ -2389,16 +1841,16 @@ void ServerMainComponent::on_update_check_complete(const UpdateChecker::Result &
 		}
 
 		auto skipToggle = std::make_shared<IndentedToggleButton>();
-		skipToggle->toggle.setButtonText("Don't notify me about version " + result.latestVersion + " again");
+		skipToggle->toggle.setButtonText(TRANS("Don't notify me about version {version} again").replace("{version}", result.latestVersion));
 		skipToggle->setSize(360, 24);
 		skipToggle->toggle.setToggleState(updateIsSkipped, NotificationType::dontSendNotification);
 
-		auto *updateBox = new AlertWindow("Update Available",
-		                                  "Version " + result.latestVersion + " is available. You are running " + String(ProjectInfo::versionString) + ".",
+		auto *updateBox = new AlertWindow(TRANS("Update Available"),
+		                                  TRANS("Version {latest} is available. You are running {current}.").replace("{latest}", result.latestVersion).replace("{current}", ProjectInfo::versionString),
 		                                  MessageBoxIconType::InfoIcon);
 		updateBox->addCustomComponent(skipToggle.get());
-		updateBox->addButton("Download", 1, KeyPress(KeyPress::returnKey));
-		updateBox->addButton("Not Now", 0, KeyPress(KeyPress::escapeKey));
+		updateBox->addButton(TRANS("Download"), 1, KeyPress(KeyPress::returnKey));
+		updateBox->addButton(TRANS("Not Now"), 0, KeyPress(KeyPress::escapeKey));
 		updateBox->enterModalState(true,
 		                           ModalCallbackFunction::create([safeThis = Component::SafePointer<ServerMainComponent>(this), latestVersion = result.latestVersion, releaseUrl = result.releaseUrl, skipToggle](int choice) {
 			                           if (nullptr != safeThis.getComponent())
@@ -2428,9 +1880,9 @@ void ServerMainComponent::on_update_check_complete(const UpdateChecker::Result &
 		{
 			AlertWindow::showAsync(MessageBoxOptions()
 			                         .withIconType(MessageBoxIconType::InfoIcon)
-			                         .withTitle("No Updates Available")
-			                         .withMessage("You are running the latest version, " + String(ProjectInfo::versionString) + ".")
-			                         .withButton("OK", 1),
+			                         .withTitle(TRANS("No Updates Available"))
+			                         .withMessage(TRANS("You are running the latest version, {current}.").replace("{current}", ProjectInfo::versionString))
+			                         .withButton(TRANS("OK"), 1),
 			                       nullptr);
 		}
 	}
@@ -2449,9 +1901,9 @@ void ServerMainComponent::on_update_check_complete(const UpdateChecker::Result &
 		{
 			AlertWindow::showAsync(MessageBoxOptions()
 			                         .withIconType(MessageBoxIconType::WarningIcon)
-			                         .withTitle("Update Check Failed")
-			                         .withMessage("Could not reach GitHub to check for a newer version.")
-			                         .withButton("OK", 1),
+			                         .withTitle(TRANS("Update Check Failed"))
+			                         .withMessage(TRANS("Could not reach GitHub to check for a newer version."))
+			                         .withButton(TRANS("OK"), 1),
 			                       nullptr);
 		}
 	}
@@ -2482,6 +1934,7 @@ void ServerMainComponent::save_settings()
 		ValueTree hardwareSettings("Hardware");
 		ValueTree loggingSettings("Logging");
 		ValueTree controlSettings("Control");
+		ValueTree identificationSettings("Identification");
 
 		std::uint32_t hardwareDriverIndex = 0xFFFFFFFF;
 
@@ -2493,6 +1946,8 @@ void ServerMainComponent::save_settings()
 				break;
 			}
 		}
+
+		auto &languageCommandInterface = core.get_language_command_interface();
 
 		languageCommandSettings.setProperty("AreaUnits", static_cast<int>(languageCommandInterface.get_commanded_area_units()), nullptr);
 		languageCommandSettings.setProperty("DateFormat", static_cast<int>(languageCommandInterface.get_commanded_date_format()), nullptr);
@@ -2507,13 +1962,13 @@ void ServerMainComponent::save_settings()
 		languageCommandSettings.setProperty("VolumeUnits", static_cast<int>(languageCommandInterface.get_commanded_volume_units()), nullptr);
 		languageCommandSettings.setProperty("CountryCode", String(languageCommandInterface.get_country_code()), nullptr);
 		languageCommandSettings.setProperty("LanguageCode", String(languageCommandInterface.get_language_code()), nullptr);
-		compatibilitySettings.setProperty("Version", get_vt_version_byte(versionToReport), nullptr);
-		hardwareSettings.setProperty("DataMaskRenderAreaSize", dataMaskRenderer.getWidth(), nullptr);
+		compatibilitySettings.setProperty("Version", core.get_vt_version_byte(vtSettings.version), nullptr);
+		hardwareSettings.setProperty("DataMaskRenderAreaSize", core.get_data_mask_area_size_x_pixels(), nullptr);
 		hardwareSettings.setProperty("VT_Number", vtNumber, nullptr);
-		hardwareSettings.setProperty("SoftKeyDesignatorWidth", softKeyMaskDimensions.keyWidth, nullptr);
-		hardwareSettings.setProperty("SoftKeyDesignatorHeight", softKeyMaskDimensions.keyHeight, nullptr);
-		hardwareSettings.setProperty("SoftkeyColumnCount", softKeyMaskDimensions.columnCount, nullptr);
-		hardwareSettings.setProperty("SoftkeyRowCount", softKeyMaskDimensions.rowCount, nullptr);
+		hardwareSettings.setProperty("SoftKeyDesignatorWidth", vtSettings.softKeys.keyWidth, nullptr);
+		hardwareSettings.setProperty("SoftKeyDesignatorHeight", vtSettings.softKeys.keyHeight, nullptr);
+		hardwareSettings.setProperty("SoftkeyColumnCount", vtSettings.softKeys.columnCount, nullptr);
+		hardwareSettings.setProperty("SoftkeyRowCount", vtSettings.softKeys.rowCount, nullptr);
 
 #ifdef JUCE_WINDOWS
 		hardwareSettings.setProperty("TouCANSerial", static_cast<int>(std::static_pointer_cast<isobus::TouCANPlugin>(parentCANDrivers.at(2))->get_serial_number()), nullptr);
@@ -2528,22 +1983,33 @@ void ServerMainComponent::save_settings()
 		loggingSettings.setProperty("Level", static_cast<int>(isobus::CANStackLogger::get_log_level()), nullptr);
 		// The viewport, because setViewedComponent() makes the logger itself visible
 		loggingSettings.setProperty("Shown", static_cast<int>(loggerViewport.isVisible()), nullptr);
-		loggingSettings.setProperty("SaveIopBeforeParse", static_cast<int>(saveIopBeforeParse), nullptr);
+		loggingSettings.setProperty("SaveIopBeforeParse", static_cast<int>(vtSettings.saveIopBeforeParse), nullptr);
 		loggingSettings.setProperty("LogCANTraffic", static_cast<int>(ASCIILogFile::is_logging_enabled()), nullptr);
 		controlSettings.setProperty("AutoStart", autostart, nullptr);
 		controlSettings.setProperty("AlwaysOnTop", alwaysOnTop, nullptr);
+		controlSettings.setProperty("RestoreOnAlarm", restoreOnAlarm, nullptr);
+
+		if (collapsedButtonPosition.has_value())
+		{
+			controlSettings.setProperty("CollapsedButtonX", collapsedButtonPosition->x, nullptr);
+			controlSettings.setProperty("CollapsedButtonY", collapsedButtonPosition->y, nullptr);
+		}
 		controlSettings.setProperty("FitMasksToWindow", fitMasksToWindow, nullptr);
-		controlSettings.setProperty("ScalePoolsToDataMask", scalePoolsToDataMask, nullptr);
+		controlSettings.setProperty("ScalePoolsToDataMask", vtSettings.scalePoolsToDataMask, nullptr);
 		controlSettings.setProperty("AlarmAckKey", alarmAckKeyCode, nullptr);
 		controlSettings.setProperty("ShowAckButton", showAckButton, nullptr);
 		controlSettings.setProperty("CheckForUpdates", checkForUpdatesOnStartup, nullptr);
 		controlSettings.setProperty("LastUpdateCheck", lastUpdateCheck, nullptr);
 		controlSettings.setProperty("SkippedUpdateVersion", skippedUpdateVersion, nullptr);
+		identificationSettings.setProperty("PartNumber", ecuPartNumber, nullptr);
+		identificationSettings.setProperty("SerialNumber", ecuSerialNumber, nullptr);
+		identificationSettings.setProperty("HardwareID", ecuHardwareId, nullptr);
 		settings.appendChild(languageCommandSettings, nullptr);
 		settings.appendChild(compatibilitySettings, nullptr);
 		settings.appendChild(hardwareSettings, nullptr);
 		settings.appendChild(loggingSettings, nullptr);
 		settings.appendChild(controlSettings, nullptr);
+		settings.appendChild(identificationSettings, nullptr);
 
 		// An empty state means there is no window yet, and overwriting a good saved geometry
 		// with nothing would lose it.
@@ -2571,28 +2037,18 @@ void ServerMainComponent::save_settings()
 
 void ServerMainComponent::identify_vt()
 {
-	// first check if we have active alarm
-	for (auto &ws : managedWorkingSetList)
-	{
-		if (activeWorkingSetMasterAddress == ws->get_control_function()->get_address())
+	vtNumberComponent.setVtNumber(vtNumber);
+	vtNumberComponent.setVisible(true);
+	repaint();
+	juce::Timer::callAfterDelay(3000, [safeThis = juce::Component::SafePointer<ServerMainComponent>(this)]() {
+		if (nullptr != safeThis)
 		{
-			auto activeMask = ws->get_object_by_id(std::static_pointer_cast<isobus::WorkingSet>(ws->get_working_set_object())->get_active_mask());
-			if (nullptr != activeMask && isobus::VirtualTerminalObjectType::AlarmMask == activeMask->get_object_type())
-			{
-				return;
-			}
+			safeThis->vtNumberComponent.setVisible(false);
 		}
-	}
-
-	juce::MessageManager::callAsync([this] {
-		vtNumberComponent.setVtNumber(vtNumber);
-		vtNumberComponent.setVisible(true);
-		repaint();
-		juce::Timer::callAfterDelay(3000, [this]() { vtNumberComponent.setVisible(false); });
 	});
 }
 
-void ServerMainComponent::screen_capture(std::uint8_t item, std::uint8_t path, std::shared_ptr<isobus::ControlFunction> requestor)
+ServerMainComponent::ScreenCaptureResult ServerMainComponent::screen_capture(std::uint8_t item, std::uint8_t path)
 {
 	File saveDir;
 	if (!screenCaptureDirArgument.empty())
@@ -2608,18 +2064,18 @@ void ServerMainComponent::screen_capture(std::uint8_t item, std::uint8_t path, s
 	bool ok = true;
 	std::uint8_t error = 0;
 
-	if (static_cast<isobus::VirtualTerminalServer::ScreenCaptureItem>(item) != isobus::VirtualTerminalServer::ScreenCaptureItem::ScreenImage)
+	if (static_cast<VTCore::ScreenCaptureItem>(item) != VTCore::ScreenCaptureItem::ScreenImage)
 	{
 		LOG_WARNING("[VT Server]: Only the 'Screen Image' (0) screen capture item is supported");
 		ok = false;
-		error |= static_cast<std::uint8_t>(isobus::VirtualTerminalServer::ScreenCaptureResponseErrorBit::UnsupportedItemRequest);
+		error |= static_cast<std::uint8_t>(VTCore::ScreenCaptureResponseErrorBit::UnsupportedItemRequest);
 	}
 
-	if (static_cast<isobus::VirtualTerminalServer::ScreenCapturePath>(path) != isobus::VirtualTerminalServer::ScreenCapturePath::VT_StorageOrRemovableMedia)
+	if (static_cast<VTCore::ScreenCapturePath>(path) != VTCore::ScreenCapturePath::VT_StorageOrRemovableMedia)
 	{
 		LOG_WARNING("[VT Server]: Only 'VT accessible storage/removable media' (1) screen capture path is supported");
 		ok = false;
-		error |= static_cast<std::uint8_t>(isobus::VirtualTerminalServer::ScreenCaptureResponseErrorBit::UnsupportedPathRequest);
+		error |= static_cast<std::uint8_t>(VTCore::ScreenCaptureResponseErrorBit::UnsupportedPathRequest);
 	}
 
 	if (!saveDir.exists())
@@ -2628,7 +2084,7 @@ void ServerMainComponent::screen_capture(std::uint8_t item, std::uint8_t path, s
 		{
 			LOG_ERROR("[VT Server]: Failed to create screen capture directory: %s", saveDir.getFullPathName().toStdString().c_str());
 			ok = false;
-			error |= static_cast<std::uint8_t>(isobus::VirtualTerminalServer::ScreenCaptureResponseErrorBit::RemovableMediaUnavailable);
+			error |= static_cast<std::uint8_t>(VTCore::ScreenCaptureResponseErrorBit::RemovableMediaUnavailable);
 		}
 	}
 
@@ -2636,13 +2092,12 @@ void ServerMainComponent::screen_capture(std::uint8_t item, std::uint8_t path, s
 	{
 		LOG_ERROR("[VT Server]: The screen capture path is not a directory: %s", saveDir.getFullPathName().toStdString().c_str());
 		ok = false;
-		error |= static_cast<std::uint8_t>(isobus::VirtualTerminalServer::ScreenCaptureResponseErrorBit::RemovableMediaUnavailable);
+		error |= static_cast<std::uint8_t>(VTCore::ScreenCaptureResponseErrorBit::RemovableMediaUnavailable);
 	}
 
 	if (!ok)
 	{
-		send_capture_screen_response(item, path, error, 0, requestor);
-		return;
+		return { error, 0 };
 	}
 
 	File saveFile;
@@ -2661,17 +2116,11 @@ void ServerMainComponent::screen_capture(std::uint8_t item, std::uint8_t path, s
 
 	if (saveFileIndex >= 99999)
 	{
-		error = static_cast<std::uint8_t>(isobus::VirtualTerminalServer::ScreenCaptureResponseErrorBit::RemovableMediaUnavailable);
-		send_capture_screen_response(item, path, error, 0, requestor);
-		return;
+		error = static_cast<std::uint8_t>(VTCore::ScreenCaptureResponseErrorBit::RemovableMediaUnavailable);
+		return { error, 0 };
 	}
 
-	Image image(Image::PixelFormat::ARGB, dataMaskRenderer.getWidth() + softKeyMaskRenderer.getWidth(), dataMaskRenderer.getHeight(), true);
-	Graphics g(image);
-	paint(g);
-	juce::AffineTransform t;
-	g.addTransform(t.translated(-dataMaskRenderer.getX(), -dataMaskRenderer.getY()));
-	paintEntireComponent(g, false);
+	const auto image = screen.capture_masks();
 
 	PNGImageFormat pngFormat;
 	std::unique_ptr<FileOutputStream> stream(saveFile.createOutputStream());
@@ -2685,19 +2134,14 @@ void ServerMainComponent::screen_capture(std::uint8_t item, std::uint8_t path, s
 		ok = false;
 	}
 
-	error = ok ? 0 : static_cast<std::uint8_t>(isobus::VirtualTerminalServer::ScreenCaptureResponseErrorBit::AnyOtherError);
-	send_capture_screen_response(item, path, error, saveFileIndex, requestor);
+	error = ok ? 0 : static_cast<std::uint8_t>(VTCore::ScreenCaptureResponseErrorBit::AnyOtherError);
+	return { error, static_cast<std::uint16_t>(saveFileIndex) };
 }
 
 int ServerMainComponent::minimum_height() const
 {
 	// Both areas are drawn at the data mask's height; soft key rows past it are clipped anyway
-	return juce::roundToInt(get_data_mask_area_size_y_pixels() * display_scale());
-}
-
-bool ServerMainComponent::get_scale_pools_to_data_mask() const
-{
-	return scalePoolsToDataMask;
+	return juce::roundToInt(core.get_data_mask_area_size_y_pixels() * display_scale());
 }
 
 double ServerMainComponent::display_scale() const
@@ -2708,8 +2152,8 @@ double ServerMainComponent::display_scale() const
 	}
 
 	// The picker's floored scale is not part of the fit, so in a tiny window it may be slightly wider than assumed
-	const int isoWidth = get_data_mask_area_size_x_pixels() + softKeyMaskDimensions.total_width();
-	const int isoHeight = get_data_mask_area_size_y_pixels();
+	const int isoWidth = core.get_data_mask_area_size_x_pixels() + vtSettings.softKeys.total_width();
+	const int isoHeight = core.get_data_mask_area_size_y_pixels();
 
 	if ((isoWidth <= 0) || (isoHeight <= 0) || (getWidth() <= 0) || (getHeight() <= 0))
 	{
@@ -2744,9 +2188,9 @@ void ServerMainComponent::apply_window_size_limits()
 	const double maskScale = fitMasksToWindow ? MINIMUM_DISPLAY_SCALE : 1.0;
 	const double pickerScale = fitMasksToWindow ? MINIMUM_WORKING_SET_SELECTOR_SCALE : 1.0;
 	const int minimumWidth = juce::roundToInt(WorkingSetSelectorComponent::WIDTH * pickerScale) +
-	  juce::roundToInt((get_data_mask_area_size_x_pixels() + softKeyMaskDimensions.total_width()) * maskScale);
+	  juce::roundToInt((core.get_data_mask_area_size_x_pixels() + vtSettings.softKeys.total_width()) * maskScale);
 	const int minimumHeight = juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight() +
-	  juce::roundToInt(get_data_mask_area_size_y_pixels() * maskScale);
+	  juce::roundToInt(core.get_data_mask_area_size_y_pixels() * maskScale);
 
 	// The limits apply to the whole window, including a native title bar and borders
 	juce::BorderSize<int> frame;
@@ -2766,24 +2210,9 @@ double ServerMainComponent::working_set_selector_scale() const
 	return juce::jmax(MINIMUM_WORKING_SET_SELECTOR_SCALE, display_scale());
 }
 
-void ServerMainComponent::release_text_input_focus()
-{
-	juce::Component::unfocusAllComponents();
-
-#if JUCE_WINDOWS
-	// Declared here rather than pulling in windows.h, which does not mix well with the JUCE
-	// headers. DestroyCaret works on the calling thread's caret and harmlessly reports failure
-	// when there is none.
-	DestroyCaret();
-#endif
-}
-
 void ServerMainComponent::clear_iso_data()
 {
-	File isoDirectory(getAppDataDir() +
-	                  File::getSeparatorString() +
-	                  ISO_DATA_PATH +
-	                  File::getSeparatorString());
+	File isoDirectory(juce::String(core.get_iso_data_directory().u8string()));
 
 	if (isoDirectory.exists() && isoDirectory.isDirectory())
 	{
