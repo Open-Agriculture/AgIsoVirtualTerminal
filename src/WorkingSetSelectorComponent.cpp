@@ -136,11 +136,15 @@ void WorkingSetSelectorComponent::redraw(const std::shared_ptr<isobus::VirtualTe
 	{
 		auto &child = children.at(i);
 
-		// A working set without a pool, such as after Delete Object Pool, keeps an empty slot
-		if ((workingSet == child.workingSet) && !child.childComponents.empty())
+		if (workingSet == child.workingSet)
 		{
-			child.childComponents.clear();
-			child.childComponents.push_back(getWorkingSetChildComponent(child.workingSet, static_cast<int>(i)));
+			// A working set without a pool, such as after Delete Object Pool, keeps an empty slot
+			if (!child.childComponents.empty())
+			{
+				child.childComponents.clear();
+				child.childComponents.push_back(getWorkingSetChildComponent(child.workingSet, static_cast<int>(i)));
+			}
+			break;
 		}
 	}
 	repaint();
