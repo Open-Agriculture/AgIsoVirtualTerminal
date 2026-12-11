@@ -51,6 +51,11 @@ private:
 	/// @returns The adapter, not set for the driver's default
 	SavedCANAdapter adapter_for_item(int itemID) const;
 
+	/// @brief Returns the text that shows an adapter in the list, with its serial when another listed adapter reads the same
+	/// @param[in] device The adapter to show
+	/// @returns The text to show
+	String adapter_label(const isobus::CANDeviceInfo &device) const;
+
 	/// @brief Applies and saves the selected driver and adapter, then closes the dialog
 	void apply_selection();
 

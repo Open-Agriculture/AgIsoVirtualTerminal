@@ -125,6 +125,35 @@ TEST_F(CANAdapterMatchTests, APickedDeviceIsSavedWithAllItsFields)
 	EXPECT_EQ(SavedCANAdapter::MatchBy::Name, make_saved_can_adapter(device("81", "PCAN-USB/1"), SavedCANAdapter::MatchBy::Name).matchBy);
 }
 
+TEST_F(CANAdapterMatchTests, TheSerialIsShownOnlyWhenTwoAdaptersReadTheSame)
+{
+	// Two candleLight adapters of the same model, and a third of another model
+	isobus::CANDeviceInfo first = device("0", "004100405946570A20393630");
+	isobus::CANDeviceInfo second = device("1", "002100445946570F20393630");
+	isobus::CANDeviceInfo other = device("2", "OTHER");
+	first.description = "candleLight USB to CAN adapter";
+	second.description = "candleLight USB to CAN adapter";
+	const std::vector<isobus::CANDeviceInfo> devices = { first, second, other };
+
+	EXPECT_EQ("candleLight USB to CAN adapter", can_adapter_text(first));
+	isobus::CANDeviceInfo unnamed = device("7", "");
+	unnamed.description.clear();
+	EXPECT_EQ("7", can_adapter_text(unnamed));
+	EXPECT_TRUE(can_adapter_needs_serial(devices, first));
+	EXPECT_TRUE(can_adapter_needs_serial(devices, second));
+	EXPECT_FALSE(can_adapter_needs_serial(devices, other));
+
+	// Alone in the list, an adapter is shown without its serial
+	EXPECT_FALSE(can_adapter_needs_serial({ first, other }, first));
+
+	// A saved adapter that isn't listed shows its serial when a listed one of the same model reads the same
+	EXPECT_TRUE(can_adapter_needs_serial({ second, other }, first));
+
+	// Without a serial there's nothing to show
+	first.serial.clear();
+	EXPECT_FALSE(can_adapter_needs_serial(devices, first));
+}
+
 TEST_F(CANAdapterMatchTests, APickIsFoundAgainAfterTheChannelsAreRenumbered)
 {
 	// Picked in the dialog, then a second Kvaser is plugged in before Refresh and takes the picked channel number

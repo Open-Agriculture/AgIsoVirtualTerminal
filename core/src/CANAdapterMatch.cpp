@@ -69,3 +69,29 @@ SavedCANAdapter make_saved_can_adapter(const isobus::CANDeviceInfo &device, Save
 	adapter.matchBy = matchBy;
 	return adapter;
 }
+
+std::string can_adapter_text(const isobus::CANDeviceInfo &device)
+{
+	return device.description.empty() ? device.name : device.description;
+}
+
+bool can_adapter_needs_serial(const std::vector<isobus::CANDeviceInfo> &devices, const isobus::CANDeviceInfo &device)
+{
+	if (device.serial.empty())
+	{
+		return false;
+	}
+
+	const std::string text = can_adapter_text(device);
+
+	for (const isobus::CANDeviceInfo &other : devices)
+	{
+		const bool sameAdapter = (other.name == device.name) && (other.serial == device.serial);
+
+		if ((!sameAdapter) && (can_adapter_text(other) == text))
+		{
+			return true;
+		}
+	}
+	return false;
+}

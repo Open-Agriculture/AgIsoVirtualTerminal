@@ -186,6 +186,17 @@ String ConfigureHardwareComponent::supported_drivers()
 	return drivers.joinIntoString(", ");
 }
 
+String ConfigureHardwareComponent::adapter_label(const isobus::CANDeviceInfo &device) const
+{
+	const String text(can_adapter_text(device));
+
+	if (can_adapter_needs_serial(listedAdapters, device))
+	{
+		return TRANS("{adapter} (S/N {serial})").replace("{adapter}", text).replace("{serial}", String(device.serial));
+	}
+	return text;
+}
+
 SavedCANAdapter ConfigureHardwareComponent::adapter_for_item(int itemID) const
 {
 	if (MISSING_ADAPTER_ITEM_ID == itemID)
@@ -235,7 +246,7 @@ void ConfigureHardwareComponent::update_adapter_list()
 	for (std::size_t i = 0; i < listedAdapters.size(); i++)
 	{
 		const isobus::CANDeviceInfo &device = listedAdapters.at(i);
-		String text = device.description.empty() ? String(device.name) : String(device.description);
+		String text = adapter_label(device);
 
 		if (device.isVirtual && !text.containsIgnoreCase("virtual"))
 		{
@@ -299,7 +310,11 @@ void ConfigureHardwareComponent::update_adapter_list()
 		else
 		{
 			// The pick stays selectable when it can't be confirmed, so the choice isn't lost and Start can say why it fails
-			const String wantedText = wanted.description.empty() ? String(wanted.name) : String(wanted.description);
+			isobus::CANDeviceInfo wantedDevice;
+			wantedDevice.name = wanted.name;
+			wantedDevice.serial = wanted.serial;
+			wantedDevice.description = wanted.description;
+			const String wantedText = adapter_label(wantedDevice);
 			const String label = (CANAdapterMatchResult::Ambiguous == result) ? TRANS("{adapter} (several adapters match)") : TRANS("{adapter} (not connected)");
 			missingAdapter = wanted;
 			adapterSelector.addItem(label.replace("{adapter}", wantedText), MISSING_ADAPTER_ITEM_ID);

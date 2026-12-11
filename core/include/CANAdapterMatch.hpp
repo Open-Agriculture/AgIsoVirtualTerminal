@@ -61,4 +61,17 @@ CANAdapterMatchResult find_saved_can_adapter(const std::vector<isobus::CANDevice
 /// @returns The adapter to save
 SavedCANAdapter make_saved_can_adapter(const isobus::CANDeviceInfo &device, SavedCANAdapter::MatchBy matchBy);
 
+/// @brief Returns the text that shows an adapter in the list: its `description`, or its `name` if it has none
+/// @param[in] device The adapter to show
+/// @returns The text to show
+std::string can_adapter_text(const isobus::CANDeviceInfo &device);
+
+/// @brief Returns if an adapter's serial must be shown to tell it from another listed adapter
+/// @details This is the case when another listed adapter, not the same one, would be shown with the same text,
+/// like two candleLight adapters or two Kvasers of the same model. An adapter without a serial never needs it.
+/// @param[in] devices The adapters the driver lists now
+/// @param[in] device The adapter to show, which may be one of `devices` or a saved adapter that isn't listed
+/// @returns `true` if the serial must be shown
+bool can_adapter_needs_serial(const std::vector<isobus::CANDeviceInfo> &devices, const isobus::CANDeviceInfo &device);
+
 #endif // CAN_ADAPTER_MATCH_HPP
