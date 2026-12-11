@@ -166,7 +166,8 @@ set(AGISOVT_APP_SOURCES
     "src/IndentedToggleButton.cpp"
     "src/VT_NumberComponent.cpp"
     "src/UILanguage.cpp"
-    "src/CollapsedButton.cpp")
+    "src/CollapsedButton.cpp"
+    "src/TouchLookAndFeel.cpp")
 target_sources(
   AgISOVirtualTerminal PRIVATE src/Main.cpp ${AGISOVT_RENDER_SOURCES}
                                ${AGISOVT_APP_SOURCES})
