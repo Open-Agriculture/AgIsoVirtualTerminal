@@ -1,34 +1,49 @@
 //================================================================================================
-/// @file DataMaskRenderArea.hpp
+/// @file DataMaskRenderAreaComponent.hpp
 ///
 /// @brief A component to hold all the data mask render components.
 /// @author Adrian Del Grosso
 ///
 /// @copyright 2023 Adrian Del Grosso
 //================================================================================================
+
 #ifndef DATA_MASK_RENDER_AREA_COMPONENT_HPP
 #define DATA_MASK_RENDER_AREA_COMPONENT_HPP
 
 #include "isobus/isobus/isobus_virtual_terminal_objects.hpp"
 #include "isobus/isobus/isobus_virtual_terminal_server_managed_working_set.hpp"
 
+#include "NumericKeypadComponent.hpp"
+#include "TouchInputListMenu.hpp"
+
 #include "JuceHeader.h"
 
-class ServerMainComponent;
+#include <vector>
+
+class VTCore;
 
 class DataMaskRenderAreaComponent : public Component
 {
 public:
-	DataMaskRenderAreaComponent(ServerMainComponent &parentServer);
+	DataMaskRenderAreaComponent(VTCore &parentServer);
 
-	void on_change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
+	void on_change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced = false);
 
 	void on_working_set_disconnect(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
 
+	std::uint16_t abort_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
+
+	void close_replaced_input_dialog(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
+
 	void paint(Graphics &g) override;
+
+	// Shows which object has focus
+	void paintOverChildren(Graphics &g) override;
 
 	// Used to calculate button press events
 	void mouseDown(const MouseEvent &event) override;
+
+	void mouseDrag(const MouseEvent &event) override;
 
 	// Used to calculate button release events
 	void mouseUp(const MouseEvent &event) override;
@@ -37,12 +52,22 @@ public:
 
 	void set_has_started(bool started);
 
+	/// @brief Gives up the keyboard focus and destroys the text caret which goes with it.
+	/// @details Windows shows its touch keyboard whenever the thread owns a caret. JUCE creates
+	/// one when a text field takes the focus, and destroys it when the focus goes away, but that
+	/// clean up is deferred to an asynchronous callback and only runs while the field's window
+	/// still has a peer. A dialog which is closed and destroyed before that callback runs
+	/// therefore leaves the caret behind, and a caret belongs to the thread rather than to a
+	/// window, so the touch keyboard then appears on any tap anywhere in the program until it is
+	/// restarted. Call this whenever a dialog holding a text field goes away.
+	static void release_text_input_focus();
+
 private:
-	class InputNumberListener : public Slider::Listener
+	/// @brief Holds the object being edited and the value the keypad produced for it
+	class InputNumberListener
 	{
 	public:
 		InputNumberListener() = default;
-		void sliderValueChanged(Slider *slider) override;
 
 		std::uint32_t get_last_value() const;
 		void set_last_value(std::uint32_t value);
@@ -55,19 +80,43 @@ private:
 		std::uint32_t lastValue = 0;
 	};
 
-	std::shared_ptr<isobus::VTObject> getClickedChildRecursive(std::shared_ptr<isobus::VTObject> object, int x, int y);
+	int to_pool_coordinate(float renderedCoordinate) const;
+
+	void begin_open_input(std::shared_ptr<isobus::VTObject> object);
+	bool end_open_input();
+	void close_input_dialogs();
+	void close_input_modals();
+	void follow_open_input_list();
+	std::unique_ptr<TouchInputListMenu> build_input_list_menu(const std::shared_ptr<isobus::InputList> &list, juce::Rectangle<int> fieldBounds);
+	void show_input_list_menu(std::unique_ptr<TouchInputListMenu> menu, std::shared_ptr<isobus::InputList> list, juce::Rectangle<int> fieldBounds);
+	void end_input_list(const std::shared_ptr<isobus::InputList> &list, const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, int selectedId);
+	void process_input_macro(std::shared_ptr<isobus::VTObject> input, isobus::EventID macroEvent, std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
+
+	std::shared_ptr<isobus::VTObject> getClickedChildRecursive(std::shared_ptr<isobus::VTObject> object, int x, int y, std::vector<std::uint16_t> path = {});
 	static bool objectCanBeClicked(std::shared_ptr<isobus::VTObject> object);
 	static bool isClickWithinBounds(int clickXRelative, int clickYRelative, int objectX, int objectY, int objectWidth, int objectHeight);
 
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> parentWorkingSet;
-	std::unique_ptr<AlertWindow> inputListModal;
+	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> openInputWorkingSet; ///< Cleared when the VT closes the dialog, so its callback sends nothing
+	std::shared_ptr<isobus::VTObject> openInputObject;
+	std::unique_ptr<TouchInputListMenu> inputListMenu; ///< The touch input list drop down, while it is showing
+	std::shared_ptr<isobus::InputList> inputListObject; ///< The list the drop down is open for
+	std::vector<std::uint16_t> inputListItemIDs; ///< The list's items when the drop down was built
+	int inputListSelectedItemID = 0; ///< The drop down item that shows the list's value
+	juce::Rectangle<int> inputListFieldBounds; ///< Where the list's field was on the screen when the drop down opened
 	std::unique_ptr<AlertWindow> inputNumberModal;
 	std::unique_ptr<AlertWindow> inputStringModal;
-	std::unique_ptr<Slider> inputNumberSlider;
+	std::unique_ptr<NumericKeypadComponent> inputNumberKeypad;
 	std::vector<std::shared_ptr<Component>> childComponents;
-	std::vector<std::shared_ptr<Component>> currentModalComponentCache;
-	ServerMainComponent &ownerServer;
+	VTCore &ownerServer;
 	InputNumberListener inputNumberListener;
+	std::shared_ptr<isobus::WorkingSet> measuredWorkingSetObject;
+	int medianMaskExtent = 0;
+	int designedMaskSize = 0;
+	std::uint16_t activeMaskID = isobus::NULL_OBJECT_ID;
+	std::uint16_t pressedButtonID = isobus::NULL_OBJECT_ID;
+	juce::Point<int> pressedButtonPoint; ///< Where the press landed, in pool coordinates
+	bool pressCancelled = false; ///< This touch's press was released early, so lifting it does nothing
 	bool needToRepaintActiveArea = false;
 	bool hasStarted = false;
 

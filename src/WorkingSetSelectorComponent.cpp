@@ -4,38 +4,10 @@
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
 #include "WorkingSetSelectorComponent.hpp"
+#include "DesignatorFit.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
-#include "ServerMainComponent.hpp"
+#include "VTCore.hpp"
 #include "WorkingSetLoadingIndicatorComponent.hpp"
-#include "isobus/utility/system_timing.hpp"
-
-// Clients author designators against whatever soft key size they assume, which across real pools runs from
-// 28x26 up to 240x192, so the designator is scaled to fit the button rather than clipped to it. getUnion
-// ignores empty rectangles, so children that resolved to nothing drop out of the measurement on their own.
-static void fit_designator_to_button(juce::Component &designator, juce::Rectangle<int> button)
-{
-	auto children = designator.getChildren();
-	juce::Rectangle<int> drawnArea;
-
-	for (auto *child : children)
-	{
-		drawnArea = drawnArea.getUnion(child->getBounds());
-	}
-
-	if (drawnArea.isEmpty())
-	{
-		// nothing to measure, so leave the component at the button-sized bounds it was built with
-		return;
-	}
-
-	for (auto *child : children)
-	{
-		child->setTopLeftPosition(child->getPosition() - drawnArea.getPosition());
-	}
-	designator.setSize(drawnArea.getWidth(), drawnArea.getHeight());
-	designator.setTransform(juce::RectanglePlacement(juce::RectanglePlacement::centred)
-	                          .getTransformToFit(designator.getBounds().toFloat(), button.toFloat()));
-}
 
 WorkingSetSelectorComponent::AckButton::AckButton() :
   juce::TextButton("ACK")
@@ -65,11 +37,13 @@ void WorkingSetSelectorComponent::AckButton::paintButton(juce::Graphics &g, bool
 	g.drawText(getButtonText(), textBounds, juce::Justification::centred, false);
 }
 
-WorkingSetSelectorComponent::WorkingSetSelectorComponent(ServerMainComponent &server) :
+WorkingSetSelectorComponent::WorkingSetSelectorComponent(VTCore &server) :
   parentServer(server)
 {
 	setOpaque(false);
-	setBounds(0, 0, WIDTH, server.minimum_height());
+
+	// The server is not fully constructed yet, so it sets the real bounds when it lays itself out
+	setSize(WIDTH, 0);
 	ackButton.onStateChange = [this]() {
 		const auto isPressed = ackButton.isDown();
 		if (ackButtonPressed != isPressed)
@@ -82,7 +56,7 @@ WorkingSetSelectorComponent::WorkingSetSelectorComponent(ServerMainComponent &se
 	ackButton.setVisible(false);
 }
 
-void WorkingSetSelectorComponent::update_drawn_working_sets(std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &managedWorkingSetList)
+void WorkingSetSelectorComponent::update_drawn_working_sets(const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &managedWorkingSetList)
 {
 	children.clear();
 
@@ -90,11 +64,8 @@ void WorkingSetSelectorComponent::update_drawn_working_sets(std::vector<std::sha
 	{
 		children.push_back({ managedWorkingSetList.at(i) });
 
-		if ((
-		      (isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined == managedWorkingSetList.at(i)->get_object_pool_processing_state()) ||
-		      managedWorkingSetList.at(i)->is_object_pool_transfer_in_progress()) &&
-		    (!isobus::SystemTiming::time_expired_ms(managedWorkingSetList.at(i)->get_working_set_maintenance_message_timestamp_ms(), 3000)) &&
-		    (!managedWorkingSetList.at(i)->is_deletion_requested()))
+		if ((nullptr != managedWorkingSetList.at(i)->get_working_set_object()) ||
+		    managedWorkingSetList.at(i)->is_object_pool_transfer_in_progress())
 		{
 			children.back().childComponents.push_back(getWorkingSetChildComponent(managedWorkingSetList.at(i), i));
 		}
@@ -129,8 +100,11 @@ void WorkingSetSelectorComponent::paint(Graphics &g)
 // component, so JUCE paints it after paint() and would cover the highlight's inner half
 void WorkingSetSelectorComponent::paintOverChildren(Graphics &g)
 {
-	auto activeWorkingSet = parentServer.get_active_working_set();
+	paint_highlight(g, parentServer.get_active_working_set());
+}
 
+void WorkingSetSelectorComponent::paint_highlight(Graphics &g, const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &activeWorkingSet) const
+{
 	if ((nullptr == activeWorkingSet) || (nullptr == activeWorkingSet->get_control_function()))
 	{
 		return;
@@ -152,7 +126,7 @@ void WorkingSetSelectorComponent::paintOverChildren(Graphics &g)
 
 void WorkingSetSelectorComponent::resized()
 {
-	setBounds(0, 0, WIDTH, parentServer.minimum_height());
+	// The owner positions this column; setting bounds here used to move it over the menu bar
 	update_ack_button_bounds();
 }
 
@@ -161,8 +135,12 @@ void WorkingSetSelectorComponent::redraw()
 	int workingSetIndex = 0;
 	for (auto &workingSet : children)
 	{
-		workingSet.childComponents.clear();
-		workingSet.childComponents.push_back(getWorkingSetChildComponent(workingSet.workingSet, workingSetIndex));
+		// A working set without a pool, such as after Delete Object Pool, keeps an empty slot
+		if (!workingSet.childComponents.empty())
+		{
+			workingSet.childComponents.clear();
+			workingSet.childComponents.push_back(getWorkingSetChildComponent(workingSet.workingSet, workingSetIndex));
+		}
 		workingSetIndex++;
 	}
 	repaint();
@@ -173,8 +151,7 @@ void WorkingSetSelectorComponent::update_iop_load_indicators()
 {
 	for (auto &child : children)
 	{
-		if (child.workingSet->is_object_pool_transfer_in_progress() &&
-		    child.workingSet->get_object_pool_processing_state() == isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::None)
+		if (child.workingSet->is_object_pool_transfer_in_progress())
 		{
 			for (auto &subChild : child.childComponents)
 			{
@@ -222,7 +199,9 @@ std::shared_ptr<Component> WorkingSetSelectorComponent::getWorkingSetChildCompon
 	const auto bounds = button_bounds(workingSetIndex);
 
 	workingSetComponent->setTopLeftPosition(bounds.getPosition());
-	fit_designator_to_button(*workingSetComponent, bounds);
+	// Unlike a soft key, a working set designator is the only thing in its button, so artwork
+	// smaller than the button is enlarged to fill it.
+	fit_designator_to_button(*workingSetComponent, bounds, juce::RectanglePlacement::centred);
 	addAndMakeVisible(*workingSetComponent);
 	return workingSetComponent;
 }

@@ -1,8 +1,9 @@
-if(NOT TARGET isobus::isobus)
+set(CAN_STACK_GIT_TAG 1506a8e92c620dcc70c65ee49de924cbe60288a7)
+if(NOT TARGET isobus::Isobus)
   include(FetchContent)
   FetchContent_Declare(
     CAN_Stack
     GIT_REPOSITORY https://github.com/Open-Agriculture/AgIsoStack-plus-plus.git
-    GIT_TAG 0c5e3d2f264270f0a750cc3fdedaaa5861d71a59)
+    GIT_TAG ${CAN_STACK_GIT_TAG})
   FetchContent_MakeAvailable(CAN_Stack)
 endif()

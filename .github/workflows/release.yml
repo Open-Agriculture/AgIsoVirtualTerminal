@@ -1,0 +1,40 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  build:
+    name: Build
+    uses: ./.github/workflows/build.yml
+
+  release_upload:
+    name: Release Packages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Packages
+        uses: actions/download-artifact@v7
+      - name: Name Packages By Platform
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          name="AgIsoVT-${TAG}"
+          mv "Ubuntu deb package"/*.deb "$name-Ubuntu.deb"
+          for rpm in Fedora*/*.rpm; do
+            version="${rpm#Fedora }"
+            mv "$rpm" "$name-Fedora-${version%% *}.rpm"
+          done
+          mv "Linux AppImage"/*.AppImage "$name-Linux-x86_64.AppImage"
+          mv "Windows Installer"/*.exe "$name-Windows.exe"
+          mv "OSX dmg package"/*.dmg "$name-macOS.dmg"
+          mv "vt-render Windows"/vt-render.exe "vt-render-${TAG}-Windows.exe"
+      - name: Attach Packages To Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" *.exe *.dmg *.deb *.rpm *.AppImage --clobber
