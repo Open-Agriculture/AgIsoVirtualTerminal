@@ -131,6 +131,8 @@ private:
 	int designedMaskSize = 0;
 	std::uint16_t activeMaskID = isobus::NULL_OBJECT_ID;
 	std::uint16_t pressedButtonID = isobus::NULL_OBJECT_ID;
+	std::uint16_t firstInputID = isobus::NULL_OBJECT_ID; ///< The input framed while nothing has focus, with frameFirstInput
+	bool firstInputDismissed = false; ///< Something had focus on this mask, so its first input isn't framed again
 	juce::Point<int> pressedButtonPoint; ///< Where the press landed, in pool coordinates
 	bool pressCancelled = false; ///< This touch's press was released early, so lifting it does nothing
 	bool needToRepaintActiveArea = false;

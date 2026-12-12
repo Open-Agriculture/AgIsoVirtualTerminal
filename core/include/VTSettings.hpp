@@ -57,6 +57,7 @@ public:
 	SoftKeyMaskDimensions softKeys; ///< The soft key layout and key sizes
 	bool scalePoolsToDataMask = false; ///< Scale pools drawn for another data mask size to the reported one
 	bool saveIopBeforeParse = false; ///< Save each transferred object pool to debug.iop before it is parsed
+	bool frameFirstInput = false; ///< Frame the first input field of a shown data mask until something has focus
 };
 
 #endif // VT_SETTINGS_HPP
