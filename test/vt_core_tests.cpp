@@ -782,6 +782,21 @@ TEST_F(VTCoreBusTests, AnInputWithoutAnEditorIsOnlySelected)
 	EXPECT_EQ(5001, workingSet->get_object_open_for_input());
 }
 
+TEST_F(VTCoreBusTests, TheFirstEnabledInputFieldIsFoundInChildOrder)
+{
+	const auto workingSet = connect_client(0x48, INPUT_POOL);
+	ASSERT_NE(nullptr, workingSet);
+	EXPECT_EQ(5000, VTCore::find_first_input(workingSet, 1000));
+
+	// A disabled field is skipped
+	std::static_pointer_cast<isobus::InputList>(workingSet->get_object_by_id(5000))->set_option(isobus::InputList::Options::Enabled, false);
+	EXPECT_EQ(5001, VTCore::find_first_input(workingSet, 1000));
+
+	// Only a data mask has a first input field
+	EXPECT_EQ(isobus::NULL_OBJECT_ID, VTCore::find_first_input(workingSet, 5001));
+	EXPECT_EQ(isobus::NULL_OBJECT_ID, VTCore::find_first_input(workingSet, isobus::NULL_OBJECT_ID));
+}
+
 TEST_F(VTCoreBusTests, AnInputTheWorkingSetOnlySelectsIsNotOpened)
 {
 	const auto workingSet = connect_client(0x3B, INPUT_POOL);

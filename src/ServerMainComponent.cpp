@@ -482,6 +482,7 @@ void ServerMainComponent::getAllCommands(juce::Array<juce::CommandID> &allComman
 	allCommands.add(static_cast<int>(CommandIDs::RestoreOnAlarm));
 	allCommands.add(static_cast<int>(CommandIDs::FitMasksToWindow));
 	allCommands.add(static_cast<int>(CommandIDs::ScalePoolsToDataMask));
+	allCommands.add(static_cast<int>(CommandIDs::FrameFirstInput));
 #ifdef JUCE_WINDOWS
 	allCommands.add(static_cast<int>(CommandIDs::ConfigureCANHardware));
 #elif JUCE_LINUX
@@ -610,6 +611,12 @@ void ServerMainComponent::getCommandInfo(juce::CommandID commandID, ApplicationC
 		case CommandIDs::ScalePoolsToDataMask:
 		{
 			result.setInfo(TRANS("Scale pools to data mask size"), TRANS("Scales object pools drawn for another data mask size to the configured one, which can also enlarge a pool that leaves space on purpose"), "Control", vtSettings.scalePoolsToDataMask ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
+		}
+		break;
+
+		case CommandIDs::FrameFirstInput:
+		{
+			result.setInfo(TRANS("Frame the first input field"), TRANS("Frames the first input field of a shown mask until something has focus, for pools that draw their input fields like plain text"), "Control", vtSettings.frameFirstInput ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
 		}
 		break;
 
@@ -963,6 +970,16 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 		}
 		break;
 
+		case static_cast<int>(CommandIDs::FrameFirstInput):
+		{
+			vtSettings.frameFirstInput = !vtSettings.frameFirstInput;
+			screen.dataMaskRenderer.on_change_active_mask(core.get_active_working_set());
+			mCommandManager.commandStatusChanged();
+			save_settings();
+			retVal = true;
+		}
+		break;
+
 		default:
 			break;
 	}
@@ -989,6 +1006,7 @@ PopupMenu ServerMainComponent::getMenuForIndex(int index, const juce::String &)
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::RestoreOnAlarm));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::FitMasksToWindow));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::ScalePoolsToDataMask));
+			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::FrameFirstInput));
 		}
 		break;
 
@@ -1948,6 +1966,11 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 				vtSettings.scalePoolsToDataMask = static_cast<bool>(static_cast<int>(child.getProperty("ScalePoolsToDataMask")));
 			}
 
+			if (!child.getProperty("FrameFirstInput").isVoid())
+			{
+				vtSettings.frameFirstInput = static_cast<bool>(static_cast<int>(child.getProperty("FrameFirstInput")));
+			}
+
 			if (!child.getProperty("RestoreOnAlarm").isVoid())
 			{
 				restoreOnAlarm = static_cast<bool>(static_cast<int>(child.getProperty("RestoreOnAlarm")));
@@ -2192,6 +2215,7 @@ void ServerMainComponent::save_settings()
 		}
 		controlSettings.setProperty("FitMasksToWindow", fitMasksToWindow, nullptr);
 		controlSettings.setProperty("ScalePoolsToDataMask", vtSettings.scalePoolsToDataMask, nullptr);
+		controlSettings.setProperty("FrameFirstInput", vtSettings.frameFirstInput, nullptr);
 		controlSettings.setProperty("AlarmAckKey", alarmAckKeyCode, nullptr);
 		controlSettings.setProperty("ShowAckButton", showAckButton, nullptr);
 		controlSettings.setProperty("CheckForUpdates", checkForUpdatesOnStartup, nullptr);

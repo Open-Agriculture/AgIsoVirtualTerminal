@@ -720,6 +720,89 @@ void VTCore::on_focus_object_callback(std::shared_ptr<isobus::VirtualTerminalSer
 	window.post([this, affectedWorkingSet, objectID, openForInput]() { focus_object(affectedWorkingSet, objectID, openForInput); });
 }
 
+std::uint16_t VTCore::find_first_input(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, std::uint16_t maskID)
+{
+	const auto mask = (nullptr != workingSet) ? workingSet->get_object_by_id(maskID) : nullptr;
+	std::set<std::uint16_t> visited;
+
+	// Alarm masks are left alone
+	if ((nullptr == mask) || (isobus::VirtualTerminalObjectType::DataMask != mask->get_object_type()))
+	{
+		return isobus::NULL_OBJECT_ID;
+	}
+	visited.insert(maskID);
+	return find_first_child_input(workingSet, mask, visited);
+}
+
+std::uint16_t VTCore::find_first_input(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, std::uint16_t objectID, std::set<std::uint16_t> &visited)
+{
+	const auto object = ((isobus::NULL_OBJECT_ID != objectID) && visited.insert(objectID).second) ? workingSet->get_object_by_id(objectID) : nullptr;
+	bool isInput = false;
+	std::uint16_t retVal = isobus::NULL_OBJECT_ID;
+
+	if (nullptr == object)
+	{
+		return retVal;
+	}
+
+	switch (object->get_object_type())
+	{
+		case isobus::VirtualTerminalObjectType::InputBoolean:
+		{
+			isInput = std::static_pointer_cast<isobus::InputBoolean>(object)->get_enabled();
+		}
+		break;
+
+		case isobus::VirtualTerminalObjectType::InputString:
+		{
+			isInput = std::static_pointer_cast<isobus::InputString>(object)->get_enabled();
+		}
+		break;
+
+		case isobus::VirtualTerminalObjectType::InputNumber:
+		{
+			isInput = std::static_pointer_cast<isobus::InputNumber>(object)->get_option2(isobus::InputNumber::Options2::Enabled);
+		}
+		break;
+
+		case isobus::VirtualTerminalObjectType::InputList:
+		{
+			isInput = std::static_pointer_cast<isobus::InputList>(object)->get_option(isobus::InputList::Options::Enabled);
+		}
+		break;
+
+		case isobus::VirtualTerminalObjectType::Container:
+		{
+			if (!std::static_pointer_cast<isobus::Container>(object)->get_hidden())
+			{
+				retVal = find_first_child_input(workingSet, object, visited);
+			}
+		}
+		break;
+
+		case isobus::VirtualTerminalObjectType::ObjectPointer:
+		{
+			retVal = find_first_input(workingSet, std::static_pointer_cast<isobus::ObjectPointer>(object)->get_value(), visited);
+		}
+		break;
+
+		default:
+			break; // Buttons already look tappable, and other objects hold no input fields
+	}
+	return isInput ? objectID : retVal;
+}
+
+std::uint16_t VTCore::find_first_child_input(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, const std::shared_ptr<isobus::VTObject> &object, std::set<std::uint16_t> &visited)
+{
+	std::uint16_t retVal = isobus::NULL_OBJECT_ID;
+
+	for (std::uint16_t i = 0; (i < object->get_number_children()) && (isobus::NULL_OBJECT_ID == retVal); i++)
+	{
+		retVal = find_first_input(workingSet, object->get_child_id(i), visited);
+	}
+	return retVal;
+}
+
 bool VTCore::can_open_input(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, std::uint16_t objectID) const
 {
 	// Only the shown working set's inputs have an editor, and an Input Boolean has none
