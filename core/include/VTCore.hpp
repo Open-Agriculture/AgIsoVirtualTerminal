@@ -251,6 +251,18 @@ private:
 	/// @param[in] newSoftKeyMask The new soft key mask
 	void change_active_softkey_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t mask, std::uint16_t newSoftKeyMask);
 
+	/// @brief Called when a working set selects an object, defers the display change to after the command
+	/// @param[in] affectedWorkingSet The working set that sent Select Input Object
+	/// @param[in] objectID The selected object, or NULL_OBJECT_ID to remove the focus
+	/// @param[in] openForInput True when the object has to be opened for input
+	void on_focus_object_callback(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t objectID, bool openForInput);
+
+	/// @brief Shows the new focus, and opens the object when asked. Runs on the window's thread.
+	/// @param[in] affectedWorkingSet The working set that sent Select Input Object
+	/// @param[in] objectID The selected object, or NULL_OBJECT_ID to remove the focus
+	/// @param[in] openForInput True when the object has to be opened for input
+	void focus_object(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t objectID, bool openForInput);
+
 	bool can_show_alarm(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const;
 	void record_alarm_activation(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, std::uint16_t mask);
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> get_highest_priority_alarm_working_set() const;

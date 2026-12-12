@@ -113,6 +113,10 @@ public:
 	{
 	}
 
+	void open_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>, std::uint16_t) override
+	{
+	}
+
 	void set_alarm_sound(isobus::AlarmMask::AcousticSignal) override
 	{
 	}

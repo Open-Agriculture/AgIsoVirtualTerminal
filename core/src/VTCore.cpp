@@ -19,6 +19,7 @@ VTCore::VTCore(std::shared_ptr<isobus::InternalControlFunction> serverControlFun
 	initialize();
 	get_on_change_active_mask_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t workingSet, std::uint16_t newMask) { this->on_change_active_mask_callback(affectedWorkingSet, workingSet, newMask); });
 	get_on_change_active_softkey_mask_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t mask, std::uint16_t newSoftKeyMask) { this->on_change_active_softkey_mask_callback(affectedWorkingSet, mask, newSoftKeyMask); });
+	get_on_focus_object_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t objectID, bool openForInput) { this->on_focus_object_callback(affectedWorkingSet, objectID, openForInput); });
 }
 
 bool VTCore::get_is_enough_memory(std::uint32_t) const
@@ -705,6 +706,28 @@ void VTCore::change_active_softkey_mask(std::shared_ptr<isobus::VirtualTerminalS
 	window.show_active_soft_key_mask(affectedWorkingSet, maskReplaced);
 
 	report_status();
+}
+
+void VTCore::on_focus_object_callback(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t objectID, bool openForInput)
+{
+	// Deferred like the mask changes, so an input on a newly shown mask is found
+	window.post([this, affectedWorkingSet, objectID, openForInput]() { focus_object(affectedWorkingSet, objectID, openForInput); });
+}
+
+void VTCore::focus_object(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t objectID, bool openForInput)
+{
+	// Another working set's focus shows when it becomes active
+	if ((nullptr == affectedWorkingSet) || (affectedWorkingSet != activeWorkingSet))
+	{
+		return;
+	}
+
+	onRepaintEventDispatcher.call(affectedWorkingSet);
+
+	if (openForInput && (isobus::NULL_OBJECT_ID != objectID))
+	{
+		window.open_input(affectedWorkingSet, objectID);
+	}
 }
 
 // VT version 6 lets a working set that is not selectable show alarms.

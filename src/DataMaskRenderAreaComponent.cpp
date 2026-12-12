@@ -720,9 +720,6 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 			                                              to_pool_coordinate(relativeEvent.mouseDownPosition.x),
 			                                              to_pool_coordinate(relativeEvent.mouseDownPosition.y));
 
-			// A result callback runs after its dialog stops being modal, and would end an input opened before it ran
-			const bool inputDialogPending = (nullptr != inputListMenu) || (nullptr != inputNumberModal) || (nullptr != inputStringModal);
-
 			if (nullptr != clickedObject)
 			{
 				switch (clickedObject->get_object_type())
@@ -749,160 +746,10 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 					break;
 
 					case isobus::VirtualTerminalObjectType::InputList:
-					{
-						auto clickedList = std::static_pointer_cast<isobus::InputList>(clickedObject);
-
-						if (!inputDialogPending &&
-						    clickedList->get_option(isobus::InputList::Options::Enabled) &&
-						    (clickedList->get_number_children() > 0))
-						{
-							// A drop down next to the field: a tap highlights an item, and confirm or cancel ends the input
-							auto fieldComponent = find_input_list_component(*this, clickedList->get_id(), event.getMouseDownScreenPosition());
-							const auto fieldBounds = (nullptr != fieldComponent) ? fieldComponent->getScreenBounds() : Rectangle<int>(event.getScreenX(), event.getScreenY(), static_cast<int>(clickedList->get_width()), static_cast<int>(clickedList->get_height()));
-							auto menu = build_input_list_menu(clickedList, fieldBounds);
-
-							if (0 == menu->get_number_of_items())
-							{
-								break;
-							}
-							show_input_list_menu(std::move(menu), clickedList, fieldBounds);
-							begin_open_input(clickedList);
-							ownerServer.focus_touched_object(parentWorkingSet, clickedObject, true);
-						}
-					}
-					break;
-
 					case isobus::VirtualTerminalObjectType::InputNumber:
+					case isobus::VirtualTerminalObjectType::InputString:
 					{
-						auto clickedNumber = std::static_pointer_cast<isobus::InputNumber>(clickedObject);
-
-						if (!inputDialogPending && clickedNumber->get_option2(isobus::InputNumber::Options2::Enabled))
-						{
-							inputNumberModal.reset(new AlertWindow(TRANS("Input Number"), "", MessageBoxIconType::NoIcon));
-
-							std::uint32_t currentRawValue = clickedNumber->get_value();
-
-							if (isobus::NULL_OBJECT_ID != clickedNumber->get_variable_reference())
-							{
-								auto child = clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), parentWorkingSet->get_object_tree());
-
-								if (nullptr != child)
-								{
-									if (isobus::VirtualTerminalObjectType::NumberVariable == child->get_object_type())
-									{
-										currentRawValue = std::static_pointer_cast<isobus::NumberVariable>(child)->get_value();
-									}
-								}
-							}
-
-							// A keypad rather than a slider, because an exact value cannot be hit by
-							// dragging a finger, especially over the ranges an input number can have
-							const double scale = NumberComponent::get_decimal_scale(clickedNumber->get_scale());
-							inputNumberKeypad.reset(new NumericKeypadComponent((static_cast<double>(currentRawValue) + clickedNumber->get_offset()) * scale,
-							                                                   (static_cast<double>(clickedNumber->get_minimum_value()) + clickedNumber->get_offset()) * scale,
-							                                                   (static_cast<double>(clickedNumber->get_maximum_value()) + clickedNumber->get_offset()) * scale,
-							                                                   clickedNumber->get_number_of_decimals(),
-							                                                   (isobus::LanguageCommandInterface::DecimalSymbols::Comma == ownerServer.get_language_command_interface().get_commanded_decimal_symbol()) ? ',' : '.'));
-
-							inputNumberListener.set_target(clickedNumber);
-
-							// Seeded with what the object holds now, so confirming without typing
-							// anything cannot write a stale value from a previous edit
-							inputNumberListener.set_last_value(currentRawValue);
-							inputNumberModal->addCustomComponent(inputNumberKeypad.get());
-							inputNumberKeypad->onConfirm = [this]() { inputNumberModal->exitModalState(1); };
-							inputNumberKeypad->onCancel = [this]() { inputNumberModal->exitModalState(0); };
-							auto resultCallback = [this, clickedNumber, workingSet = parentWorkingSet](int result) {
-								const bool closedByVT = !end_open_input();
-
-								std::uint16_t varNumID = 0xFFFF;
-								if ((1 == result) && !closedByVT)
-								{
-									// Back from what the operator sees to what the object stores.
-									// Rounded rather than truncated, and clamped, so the value can
-									// never land outside what the object said it accepts. Skipped if nothing
-									// was typed, or the keypad's rounding to the object's decimals is written back.
-									if ((nullptr != inputNumberKeypad) && inputNumberKeypad->is_edited() && (0 != clickedNumber->get_scale()))
-									{
-										const double rawValue = (inputNumberKeypad->get_value() / NumberComponent::get_decimal_scale(clickedNumber->get_scale())) - clickedNumber->get_offset();
-										const double clamped = std::min(std::max(rawValue, static_cast<double>(clickedNumber->get_minimum_value())),
-										                                static_cast<double>(clickedNumber->get_maximum_value()));
-										inputNumberListener.set_last_value(static_cast<std::uint32_t>(std::llround(clamped)));
-									}
-
-									ownerServer.process_macro(clickedNumber, isobus::EventID::OnEntryOfAValue, isobus::VirtualTerminalObjectType::InputNumber, workingSet);
-
-									if (isobus::NULL_OBJECT_ID != clickedNumber->get_variable_reference())
-									{
-										auto child = clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), workingSet->get_object_tree());
-
-										if ((nullptr != child) && (isobus::VirtualTerminalObjectType::NumberVariable == child->get_object_type()))
-										{
-											varNumID = child->get_id();
-										}
-									}
-
-									if (isobus::NULL_OBJECT_ID != varNumID)
-									{
-										if (std::static_pointer_cast<isobus::NumberVariable>(clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), workingSet->get_object_tree()))->get_value() != inputNumberListener.get_last_value())
-										{
-											ownerServer.process_macro(clickedNumber, isobus::EventID::OnEntryOfANewValue, isobus::VirtualTerminalObjectType::InputNumber, workingSet);
-										}
-										std::static_pointer_cast<isobus::NumberVariable>(clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), workingSet->get_object_tree()))->set_value(inputNumberListener.get_last_value());
-									}
-									else
-									{
-										if (clickedNumber->get_value() != inputNumberListener.get_last_value())
-										{
-											ownerServer.process_macro(clickedNumber, isobus::EventID::OnEntryOfANewValue, isobus::VirtualTerminalObjectType::InputNumber, workingSet);
-											clickedNumber->set_value(inputNumberListener.get_last_value());
-											ownerServer.process_macro(clickedNumber, isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::InputNumber, workingSet);
-										}
-									}
-
-									this->needToRepaintActiveArea = true;
-								}
-								inputNumberListener.set_target(nullptr);
-								inputNumberModal.reset();
-								inputNumberKeypad.reset();
-								// On Linux a dialog closed by abort_input() stays drawn until something repaints
-								repaint();
-								if ((1 == result) && !closedByVT)
-								{
-									if (0xFFFF != varNumID)
-									{
-										ownerServer.send_change_numeric_value_message(varNumID, std::static_pointer_cast<isobus::NumberVariable>(clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), workingSet->get_object_tree()))->get_value(), ownerServer.get_client_control_function_for_working_set(workingSet));
-										ownerServer.process_macro(clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), workingSet->get_object_tree()), isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::NumberVariable, workingSet);
-									}
-									else
-									{
-										ownerServer.send_change_numeric_value_message(clickedNumber->get_id(), clickedNumber->get_value(), ownerServer.get_client_control_function_for_working_set(workingSet));
-										ownerServer.process_macro(clickedNumber, isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::InputNumber, workingSet);
-									}
-								}
-								else if (!closedByVT)
-								{
-									ownerServer.send_esc_message(clickedNumber->get_id(), 0, ownerServer.get_client_control_function_for_working_set(workingSet));
-								}
-								if (!closedByVT)
-								{
-									// It keeps the focus until the operator touches something else
-									ownerServer.send_select_input_object_message(clickedNumber->get_id(), true, false, ownerServer.get_client_control_function_for_working_set(workingSet));
-									if (0 == result)
-									{
-										process_input_macro(clickedNumber, isobus::EventID::OnESC, workingSet);
-									}
-								}
-								else
-								{
-									process_input_macro(clickedNumber, isobus::EventID::OnInputFieldDeselection, workingSet);
-								}
-							};
-							inputNumberModal->enterModalState(true, ModalCallbackFunction::create(std::move(resultCallback)), false);
-							begin_open_input(clickedNumber);
-							inputNumberKeypad->grabKeyboardFocus();
-							ownerServer.focus_touched_object(parentWorkingSet, clickedObject, true);
-						}
+						open_input(clickedObject, event.getMouseDownScreenPosition(), false);
 					}
 					break;
 
@@ -945,114 +792,6 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 					}
 					break;
 
-					case isobus::VirtualTerminalObjectType::InputString:
-					{
-						auto clickedString = std::static_pointer_cast<isobus::InputString>(clickedObject);
-						std::shared_ptr<isobus::StringVariable> stringVariable;
-
-						if (!inputDialogPending && clickedString->get_enabled())
-						{
-							bool hasStringVariable = false;
-
-							if (isobus::NULL_OBJECT_ID != clickedString->get_variable_reference())
-							{
-								auto child = clickedString->get_object_by_id(clickedString->get_variable_reference(), parentWorkingSet->get_object_tree());
-
-								if (nullptr != child)
-								{
-									if (isobus::VirtualTerminalObjectType::StringVariable == child->get_object_type())
-									{
-										hasStringVariable = true;
-										stringVariable = std::static_pointer_cast<isobus::StringVariable>(child);
-									}
-								}
-							}
-
-							std::shared_ptr<isobus::InputAttributes> inputAttributes;
-							auto attributes = clickedString->get_object_by_id(clickedString->get_input_attributes(), parentWorkingSet->get_object_tree());
-
-							if ((nullptr != attributes) && (isobus::VirtualTerminalObjectType::InputAttributes == attributes->get_object_type()))
-							{
-								inputAttributes = std::static_pointer_cast<isobus::InputAttributes>(attributes);
-							}
-
-							// Without the padding, so there is room to type. It is added back on OK.
-							const String currentValue = hasStringVariable ? stringVariable->get_value() : clickedString->get_value();
-							auto filter = new InputStringFilter(currentValue.length(), inputAttributes);
-							inputStringModal.reset(new AlertWindow(TRANS("Input String"), TRANS("Enter a value for this input string, then press OK.") + "\n" + filter->get_description(), MessageBoxIconType::QuestionIcon));
-							inputStringModal->addTextEditor("Input String", currentValue.trimEnd());
-							inputStringModal->getTextEditor("Input String")->setInputFilter(filter, true);
-							inputStringModal->addButton(TRANS("OK"), 1);
-							inputStringModal->addButton(TRANS("Cancel"), 0);
-							auto resultCallback = [this, clickedString, stringVariable, workingSet = parentWorkingSet](int result) {
-								const bool closedByVT = !end_open_input();
-
-								if ((0 == result) && !closedByVT)
-								{
-									ownerServer.send_esc_message(clickedString->get_id(), 0, ownerServer.get_client_control_function_for_working_set(workingSet));
-								}
-
-								if ((1 == result) && !closedByVT)
-								{
-									String newContent = this->inputStringModal->getTextEditor("Input String")->getText();
-									ownerServer.process_macro(clickedString, isobus::EventID::OnEntryOfAValue, isobus::VirtualTerminalObjectType::InputString, workingSet);
-
-									if (nullptr != stringVariable)
-									{
-										// It seems common practice to pad the string value out to the length in the object pool.
-										while (newContent.length() < stringVariable->get_value().length())
-										{
-											newContent.append(" ", 1);
-										}
-										stringVariable->set_value(newContent.toStdString());
-										ownerServer.send_change_string_value_message(stringVariable->get_id(), newContent.toStdString(), ownerServer.get_client_control_function_for_working_set(workingSet));
-										ownerServer.process_macro(stringVariable, isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::StringVariable, workingSet);
-									}
-									else
-									{
-										// It seems common practice to pad the string value out to the length in the object pool.
-										while (newContent.length() < clickedString->get_value().length())
-										{
-											newContent.append(" ", 1);
-										}
-										if (clickedString->get_value() != newContent)
-										{
-											ownerServer.process_macro(clickedString, isobus::EventID::OnEntryOfANewValue, isobus::VirtualTerminalObjectType::InputString, workingSet);
-										}
-										clickedString->set_value(newContent.toStdString());
-										ownerServer.send_change_string_value_message(clickedString->get_id(), newContent.toStdString(), ownerServer.get_client_control_function_for_working_set(workingSet));
-										ownerServer.process_macro(clickedString, isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::InputString, workingSet);
-									}
-									needToRepaintActiveArea = true;
-								}
-								if (!closedByVT)
-								{
-									// It keeps the focus until the operator touches something else
-									ownerServer.send_select_input_object_message(clickedString->get_id(), true, false, ownerServer.get_client_control_function_for_working_set(workingSet));
-									if (0 == result)
-									{
-										process_input_macro(clickedString, isobus::EventID::OnESC, workingSet);
-									}
-								}
-								inputStringModal.reset();
-								repaint();
-
-								// Make sure no text caret survives the dialog, otherwise Windows
-								// keeps re-invoking the touch keyboard on every later tap
-								release_text_input_focus();
-
-								if (closedByVT)
-								{
-									process_input_macro(clickedString, isobus::EventID::OnInputFieldDeselection, workingSet);
-								}
-							};
-							inputStringModal->enterModalState(true, ModalCallbackFunction::create(std::move(resultCallback)), false);
-							begin_open_input(clickedString);
-							ownerServer.focus_touched_object(parentWorkingSet, clickedObject, true);
-						}
-					}
-					break;
-
 					default:
 						break;
 				}
@@ -1062,6 +801,321 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 	ownerServer.release_held_buttons();
 	// After the hit test, as the release macro can change the active mask
 	ownerServer.release_pointing_event();
+}
+
+void DataMaskRenderAreaComponent::open_input_for_working_set(std::uint16_t objectID)
+{
+	if (nullptr != parentWorkingSet)
+	{
+		auto object = parentWorkingSet->get_object_by_id(objectID);
+
+		// Only an object on the shown mask can be opened
+		if ((nullptr != object) && shows_object(*this, objectID))
+		{
+			open_input(object, getScreenPosition(), true);
+		}
+	}
+}
+
+bool DataMaskRenderAreaComponent::shows_object(Component &parent, std::uint16_t objectID)
+{
+	for (auto child : parent.getChildren())
+	{
+		auto object = dynamic_cast<isobus::VTObject *>(child);
+
+		if (child->isVisible() && (((nullptr != object) && (objectID == object->get_id())) || shows_object(*child, objectID)))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> clickedObject, juce::Point<int> touchScreenPosition, bool selectedByWorkingSet)
+{
+	// A result callback runs after its dialog stops being modal, and would end an input opened before it ran
+	const bool inputDialogPending = (nullptr != inputListMenu) || (nullptr != inputNumberModal) || (nullptr != inputStringModal);
+
+	switch (clickedObject->get_object_type())
+	{
+		case isobus::VirtualTerminalObjectType::InputList:
+		{
+			auto clickedList = std::static_pointer_cast<isobus::InputList>(clickedObject);
+
+			if (!inputDialogPending &&
+			    clickedList->get_option(isobus::InputList::Options::Enabled) &&
+			    (clickedList->get_number_children() > 0))
+			{
+				// A drop down next to the field: a tap highlights an item, and confirm or cancel ends the input
+				auto fieldComponent = find_input_list_component(*this, clickedList->get_id(), touchScreenPosition);
+				const auto fieldBounds = (nullptr != fieldComponent) ? fieldComponent->getScreenBounds() : Rectangle<int>(touchScreenPosition.x, touchScreenPosition.y, static_cast<int>(clickedList->get_width()), static_cast<int>(clickedList->get_height()));
+				auto menu = build_input_list_menu(clickedList, fieldBounds);
+
+				if (0 == menu->get_number_of_items())
+				{
+					break;
+				}
+				show_input_list_menu(std::move(menu), clickedList, fieldBounds);
+				begin_open_input(clickedList);
+				if (!selectedByWorkingSet)
+				{
+					ownerServer.focus_touched_object(parentWorkingSet, clickedObject, true);
+				}
+			}
+		}
+		break;
+
+		case isobus::VirtualTerminalObjectType::InputNumber:
+		{
+			auto clickedNumber = std::static_pointer_cast<isobus::InputNumber>(clickedObject);
+
+			if (!inputDialogPending && clickedNumber->get_option2(isobus::InputNumber::Options2::Enabled))
+			{
+				inputNumberModal.reset(new AlertWindow(TRANS("Input Number"), "", MessageBoxIconType::NoIcon));
+
+				std::uint32_t currentRawValue = clickedNumber->get_value();
+
+				if (isobus::NULL_OBJECT_ID != clickedNumber->get_variable_reference())
+				{
+					auto child = clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), parentWorkingSet->get_object_tree());
+
+					if (nullptr != child)
+					{
+						if (isobus::VirtualTerminalObjectType::NumberVariable == child->get_object_type())
+						{
+							currentRawValue = std::static_pointer_cast<isobus::NumberVariable>(child)->get_value();
+						}
+					}
+				}
+
+				// A keypad rather than a slider, because an exact value cannot be hit by
+				// dragging a finger, especially over the ranges an input number can have
+				const double scale = NumberComponent::get_decimal_scale(clickedNumber->get_scale());
+				inputNumberKeypad.reset(new NumericKeypadComponent((static_cast<double>(currentRawValue) + clickedNumber->get_offset()) * scale,
+				                                                   (static_cast<double>(clickedNumber->get_minimum_value()) + clickedNumber->get_offset()) * scale,
+				                                                   (static_cast<double>(clickedNumber->get_maximum_value()) + clickedNumber->get_offset()) * scale,
+				                                                   clickedNumber->get_number_of_decimals(),
+				                                                   (isobus::LanguageCommandInterface::DecimalSymbols::Comma == ownerServer.get_language_command_interface().get_commanded_decimal_symbol()) ? ',' : '.'));
+
+				inputNumberListener.set_target(clickedNumber);
+
+				// Seeded with what the object holds now, so confirming without typing
+				// anything cannot write a stale value from a previous edit
+				inputNumberListener.set_last_value(currentRawValue);
+				inputNumberModal->addCustomComponent(inputNumberKeypad.get());
+				inputNumberKeypad->onConfirm = [this]() { inputNumberModal->exitModalState(1); };
+				inputNumberKeypad->onCancel = [this]() { inputNumberModal->exitModalState(0); };
+				auto resultCallback = [this, clickedNumber, workingSet = parentWorkingSet](int result) {
+					const bool closedByVT = !end_open_input();
+
+					std::uint16_t varNumID = 0xFFFF;
+					if ((1 == result) && !closedByVT)
+					{
+						// Back from what the operator sees to what the object stores.
+						// Rounded rather than truncated, and clamped, so the value can
+						// never land outside what the object said it accepts. Skipped if nothing
+						// was typed, or the keypad's rounding to the object's decimals is written back.
+						if ((nullptr != inputNumberKeypad) && inputNumberKeypad->is_edited() && (0 != clickedNumber->get_scale()))
+						{
+							const double rawValue = (inputNumberKeypad->get_value() / NumberComponent::get_decimal_scale(clickedNumber->get_scale())) - clickedNumber->get_offset();
+							const double clamped = std::min(std::max(rawValue, static_cast<double>(clickedNumber->get_minimum_value())),
+							                                static_cast<double>(clickedNumber->get_maximum_value()));
+							inputNumberListener.set_last_value(static_cast<std::uint32_t>(std::llround(clamped)));
+						}
+
+						ownerServer.process_macro(clickedNumber, isobus::EventID::OnEntryOfAValue, isobus::VirtualTerminalObjectType::InputNumber, workingSet);
+
+						if (isobus::NULL_OBJECT_ID != clickedNumber->get_variable_reference())
+						{
+							auto child = clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), workingSet->get_object_tree());
+
+							if ((nullptr != child) && (isobus::VirtualTerminalObjectType::NumberVariable == child->get_object_type()))
+							{
+								varNumID = child->get_id();
+							}
+						}
+
+						if (isobus::NULL_OBJECT_ID != varNumID)
+						{
+							if (std::static_pointer_cast<isobus::NumberVariable>(clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), workingSet->get_object_tree()))->get_value() != inputNumberListener.get_last_value())
+							{
+								ownerServer.process_macro(clickedNumber, isobus::EventID::OnEntryOfANewValue, isobus::VirtualTerminalObjectType::InputNumber, workingSet);
+							}
+							std::static_pointer_cast<isobus::NumberVariable>(clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), workingSet->get_object_tree()))->set_value(inputNumberListener.get_last_value());
+						}
+						else
+						{
+							if (clickedNumber->get_value() != inputNumberListener.get_last_value())
+							{
+								ownerServer.process_macro(clickedNumber, isobus::EventID::OnEntryOfANewValue, isobus::VirtualTerminalObjectType::InputNumber, workingSet);
+								clickedNumber->set_value(inputNumberListener.get_last_value());
+								ownerServer.process_macro(clickedNumber, isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::InputNumber, workingSet);
+							}
+						}
+
+						this->needToRepaintActiveArea = true;
+					}
+					inputNumberListener.set_target(nullptr);
+					inputNumberModal.reset();
+					inputNumberKeypad.reset();
+					// On Linux a dialog closed by abort_input() stays drawn until something repaints
+					repaint();
+					if ((1 == result) && !closedByVT)
+					{
+						if (0xFFFF != varNumID)
+						{
+							ownerServer.send_change_numeric_value_message(varNumID, std::static_pointer_cast<isobus::NumberVariable>(clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), workingSet->get_object_tree()))->get_value(), ownerServer.get_client_control_function_for_working_set(workingSet));
+							ownerServer.process_macro(clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), workingSet->get_object_tree()), isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::NumberVariable, workingSet);
+						}
+						else
+						{
+							ownerServer.send_change_numeric_value_message(clickedNumber->get_id(), clickedNumber->get_value(), ownerServer.get_client_control_function_for_working_set(workingSet));
+							ownerServer.process_macro(clickedNumber, isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::InputNumber, workingSet);
+						}
+					}
+					else if (!closedByVT)
+					{
+						ownerServer.send_esc_message(clickedNumber->get_id(), 0, ownerServer.get_client_control_function_for_working_set(workingSet));
+					}
+					if (!closedByVT)
+					{
+						// It keeps the focus until the operator touches something else
+						ownerServer.send_select_input_object_message(clickedNumber->get_id(), true, false, ownerServer.get_client_control_function_for_working_set(workingSet));
+						if (0 == result)
+						{
+							process_input_macro(clickedNumber, isobus::EventID::OnESC, workingSet);
+						}
+					}
+					else
+					{
+						process_input_macro(clickedNumber, isobus::EventID::OnInputFieldDeselection, workingSet);
+					}
+				};
+				inputNumberModal->enterModalState(true, ModalCallbackFunction::create(std::move(resultCallback)), false);
+				begin_open_input(clickedNumber);
+				inputNumberKeypad->grabKeyboardFocus();
+				if (!selectedByWorkingSet)
+				{
+					ownerServer.focus_touched_object(parentWorkingSet, clickedObject, true);
+				}
+			}
+		}
+		break;
+
+		case isobus::VirtualTerminalObjectType::InputString:
+		{
+			auto clickedString = std::static_pointer_cast<isobus::InputString>(clickedObject);
+			std::shared_ptr<isobus::StringVariable> stringVariable;
+
+			if (!inputDialogPending && clickedString->get_enabled())
+			{
+				bool hasStringVariable = false;
+
+				if (isobus::NULL_OBJECT_ID != clickedString->get_variable_reference())
+				{
+					auto child = clickedString->get_object_by_id(clickedString->get_variable_reference(), parentWorkingSet->get_object_tree());
+
+					if (nullptr != child)
+					{
+						if (isobus::VirtualTerminalObjectType::StringVariable == child->get_object_type())
+						{
+							hasStringVariable = true;
+							stringVariable = std::static_pointer_cast<isobus::StringVariable>(child);
+						}
+					}
+				}
+
+				std::shared_ptr<isobus::InputAttributes> inputAttributes;
+				auto attributes = clickedString->get_object_by_id(clickedString->get_input_attributes(), parentWorkingSet->get_object_tree());
+
+				if ((nullptr != attributes) && (isobus::VirtualTerminalObjectType::InputAttributes == attributes->get_object_type()))
+				{
+					inputAttributes = std::static_pointer_cast<isobus::InputAttributes>(attributes);
+				}
+
+				// Without the padding, so there is room to type. It is added back on OK.
+				const String currentValue = hasStringVariable ? stringVariable->get_value() : clickedString->get_value();
+				auto filter = new InputStringFilter(currentValue.length(), inputAttributes);
+				inputStringModal.reset(new AlertWindow(TRANS("Input String"), TRANS("Enter a value for this input string, then press OK.") + "\n" + filter->get_description(), MessageBoxIconType::QuestionIcon));
+				inputStringModal->addTextEditor("Input String", currentValue.trimEnd());
+				inputStringModal->getTextEditor("Input String")->setInputFilter(filter, true);
+				inputStringModal->addButton(TRANS("OK"), 1);
+				inputStringModal->addButton(TRANS("Cancel"), 0);
+				auto resultCallback = [this, clickedString, stringVariable, workingSet = parentWorkingSet](int result) {
+					const bool closedByVT = !end_open_input();
+
+					if ((0 == result) && !closedByVT)
+					{
+						ownerServer.send_esc_message(clickedString->get_id(), 0, ownerServer.get_client_control_function_for_working_set(workingSet));
+					}
+
+					if ((1 == result) && !closedByVT)
+					{
+						String newContent = this->inputStringModal->getTextEditor("Input String")->getText();
+						ownerServer.process_macro(clickedString, isobus::EventID::OnEntryOfAValue, isobus::VirtualTerminalObjectType::InputString, workingSet);
+
+						if (nullptr != stringVariable)
+						{
+							// It seems common practice to pad the string value out to the length in the object pool.
+							while (newContent.length() < stringVariable->get_value().length())
+							{
+								newContent.append(" ", 1);
+							}
+							stringVariable->set_value(newContent.toStdString());
+							ownerServer.send_change_string_value_message(stringVariable->get_id(), newContent.toStdString(), ownerServer.get_client_control_function_for_working_set(workingSet));
+							ownerServer.process_macro(stringVariable, isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::StringVariable, workingSet);
+						}
+						else
+						{
+							// It seems common practice to pad the string value out to the length in the object pool.
+							while (newContent.length() < clickedString->get_value().length())
+							{
+								newContent.append(" ", 1);
+							}
+							if (clickedString->get_value() != newContent)
+							{
+								ownerServer.process_macro(clickedString, isobus::EventID::OnEntryOfANewValue, isobus::VirtualTerminalObjectType::InputString, workingSet);
+							}
+							clickedString->set_value(newContent.toStdString());
+							ownerServer.send_change_string_value_message(clickedString->get_id(), newContent.toStdString(), ownerServer.get_client_control_function_for_working_set(workingSet));
+							ownerServer.process_macro(clickedString, isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::InputString, workingSet);
+						}
+						needToRepaintActiveArea = true;
+					}
+					if (!closedByVT)
+					{
+						// It keeps the focus until the operator touches something else
+						ownerServer.send_select_input_object_message(clickedString->get_id(), true, false, ownerServer.get_client_control_function_for_working_set(workingSet));
+						if (0 == result)
+						{
+							process_input_macro(clickedString, isobus::EventID::OnESC, workingSet);
+						}
+					}
+					inputStringModal.reset();
+					repaint();
+
+					// Make sure no text caret survives the dialog, otherwise Windows
+					// keeps re-invoking the touch keyboard on every later tap
+					release_text_input_focus();
+
+					if (closedByVT)
+					{
+						process_input_macro(clickedString, isobus::EventID::OnInputFieldDeselection, workingSet);
+					}
+				};
+				inputStringModal->enterModalState(true, ModalCallbackFunction::create(std::move(resultCallback)), false);
+				begin_open_input(clickedString);
+				if (!selectedByWorkingSet)
+				{
+					ownerServer.focus_touched_object(parentWorkingSet, clickedObject, true);
+				}
+			}
+		}
+		break;
+
+		default:
+			break;
+	}
 }
 
 bool DataMaskRenderAreaComponent::needsRepaint() const
