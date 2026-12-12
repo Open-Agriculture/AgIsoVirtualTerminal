@@ -52,6 +52,10 @@ public:
 
 	void set_has_started(bool started);
 
+	/// @brief Opens an input object for the operator, when the working set asks for it with Select Input Object
+	/// @param[in] objectID The input object, which has to be on the shown mask
+	void open_input_for_working_set(std::uint16_t objectID);
+
 	/// @brief Gives up the keyboard focus and destroys the text caret which goes with it.
 	/// @details Windows shows its touch keyboard whenever the thread owns a caret. JUCE creates
 	/// one when a text field takes the focus, and destroys it when the focus goes away, but that
@@ -84,6 +88,18 @@ private:
 
 	void begin_open_input(std::shared_ptr<isobus::VTObject> object);
 	bool end_open_input();
+
+	/// @brief Opens the dialog of an Input List, Number or String
+	/// @param[in] clickedObject The input object
+	/// @param[in] touchScreenPosition Where it was touched, to find the touched copy of an Input List shown more than once
+	/// @param[in] selectedByWorkingSet True when the working set selected it, so the selection was already reported
+	void open_input(std::shared_ptr<isobus::VTObject> clickedObject, juce::Point<int> touchScreenPosition, bool selectedByWorkingSet);
+
+	/// @brief Checks if an object is drawn and visible below a component
+	/// @param[in] parent The component to search
+	/// @param[in] objectID The object to look for
+	/// @returns true if the object is shown, otherwise false
+	static bool shows_object(Component &parent, std::uint16_t objectID);
 	void close_input_dialogs();
 	void close_input_modals();
 	void follow_open_input_list();

@@ -64,6 +64,7 @@ public:
 	void close_replaced_input_dialog(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
 	void on_working_set_disconnect(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
 	void update_ack_button_visibility() override;
+	void open_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID) override;
 	void set_alarm_sound(isobus::AlarmMask::AcousticSignal signal) override;
 	void on_alarm_shown() override;
 	void post(std::function<void()> work) override;

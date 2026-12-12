@@ -218,6 +218,11 @@ void ServerMainComponent::update_ack_button_visibility()
 	screen.workingSetSelector.set_ack_button_visible(showAckButton && core.is_active_alarm_mask());
 }
 
+void ServerMainComponent::open_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>, std::uint16_t objectID)
+{
+	screen.dataMaskRenderer.open_input_for_working_set(objectID);
+}
+
 void ServerMainComponent::apply_soft_key_layout(int columns, int rows)
 {
 	vtSettings.set_soft_key_layout(columns, rows);

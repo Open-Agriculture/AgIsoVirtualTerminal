@@ -54,6 +54,15 @@ const Bytes TEST_POOL = {
 	// Button 4001: key code 2
 	0xA1, 0x0F, 0x06, 0x28, 0x00, 0x28, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00
 };
+
+const Bytes INPUT_POOL = {
+	// Working Set 0: selectable, active mask 1000
+	0x00, 0x00, 0x00, 0x00, 0x01, 0xE8, 0x03, 0x00, 0x00, 0x00,
+	// Data Mask 1000: Input List 5000 at 0,0
+	0xE8, 0x03, 0x01, 0x00, 0xFF, 0xFF, 0x01, 0x00, 0x88, 0x13, 0x00, 0x00, 0x00, 0x00,
+	// Input List 5000: 40 by 40, no variable or items, enabled
+	0x88, 0x13, 0x0A, 0x28, 0x00, 0x28, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x01, 0x00
+};
 // clang-format on
 
 class RecordingWindow : public VTCoreWindow
@@ -127,6 +136,11 @@ public:
 	void update_ack_button_visibility() override
 	{
 		record("update_ack_button_visibility");
+	}
+
+	void open_input(WorkingSetPtr workingSet, std::uint16_t objectID) override
+	{
+		record("open_input", workingSet, objectID);
 	}
 
 	void set_alarm_sound(isobus::AlarmMask::AcousticSignal signal) override
@@ -722,6 +736,37 @@ TEST_F(VTCoreBusTests, ChangingTheShownSoftKeyMaskRedrawsTheSoftKeys)
 
 	EXPECT_EQ(1U, window.count("show_active_soft_key_mask", workingSet));
 	EXPECT_EQ((std::vector<std::uint32_t>{ 1 }), window.values_of("show_active_soft_key_mask"));
+}
+
+TEST_F(VTCoreBusTests, AnInputTheWorkingSetOpensIsOpenedAfterTheCommand)
+{
+	const auto workingSet = connect_client(0x3A, INPUT_POOL);
+	ASSERT_NE(nullptr, workingSet);
+	window.calls.clear();
+	window.posted.clear();
+
+	send(0x3A, { 0xA2, 0x88, 0x13, 0x00, 0xFF, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([this] { return !window.posted.empty(); }));
+	EXPECT_EQ(0U, window.count("open_input"));
+	window.run_posted();
+
+	EXPECT_EQ(1U, window.count("open_input", workingSet));
+	EXPECT_EQ((std::vector<std::uint32_t>{ 5000 }), window.values_of("open_input"));
+}
+
+TEST_F(VTCoreBusTests, AnInputTheWorkingSetOnlySelectsIsNotOpened)
+{
+	const auto workingSet = connect_client(0x3B, INPUT_POOL);
+	ASSERT_NE(nullptr, workingSet);
+	window.calls.clear();
+	window.posted.clear();
+
+	send(0x3B, { 0xA2, 0x88, 0x13, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([this] { return !window.posted.empty(); }));
+	window.run_posted();
+
+	EXPECT_EQ(0U, window.count("open_input"));
+	EXPECT_EQ(5000, workingSet->get_object_focus());
 }
 
 TEST_F(VTCoreBusTests, AMaskChangeQueuedBeforeThePoolWasDeletedIsIgnored)
