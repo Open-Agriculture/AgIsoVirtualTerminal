@@ -521,7 +521,8 @@ void DataMaskRenderAreaComponent::end_input_list(const std::shared_ptr<isobus::I
 		}
 	}
 
-	if ((1 == result) && !closedByVT && (0 != selectedId) && ((isobus::NULL_OBJECT_ID == list->get_variable_reference()) || (nullptr != variable)))
+	// Without its variable, the list keeps the value itself, like an Input Number does
+	if ((1 == result) && !closedByVT && (0 != selectedId))
 	{
 		const std::uint32_t oldValue = (nullptr != variable) ? variable->get_value() : list->get_value();
 		const std::uint32_t newValue = static_cast<std::uint32_t>(selectedId - 1);
