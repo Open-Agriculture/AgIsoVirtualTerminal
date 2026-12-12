@@ -710,8 +710,44 @@ void VTCore::change_active_softkey_mask(std::shared_ptr<isobus::VirtualTerminalS
 
 void VTCore::on_focus_object_callback(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t objectID, bool openForInput)
 {
+	// The response, sent when this returns, says "opened for edit" only while the mark is set (ISO 11783-6 F.6)
+	if (openForInput && (nullptr != affectedWorkingSet) && !can_open_input(affectedWorkingSet, objectID))
+	{
+		affectedWorkingSet->set_object_open_for_input(isobus::NULL_OBJECT_ID);
+	}
+
 	// Deferred like the mask changes, so an input on a newly shown mask is found
 	window.post([this, affectedWorkingSet, objectID, openForInput]() { focus_object(affectedWorkingSet, objectID, openForInput); });
+}
+
+bool VTCore::can_open_input(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, std::uint16_t objectID) const
+{
+	// Only the shown working set's inputs have an editor, and an Input Boolean has none
+	const auto object = (workingSet == activeWorkingSet) ? workingSet->get_object_by_id(objectID) : nullptr;
+	bool canOpen = false;
+
+	if (nullptr != object)
+	{
+		switch (object->get_object_type())
+		{
+			case isobus::VirtualTerminalObjectType::InputNumber:
+			case isobus::VirtualTerminalObjectType::InputString:
+			{
+				canOpen = true;
+			}
+			break;
+
+			case isobus::VirtualTerminalObjectType::InputList:
+			{
+				canOpen = (object->get_number_children() > 0);
+			}
+			break;
+
+			default:
+				break;
+		}
+	}
+	return canOpen;
 }
 
 void VTCore::focus_object(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t objectID, bool openForInput)
