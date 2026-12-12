@@ -130,18 +130,22 @@ void WorkingSetSelectorComponent::resized()
 	update_ack_button_bounds();
 }
 
-void WorkingSetSelectorComponent::redraw()
+void WorkingSetSelectorComponent::redraw(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
 {
-	int workingSetIndex = 0;
-	for (auto &workingSet : children)
+	for (std::size_t i = 0; i < children.size(); i++)
 	{
-		// A working set without a pool, such as after Delete Object Pool, keeps an empty slot
-		if (!workingSet.childComponents.empty())
+		auto &child = children.at(i);
+
+		if (workingSet == child.workingSet)
 		{
-			workingSet.childComponents.clear();
-			workingSet.childComponents.push_back(getWorkingSetChildComponent(workingSet.workingSet, workingSetIndex));
+			// A working set without a pool, such as after Delete Object Pool, keeps an empty slot
+			if (!child.childComponents.empty())
+			{
+				child.childComponents.clear();
+				child.childComponents.push_back(getWorkingSetChildComponent(child.workingSet, static_cast<int>(i)));
+			}
+			break;
 		}
-		workingSetIndex++;
 	}
 	repaint();
 	ackButton.toFront(false);
@@ -225,6 +229,6 @@ void WorkingSetSelectorComponent::mouseUp(const MouseEvent &event)
 		{
 			parentServer.change_selected_working_set(static_cast<std::uint8_t>(workingSetIndex));
 		}
-		redraw();
+		repaint();
 	}
 }

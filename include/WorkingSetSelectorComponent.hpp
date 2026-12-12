@@ -36,7 +36,9 @@ public:
 	void resized() override;
 	void mouseUp(const MouseEvent &event) override;
 
-	void redraw();
+	/// @brief Rebuilds one working set's designator from its object tree
+	/// @param workingSet The working set whose designator to rebuild; other working sets keep theirs
+	void redraw(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet);
 	void update_iop_load_indicators();
 	void set_ack_button_visible(bool shouldBeVisible);
 

@@ -66,7 +66,7 @@ void ScreenComponent::repaint_data_and_soft_key_mask()
 {
 	dataMaskRenderer.on_change_active_mask(core.get_active_working_set());
 	softKeyMaskRenderer.on_change_active_mask(core.get_active_working_set());
-	workingSetSelector.redraw();
+	workingSetSelector.redraw(core.get_active_working_set());
 }
 
 void ScreenComponent::update_drawn_working_sets(const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &workingSets)

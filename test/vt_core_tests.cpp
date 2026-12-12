@@ -318,6 +318,9 @@ protected:
 		clientBus.open();
 
 		ASSERT_TRUE(wait_for([this] { return serverControlFunction->get_address_valid(); }, std::chrono::seconds(1)));
+		// The server claims an address of 128 or more, so the stack holds its messages back for 250 ms after the
+		// claim (ISO 11783-5). A test that freezes the clock during that time would never see them.
+		ASSERT_TRUE(wait_for([this] { return !serverControlFunction->is_in_post_claim_quiet_period(); }, std::chrono::seconds(1)));
 	}
 
 	void TearDown() override
