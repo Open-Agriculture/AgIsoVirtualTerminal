@@ -1049,17 +1049,16 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 					}
 				}
 
-				std::shared_ptr<isobus::InputAttributes> inputAttributes;
 				auto attributes = clickedString->get_object_by_id(clickedString->get_input_attributes(), parentWorkingSet->get_object_tree());
-
-				if ((nullptr != attributes) && (isobus::VirtualTerminalObjectType::InputAttributes == attributes->get_object_type()))
-				{
-					inputAttributes = std::static_pointer_cast<isobus::InputAttributes>(attributes);
-				}
+				auto font = clickedString->get_object_by_id(clickedString->get_font_attributes(), parentWorkingSet->get_object_tree());
+				const bool hasFont = (nullptr != font) && (isobus::VirtualTerminalObjectType::FontAttributes == font->get_object_type());
+				const SourceEncoding encoding = hasFont ? StringDrawingComponent::get_encoding(std::static_pointer_cast<isobus::FontAttributes>(font)->get_type()) : SourceEncoding::ISO8859_1;
 
 				// Without the padding, so there is room to type. It is added back on OK.
-				const String currentValue = hasStringVariable ? stringVariable->get_value() : clickedString->get_value();
-				auto filter = new InputStringFilter(currentValue.length(), inputAttributes);
+				const std::string rawValue = hasStringVariable ? stringVariable->get_value() : clickedString->get_value();
+				const bool isWideString = (rawValue.size() >= 2) && (0xFF == static_cast<std::uint8_t>(rawValue[0])) && (0xFE == static_cast<std::uint8_t>(rawValue[1]));
+				const String currentValue = rawValue;
+				auto filter = new InputStringFilter(currentValue.length(), attributes, isWideString, encoding);
 				inputStringModal.reset(new AlertWindow(TRANS("Input String"), TRANS("Enter a value for this input string, then press OK.") + "\n" + filter->get_description(), MessageBoxIconType::QuestionIcon));
 				inputStringModal->addTextEditor("Input String", currentValue.trimEnd());
 				inputStringModal->getTextEditor("Input String")->setInputFilter(filter, true);

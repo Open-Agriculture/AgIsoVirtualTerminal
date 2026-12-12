@@ -10,18 +10,23 @@
 #define INPUT_STRING_FILTER_HPP
 
 #include "JuceHeader.h"
+#include "StringEncodingConversions.hpp"
 #include "isobus/isobus/isobus_virtual_terminal_objects.hpp"
 
 #include <memory>
 
-/// @brief Limits typed text to an Input String's length and Input Attributes
+/// @brief Limits typed text to an Input String's length and its Input Attributes or Extended Input Attributes
 class InputStringFilter : public juce::TextEditor::InputFilter
 {
 public:
 	/// @brief Constructor
+	/// @details Input Attributes check an 8-bit string, and Extended Input Attributes a WideString (ISO 11783-6
+	/// B.14.5, B.14.6). Any other combination checks only the length.
 	/// @param[in] maximumLength The most characters the value can hold
-	/// @param[in] inputAttributes The object's Input Attributes, or nullptr
-	InputStringFilter(int maximumLength, std::shared_ptr<isobus::InputAttributes> inputAttributes);
+	/// @param[in] attributes The object the Input String's Input Attributes reference points to, or nullptr
+	/// @param[in] isWideString True if the value is a WideString
+	/// @param[in] encoding The encoding of an 8-bit value, from its font
+	InputStringFilter(int maximumLength, std::shared_ptr<isobus::VTObject> attributes, bool isWideString, SourceEncoding encoding);
 
 	/// @brief Returns the part of the new text that may be entered
 	/// @param[in] editor The text editor
@@ -31,7 +36,7 @@ public:
 
 	/// @brief Returns if a character may be entered
 	/// @param[in] character The character
-	/// @returns True if the Input Attributes allow it
+	/// @returns True if the Input Attributes or Extended Input Attributes allow it
 	bool is_allowed(juce::juce_wchar character) const;
 
 	/// @brief Returns the limits as text for the user
@@ -40,9 +45,10 @@ public:
 
 private:
 	const int maximumLength;
-	const bool hasValidation;
-	const bool charactersAreValid;
-	juce::String validationCharacters;
+	const SourceEncoding encoding;
+	std::shared_ptr<isobus::InputAttributes> inputAttributes; ///< Set only for an 8-bit value
+	std::shared_ptr<isobus::ExtendedInputAttributes> extendedInputAttributes; ///< Set only for a WideString
+	juce::String validationCharacters; ///< The Input Attributes' characters, as they are shown
 };
 
 #endif // INPUT_STRING_FILTER_HPP
