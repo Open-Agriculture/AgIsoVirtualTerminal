@@ -83,15 +83,19 @@ ConfigureHardwareComponent::ConfigureHardwareComponent(ConfigureHardwareWindow &
 	touCANSerialEditor.setInputFilter(inputFilter, true);
 	addChildComponent(touCANSerialEditor);
 	touCANSerialEditor.setVisible(3 == selectedID);
+	const int adapterY = 124;
+#else
+	const int adapterY = 64; // No driver to select
+#endif
 
 	adapterSelector.setName("CAN Adapter");
 	adapterSelector.setTextWhenNothingSelected(TRANS("Select an adapter"));
 	adapterSelector.setSize(getWidth() - 110, 30);
-	adapterSelector.setTopLeftPosition(10, 124);
+	adapterSelector.setTopLeftPosition(10, adapterY);
 	addChildComponent(adapterSelector);
 
 	refreshButton.setSize(80, 30);
-	refreshButton.setTopLeftPosition(getWidth() - 90, 124);
+	refreshButton.setTopLeftPosition(getWidth() - 90, adapterY);
 	refreshButton.onClick = [this]() {
 		update_adapter_list();
 	};
@@ -100,17 +104,10 @@ ConfigureHardwareComponent::ConfigureHardwareComponent(ConfigureHardwareWindow &
 	adapterNote.setJustificationType(Justification::topLeft);
 	adapterNote.setFont(FontOptions(13.0f));
 	adapterNote.setSize(getWidth() - 20, 66);
-	adapterNote.setTopLeftPosition(10, 160);
+	adapterNote.setTopLeftPosition(10, adapterY + 36);
 	addChildComponent(adapterNote);
 
 	update_adapter_list();
-#elif JUCE_LINUX
-	socketCANNameEditor.setName("SocketCAN Interface Name");
-	socketCANNameEditor.setText(std::static_pointer_cast<isobus::SocketCANInterface>(parentCANDrivers.at(0))->get_device_name());
-	socketCANNameEditor.setSize(getWidth() - 20, 30);
-	socketCANNameEditor.setTopLeftPosition(10, 80);
-	addAndMakeVisible(socketCANNameEditor);
-#endif
 	okButton.onClick = [this]() {
 		apply_selection();
 	};
@@ -135,6 +132,11 @@ bool ConfigureHardwareComponent::can_list_adapters(std::uint32_t driverIndex)
 		return true;
 	}
 #endif
+#elif JUCE_LINUX
+	if (ServerMainComponent::SOCKETCAN_DRIVER_INDEX == driverIndex)
+	{
+		return true;
+	}
 #endif
 	(void)driverIndex;
 	return false;
@@ -159,6 +161,11 @@ std::vector<isobus::CANDeviceInfo> ConfigureHardwareComponent::list_adapters(std
 		return isobus::KvaserCANlibWindowsPlugin::get_available_devices();
 	}
 #endif
+#elif JUCE_LINUX
+	if (ServerMainComponent::SOCKETCAN_DRIVER_INDEX == driverIndex)
+	{
+		return isobus::SocketCANInterface::get_available_devices();
+	}
 #endif
 	(void)driverIndex;
 	return {};
@@ -205,16 +212,23 @@ SavedCANAdapter ConfigureHardwareComponent::adapter_for_item(int itemID) const
 	}
 	if ((itemID >= FIRST_LISTED_ITEM_ID) && (static_cast<std::size_t>(itemID - FIRST_LISTED_ITEM_ID) < listedAdapters.size()))
 	{
-		// PCAN adapters are chosen by channel, others by serial because their numbers change
-		const auto matchBy = (ServerMainComponent::PCAN_DRIVER_INDEX == listedDriverIndex) ? SavedCANAdapter::MatchBy::Name : SavedCANAdapter::MatchBy::Serial;
-		return make_saved_can_adapter(listedAdapters.at(static_cast<std::size_t>(itemID - FIRST_LISTED_ITEM_ID)), matchBy);
+		return make_saved_can_adapter(listedAdapters.at(static_cast<std::size_t>(itemID - FIRST_LISTED_ITEM_ID)), ServerMainComponent::can_adapter_match_by(listedDriverIndex));
 	}
 	return {};
 }
 
+std::uint32_t ConfigureHardwareComponent::selected_driver_index() const
+{
+#ifdef JUCE_WINDOWS
+	return static_cast<std::uint32_t>(hardwareInterfaceSelector.getSelectedId() - 1);
+#else
+	return 0; // The only driver
+#endif
+}
+
 void ConfigureHardwareComponent::update_adapter_list()
 {
-	const auto driverIndex = static_cast<std::uint32_t>(hardwareInterfaceSelector.getSelectedId() - 1);
+	const auto driverIndex = selected_driver_index();
 	const bool canList = can_list_adapters(driverIndex);
 
 	// What the user picked is kept when the list is refreshed, and looked up again as Start does, because the
@@ -282,6 +296,9 @@ void ConfigureHardwareComponent::update_adapter_list()
 		{
 			defaultName = std::to_string(PCAN_USBBUS1);
 		}
+#elif JUCE_LINUX
+		// The interface typed in before interfaces were listed, or "can0"
+		defaultName = std::static_pointer_cast<isobus::SocketCANInterface>(parentCANDrivers.at(driverIndex))->get_device_name();
 #endif
 		for (std::size_t i = 0; i < listedAdapters.size(); i++)
 		{
@@ -335,14 +352,15 @@ void ConfigureHardwareComponent::update_adapter_list()
 
 void ConfigureHardwareComponent::apply_selection()
 {
-#ifdef JUCE_WINDOWS
-	const auto driverIndex = static_cast<std::uint32_t>(hardwareInterfaceSelector.getSelectedId() - 1);
+	const auto driverIndex = selected_driver_index();
 
+#ifdef JUCE_WINDOWS
 	if (3 == hardwareInterfaceSelector.getSelectedId()) // TouCAN
 	{
 		int serial = touCANSerialEditor.getText().trim().getIntValue();
 		std::static_pointer_cast<isobus::TouCANPlugin>(parentCANDrivers.at(driverIndex))->reconfigure(0, static_cast<std::uint32_t>(serial));
 	}
+#endif
 
 	// The driver and its adapter are applied together, only here, so closing the dialog keeps the previous choice.
 	// A driver that can't list its adapters uses its default.
@@ -361,10 +379,6 @@ void ConfigureHardwareComponent::apply_selection()
 	{
 		isobus::CANStackLogger::info("Selected the CAN adapter " + adapter.description + " (" + adapter.name + ")");
 	}
-#elif JUCE_LINUX
-	std::static_pointer_cast<isobus::SocketCANInterface>(parentCANDrivers.at(0))->set_name(socketCANNameEditor.getText().toStdString());
-	isobus::CANStackLogger::info("Updated socket CAN interface name to: " + socketCANNameEditor.getText().toStdString());
-#endif
 	parentWindow.parentServer.save_settings();
 	parentWindow.exitModalState(1);
 	parentWindow.setVisible(false);
@@ -381,7 +395,7 @@ void ConfigureHardwareComponent::paint(Graphics &graphics)
 #ifdef JUCE_WINDOWS
 	graphics.drawFittedText(TRANS("Select the CAN driver to use"), 10, 10, bounds.getWidth() - 20, 36, Justification::centredTop, 2);
 #elif JUCE_LINUX
-	graphics.drawFittedText(TRANS("Enter the name of the CAN interface to use (like \"can0\")"), 10, 10, bounds.getWidth() - 20, 54, Justification::centredTop, 3);
+	graphics.drawFittedText(TRANS("Select the CAN interface to use"), 10, 10, bounds.getWidth() - 20, 36, Justification::centredTop, 2);
 #endif
 
 	graphics.setFont(12.0f);
@@ -397,8 +411,11 @@ void ConfigureHardwareComponent::paint(Graphics &graphics)
 	{
 		graphics.drawFittedText(TRANS("Adapter"), adapterSelector.getBounds().getX(), adapterSelector.getBounds().getY() - 14, adapterSelector.getBounds().getWidth(), 12, Justification::centredLeft, 1);
 	}
-#elif JUCE_LINUX
-	graphics.drawFittedText(TRANS("Socket CAN Interface Name"), socketCANNameEditor.getBounds().getX(), socketCANNameEditor.getBounds().getY() - 14, socketCANNameEditor.getBounds().getWidth(), 12, Justification::centredLeft, 1);
+#else
+	if (adapterSelector.isVisible())
+	{
+		graphics.drawFittedText(TRANS("Adapter"), adapterSelector.getBounds().getX(), adapterSelector.getBounds().getY() - 14, adapterSelector.getBounds().getWidth(), 12, Justification::centredLeft, 1);
+	}
 #endif
 }
 

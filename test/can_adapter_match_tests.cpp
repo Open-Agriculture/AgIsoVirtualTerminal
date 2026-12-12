@@ -164,3 +164,19 @@ TEST_F(CANAdapterMatchTests, APickIsFoundAgainAfterTheChannelsAreRenumbered)
 	ASSERT_EQ(CANAdapterMatchResult::Found, find_saved_can_adapter(devices, picked, match));
 	EXPECT_EQ("3", match.name);
 }
+
+TEST_F(CANAdapterMatchTests, SocketCANInterfacesAreFoundAgain)
+{
+	// The second channel of a USB adapter, picked as can1, comes back as can3 after replugging
+	const SavedCANAdapter picked = make_saved_can_adapter(device("can1", "0042003A:1"), SavedCANAdapter::MatchBy::Serial);
+	const std::vector<isobus::CANDeviceInfo> devices = { device("can0", ""), device("can2", "0042003A"), device("can3", "0042003A:1"), device("vcan0", "") };
+	isobus::CANDeviceInfo match;
+
+	ASSERT_EQ(CANAdapterMatchResult::Found, find_saved_can_adapter(devices, picked, match));
+	EXPECT_EQ("can3", match.name);
+
+	// Interfaces without a serial, like vcan or a built-in controller, are found by name
+	ASSERT_EQ(CANAdapterMatchResult::Found, find_saved_can_adapter(devices, make_saved_can_adapter(device("vcan0", ""), SavedCANAdapter::MatchBy::Serial), match));
+	EXPECT_EQ("vcan0", match.name);
+	EXPECT_EQ(CANAdapterMatchResult::NotFound, find_saved_can_adapter(devices, make_saved_can_adapter(device("vcan1", ""), SavedCANAdapter::MatchBy::Serial), match));
+}
