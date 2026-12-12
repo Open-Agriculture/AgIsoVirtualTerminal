@@ -21,6 +21,12 @@ StringDrawingComponent::StringDrawingComponent(std::shared_ptr<isobus::VirtualTe
 {
 }
 
+SourceEncoding StringDrawingComponent::get_encoding(isobus::FontAttributes::FontType fontType)
+{
+	const auto it = fontTypeToEncodingMap.find(fontType);
+	return (fontTypeToEncodingMap.end() != it) ? it->second : SourceEncoding::ISO8859_1;
+}
+
 String StringDrawingComponent::decode_string(const std::string &text, isobus::FontAttributes::FontType fontType)
 {
 	std::string value = text;

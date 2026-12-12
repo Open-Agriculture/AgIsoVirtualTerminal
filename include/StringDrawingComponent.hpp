@@ -28,6 +28,11 @@ public:
 	/// @returns The decoded text, up to the first NULL character
 	static String decode_string(const std::string &text, isobus::FontAttributes::FontType fontType);
 
+	/// @brief Returns the 8-bit encoding of a font type
+	/// @param[in] fontType The type of the font
+	/// @returns The encoding, or ISO 8859-1 for a font type the VT doesn't know
+	static SourceEncoding get_encoding(isobus::FontAttributes::FontType fontType);
+
 private:
 	static std::vector<float> character_offsets(const String &line, const Font &font, std::unordered_map<juce_wchar, float> &characterWidths);
 	static std::vector<String> wrap_line(const String &line, const Font &font, float width, bool wrapOnHyphen, bool forcedLineEnd);
