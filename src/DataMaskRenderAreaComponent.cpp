@@ -814,6 +814,13 @@ void DataMaskRenderAreaComponent::open_input_for_working_set(std::uint16_t objec
 		{
 			open_input(object, getScreenPosition(), true);
 		}
+
+		// Not opened, such as behind a closing dialog, so a later Select Input Object isn't refused
+		const bool opened = (nullptr != openInputObject) && (objectID == openInputObject->get_id());
+		if ((!opened) && (objectID == parentWorkingSet->get_object_open_for_input()))
+		{
+			parentWorkingSet->set_object_open_for_input(isobus::NULL_OBJECT_ID);
+		}
 	}
 }
 
