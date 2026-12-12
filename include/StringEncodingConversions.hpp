@@ -9,6 +9,7 @@
 #ifndef STRING_ENCODING_CONVERSIONS_HPP
 #define STRING_ENCODING_CONVERSIONS_HPP
 
+#include <cstdint>
 #include <string>
 
 enum class SourceEncoding
@@ -22,5 +23,12 @@ enum class SourceEncoding
 };
 
 void convert_string_to_utf_8(SourceEncoding encoding, const std::string &input, std::string &output);
+
+/// @brief Finds the byte that stands for a character in an 8-bit encoding
+/// @param[in] encoding The 8-bit encoding
+/// @param[in] codePoint The character's Unicode code point
+/// @param[out] output The byte, if the encoding has the character
+/// @returns true if the encoding has the character, otherwise false
+bool encode_character(SourceEncoding encoding, std::uint32_t codePoint, std::uint8_t &output);
 
 #endif // STRING_ENCODING_CONVERSIONS_HPP
