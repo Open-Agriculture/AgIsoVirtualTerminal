@@ -170,6 +170,10 @@ set(AGISOVT_APP_SOURCES
 target_sources(
   AgISOVirtualTerminal PRIVATE src/Main.cpp ${AGISOVT_RENDER_SOURCES}
                                ${AGISOVT_APP_SOURCES})
+if(ANDROID)
+  # JUCE's Java side (com.rmsl.juce.Java) loads the app as libjuce_jni.so
+  set_target_properties(AgISOVirtualTerminal PROPERTIES OUTPUT_NAME juce_jni)
+endif()
 
 target_include_directories(AgISOVirtualTerminal
                            PRIVATE ${CMAKE_CURRENT_LIST_DIR}/include)

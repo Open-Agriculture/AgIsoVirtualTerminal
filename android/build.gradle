@@ -1,0 +1,71 @@
+plugins {
+    id 'com.android.application' version '9.5.3'
+}
+
+// The JUCE the desktop build fetches, cloned here because Gradle needs its Java sources before CMake runs
+def juceTag = (file('../cmake/FindJUCE.cmake').text =~ /GIT_TAG\s+(\S+)/)[0][1]
+def juceDir = layout.buildDirectory.dir("juce-${juceTag}").get().asFile
+if (!juceDir.exists()) {
+    providers.exec {
+        commandLine 'git', 'clone', '--quiet', '--depth', '1', '--branch', juceTag, 'https://github.com/juce-framework/JUCE.git', juceDir.path
+    }.result.get()
+}
+
+def vtVersion = (file('../CMakeLists.txt').text =~ /VERSION\s+(\d+)\.(\d+)\.(\d+)/)[0]
+
+def cmakeArguments = ["-DFETCHCONTENT_SOURCE_DIR_JUCE=${juceDir}", '-DANDROID_STL=c++_static', '-DANDROID_CPP_FEATURES=exceptions rtti', '-DANDROID_WEAK_API_DEFS=ON']
+// -PstackDir=<AgIsoStack-plus-plus checkout> builds against local stack changes
+if (project.hasProperty('stackDir')) {
+    cmakeArguments += "-DFETCHCONTENT_SOURCE_DIR_CAN_STACK=${file(stackDir)}"
+}
+
+android {
+    namespace = 'org.openagriculture.agisovt'
+    compileSdk = 35
+    ndkVersion = '28.1.13356709'
+
+    defaultConfig {
+        applicationId = 'org.openagriculture.agisovt'
+        minSdk = 24
+        targetSdk = 35
+        versionCode = vtVersion[1].toInteger() * 10000 + vtVersion[2].toInteger() * 100 + vtVersion[3].toInteger()
+        versionName = "${vtVersion[1]}.${vtVersion[2]}.${vtVersion[3]}"
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+        externalNativeBuild {
+            cmake {
+                targets 'AgISOVirtualTerminal'
+                arguments(*cmakeArguments)
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // Debug key so a local release APK installs; a real keystore is needed before any published release
+            signingConfig = signingConfigs.debug
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file('../CMakeLists.txt')
+            version = '3.31.6'
+        }
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.srcDirs = ["${juceDir}/modules/juce_core/native/javacore/init",
+                            "${juceDir}/modules/juce_core/native/javacore/app",
+                            "${juceDir}/modules/juce_gui_basics/native/javaopt/app"]
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}

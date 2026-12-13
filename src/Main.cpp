@@ -93,6 +93,7 @@ AgISOVirtualTerminalApplication::MainWindow::MainWindow(juce::String name,
 
 #if JUCE_IOS || JUCE_ANDROID
 	setFullScreen(true);
+	Desktop::setScreenSaverEnabled(false);
 #else
 	// ServerMainComponent adds a larger corner grip for touch screens
 	setResizable(true, false);
