@@ -1074,7 +1074,10 @@ void ServerMainComponent::apply_window_state()
 
 		if (savedWindowState.isNotEmpty())
 		{
-			if (auto *window = dynamic_cast<juce::ResizableWindow *>(topLevelComponent))
+			auto *window = dynamic_cast<juce::ResizableWindow *>(topLevelComponent);
+
+			// On mobile the window always fills the screen, and a restored size would undo that
+			if ((nullptr != window) && !window->isKioskMode())
 			{
 				// This keeps the window on a screen which actually exists, which matters when
 				// the saved position was on a display that is no longer connected.
@@ -2371,7 +2374,7 @@ void ServerMainComponent::apply_window_size_limits()
 {
 	auto *window = dynamic_cast<juce::ResizableWindow *>(getTopLevelComponent());
 
-	if (nullptr == window)
+	if ((nullptr == window) || window->isKioskMode())
 	{
 		return;
 	}

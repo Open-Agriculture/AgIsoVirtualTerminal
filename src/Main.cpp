@@ -92,7 +92,8 @@ AgISOVirtualTerminalApplication::MainWindow::MainWindow(juce::String name,
 	setContentOwned(new ServerMainComponent(serverInternalControlFunction, canDrivers, settings.settingsValueTree(), canLog, vtNumber, screenCaptureDir), true);
 
 #if JUCE_IOS || JUCE_ANDROID
-	setFullScreen(true);
+	// setFullScreen alone leaves the Android status bar on top of the menu bar, taking its touches
+	Desktop::getInstance().setKioskModeComponent(this, false);
 	Desktop::setScreenSaverEnabled(false);
 #else
 	// ServerMainComponent adds a larger corner grip for touch screens
