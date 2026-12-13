@@ -13,7 +13,7 @@ if (!juceDir.exists()) {
 
 def vtVersion = (file('../CMakeLists.txt').text =~ /VERSION\s+(\d+)\.(\d+)\.(\d+)/)[0]
 
-def cmakeArguments = ["-DFETCHCONTENT_SOURCE_DIR_JUCE=${juceDir}", '-DANDROID_STL=c++_static', '-DANDROID_CPP_FEATURES=exceptions rtti', '-DANDROID_WEAK_API_DEFS=ON']
+def cmakeArguments = ["-DFETCHCONTENT_SOURCE_DIR_JUCE=${juceDir}", '-DANDROID_WEAK_API_DEFS=ON']
 // -PstackDir=<AgIsoStack-plus-plus checkout> builds against local stack changes
 if (project.hasProperty('stackDir')) {
     cmakeArguments += "-DFETCHCONTENT_SOURCE_DIR_CAN_STACK=${file(stackDir)}"
@@ -43,7 +43,7 @@ android {
 
     buildTypes {
         release {
-            // Debug key so a local release APK installs; a real keystore is needed before any published release
+            // The debug key, so the APK installs without a private keystore
             signingConfig = signingConfigs.debug
         }
     }
@@ -62,10 +62,5 @@ android {
                             "${juceDir}/modules/juce_core/native/javacore/app",
                             "${juceDir}/modules/juce_gui_basics/native/javaopt/app"]
         }
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
     }
 }
