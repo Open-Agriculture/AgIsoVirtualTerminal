@@ -59,8 +59,7 @@ android {
         main {
             manifest.srcFile 'AndroidManifest.xml'
             java.srcDirs = ["${juceDir}/modules/juce_core/native/javacore/init",
-                            "${juceDir}/modules/juce_core/native/javacore/app",
-                            "${juceDir}/modules/juce_gui_basics/native/javaopt/app"]
+                            "${juceDir}/modules/juce_core/native/javacore/app"]
         }
     }
 }
