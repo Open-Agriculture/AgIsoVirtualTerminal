@@ -30,6 +30,13 @@
 #include <set>
 #include <vector>
 
+#ifdef ISOBUS_CANSUB_AVAILABLE
+namespace isobus
+{
+	class CANsubPlugin;
+}
+#endif
+
 class ServerMainComponent : public juce::Component
   , public juce::KeyListener
   , public VTCoreWindow
@@ -255,6 +262,13 @@ private:
 	/// @param[out] reason Why the adapter can't be used, if it can't
 	/// @returns `false` if the picked adapter, or for Kvaser and CANsub any device, isn't connected, otherwise `true`
 	bool select_saved_can_adapter(std::string &reason);
+
+#ifdef ISOBUS_CANSUB_AVAILABLE
+	/// @brief Points the CANsub driver at a listed channel
+	/// @param[in] driver The CANsub driver, which must be closed
+	/// @param[in] name The `name` of the channel in the listing, like "1a2b3c4d-eth.local@1"
+	static void point_cansub_driver(isobus::CANsubPlugin &driver, const std::string &name);
+#endif
 
 	/// @brief Replaces a driver that takes its adapter in the constructor (PCAN, candleLight) with one for an adapter
 	/// @details The new driver is assigned to channel 0 if the old one was, so the selected driver is still found in

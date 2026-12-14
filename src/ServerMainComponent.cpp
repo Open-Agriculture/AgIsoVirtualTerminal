@@ -1558,16 +1558,12 @@ void ServerMainComponent::make_driver_for_adapter(std::uint32_t driverIndex, con
 }
 
 #ifdef ISOBUS_CANSUB_AVAILABLE
-namespace
+void ServerMainComponent::point_cansub_driver(isobus::CANsubPlugin &driver, const std::string &name)
 {
-	/// @brief Points the CANsub driver at a listed channel, whose name is like "1a2b3c4d-eth.local@1"
-	void point_cansub_driver(isobus::CANsubPlugin &driver, const std::string &name)
-	{
-		const auto separator = name.rfind('@');
-		const int channel = String(name.substr(separator + 1)).getIntValue();
-		driver.reconfigure(name.substr(0, separator), static_cast<std::uint8_t>(channel));
-	}
-} // namespace
+	const auto separator = name.rfind('@');
+	const int channel = String(name.substr(separator + 1)).getIntValue();
+	driver.reconfigure(name.substr(0, separator), static_cast<std::uint8_t>(channel));
+}
 #endif
 
 bool ServerMainComponent::select_saved_can_adapter(std::string &reason)
