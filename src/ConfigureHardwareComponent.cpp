@@ -22,6 +22,8 @@
 #endif
 #elif JUCE_LINUX
 #include "isobus/hardware_integration/socket_can_interface.hpp"
+#elif JUCE_ANDROID
+#include "isobus/hardware_integration/proemion_canlink_interface.hpp"
 #endif
 
 ConfigureHardwareComponent::ConfigureHardwareComponent(ConfigureHardwareWindow &parent, std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> &canDrivers) :
@@ -110,6 +112,14 @@ ConfigureHardwareComponent::ConfigureHardwareComponent(ConfigureHardwareWindow &
 	socketCANNameEditor.setSize(getWidth() - 20, 30);
 	socketCANNameEditor.setTopLeftPosition(10, 80);
 	addAndMakeVisible(socketCANNameEditor);
+#elif JUCE_ANDROID
+	canlinkAddressEditor.setName("CANlink Address");
+	canlinkAddressEditor.setText(std::static_pointer_cast<isobus::ProemionCANLinkInterface>(parentCANDrivers.at(0))->get_interface());
+	canlinkAddressEditor.setTextToShowWhenEmpty(TRANS("IP address, optionally with :port (default port 30000)"), getLookAndFeel().findColour(TextEditor::textColourId).withAlpha(0.5f));
+	canlinkAddressEditor.setInputFilter(new TextEditor::LengthAndCharacterRestriction(64, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:"), true);
+	canlinkAddressEditor.setSize(getWidth() - 20, 30);
+	canlinkAddressEditor.setTopLeftPosition(10, 80);
+	addAndMakeVisible(canlinkAddressEditor);
 #endif
 	okButton.onClick = [this]() {
 		apply_selection();
@@ -182,6 +192,8 @@ String ConfigureHardwareComponent::supported_drivers()
 #endif
 #elif JUCE_LINUX
 	drivers.add("SocketCAN");
+#elif JUCE_ANDROID
+	drivers.add("Proemion CANlink");
 #endif
 	return drivers.joinIntoString(", ");
 }
@@ -364,6 +376,9 @@ void ConfigureHardwareComponent::apply_selection()
 #elif JUCE_LINUX
 	std::static_pointer_cast<isobus::SocketCANInterface>(parentCANDrivers.at(0))->set_name(socketCANNameEditor.getText().toStdString());
 	isobus::CANStackLogger::info("Updated socket CAN interface name to: " + socketCANNameEditor.getText().toStdString());
+#elif JUCE_ANDROID
+	std::static_pointer_cast<isobus::ProemionCANLinkInterface>(parentCANDrivers.at(0))->set_interface(canlinkAddressEditor.getText().trim().toStdString());
+	isobus::CANStackLogger::info("Updated the CANlink address to: " + canlinkAddressEditor.getText().trim().toStdString());
 #endif
 	parentWindow.parentServer.save_settings();
 	parentWindow.exitModalState(1);
@@ -382,6 +397,8 @@ void ConfigureHardwareComponent::paint(Graphics &graphics)
 	graphics.drawFittedText(TRANS("Select the CAN driver to use"), 10, 10, bounds.getWidth() - 20, 36, Justification::centredTop, 2);
 #elif JUCE_LINUX
 	graphics.drawFittedText(TRANS("Enter the name of the CAN interface to use (like \"can0\")"), 10, 10, bounds.getWidth() - 20, 54, Justification::centredTop, 3);
+#elif JUCE_ANDROID
+	graphics.drawFittedText(TRANS("Enter the address of the Proemion CANlink to connect to over WiFi"), 10, 10, bounds.getWidth() - 20, 54, Justification::centredTop, 3);
 #endif
 
 	graphics.setFont(12.0f);
@@ -399,6 +416,8 @@ void ConfigureHardwareComponent::paint(Graphics &graphics)
 	}
 #elif JUCE_LINUX
 	graphics.drawFittedText(TRANS("Socket CAN Interface Name"), socketCANNameEditor.getBounds().getX(), socketCANNameEditor.getBounds().getY() - 14, socketCANNameEditor.getBounds().getWidth(), 12, Justification::centredLeft, 1);
+#elif JUCE_ANDROID
+	graphics.drawFittedText(TRANS("CANlink IP Address"), canlinkAddressEditor.getBounds().getX(), canlinkAddressEditor.getBounds().getY() - 14, canlinkAddressEditor.getBounds().getWidth(), 12, Justification::centredLeft, 1);
 #endif
 }
 

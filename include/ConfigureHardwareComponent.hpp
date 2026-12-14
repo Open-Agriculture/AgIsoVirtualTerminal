@@ -70,6 +70,7 @@ private:
 	Label adapterNote;
 	TextEditor socketCANNameEditor;
 	TextEditor touCANSerialEditor;
+	TextEditor canlinkAddressEditor;
 	TextButton okButton;
 	TextButton cancelButton;
 	std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> &parentCANDrivers;
