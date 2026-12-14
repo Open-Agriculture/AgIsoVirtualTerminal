@@ -58,6 +58,7 @@ android {
     sourceSets {
         main {
             manifest.srcFile 'AndroidManifest.xml'
+            res.srcDirs = ['res']
             java.srcDirs = ["${juceDir}/modules/juce_core/native/javacore/init",
                             "${juceDir}/modules/juce_core/native/javacore/app"]
         }
