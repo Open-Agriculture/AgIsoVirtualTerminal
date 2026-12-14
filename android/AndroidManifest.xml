@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- VTService: connectedDevice needs one of the WiFi or Bluetooth permissions from Android 14 -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <uses-permission android:name="android.permission.WAKE_LOCK"/>
+  <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
   <application android:label="AgISOVirtualTerminal" android:icon="@drawable/ic_launcher" android:name="com.rmsl.juce.JuceApp" android:hardwareAccelerated="false">
-    <activity android:name="android.app.Activity" android:exported="true" android:launchMode="singleTask"
+    <activity android:name=".VTActivity" android:exported="true" android:launchMode="singleTask"
               android:hardwareAccelerated="true"
               android:configChanges="keyboard|keyboardHidden|orientation|screenSize|navigation|smallestScreenSize|screenLayout|uiMode|density|fontScale|fontWeightAdjustment|locale|layoutDirection">
       <intent-filter>
@@ -9,5 +15,6 @@
         <category android:name="android.intent.category.LAUNCHER"/>
       </intent-filter>
     </activity>
+    <service android:name=".VTService" android:exported="false" android:foregroundServiceType="connectedDevice"/>
   </application>
 </manifest>
