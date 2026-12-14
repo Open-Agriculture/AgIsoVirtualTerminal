@@ -139,6 +139,11 @@ TEST_F(CANAdapterMatchTests, TheSerialIsShownOnlyWhenTwoAdaptersReadTheSame)
 	isobus::CANDeviceInfo unnamed = device("7", "");
 	unnamed.description.clear();
 	EXPECT_EQ("7", can_adapter_text(unnamed));
+
+	// Two interfaces of the same model are told apart by their names
+	EXPECT_EQ("can0 (mcp251x)", can_interface_text("can0", "mcp251x"));
+	EXPECT_EQ("can1", can_interface_text("can1", ""));
+	EXPECT_EQ("vcan0", can_interface_text("vcan0", "vcan0"));
 	EXPECT_TRUE(can_adapter_needs_serial(devices, first));
 	EXPECT_TRUE(can_adapter_needs_serial(devices, second));
 	EXPECT_FALSE(can_adapter_needs_serial(devices, other));

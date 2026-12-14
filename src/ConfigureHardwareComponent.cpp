@@ -195,7 +195,12 @@ String ConfigureHardwareComponent::supported_drivers()
 
 String ConfigureHardwareComponent::adapter_label(const isobus::CANDeviceInfo &device) const
 {
+#ifdef JUCE_LINUX
+	// Interfaces of the same model would read the same
+	const String text(can_interface_text(device.name, device.description));
+#else
 	const String text(can_adapter_text(device));
+#endif
 
 	if (can_adapter_needs_serial(listedAdapters, device))
 	{

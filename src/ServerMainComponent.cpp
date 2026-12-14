@@ -1670,7 +1670,11 @@ bool ServerMainComponent::select_saved_can_adapter(std::string &reason)
 	}
 
 	isobus::CANDeviceInfo match;
+#ifdef JUCE_LINUX
+	const String adapterName(can_interface_text(savedCANAdapter.name, savedCANAdapter.description));
+#else
 	const String adapterName = savedCANAdapter.description.empty() ? String(savedCANAdapter.name) : String(savedCANAdapter.description);
+#endif
 
 	switch (find_saved_can_adapter(devices, savedCANAdapter, match))
 	{
