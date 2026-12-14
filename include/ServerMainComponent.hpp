@@ -321,7 +321,11 @@ private:
 	bool checkForUpdatesOnStartup = true;
 	bool alwaysOnTop = false;
 	bool restoreOnAlarm = true; ///< Bring the window back when an alarm mask is shown
+#if JUCE_ANDROID
+	bool fitMasksToWindow = true; ///< The window is the whole screen and cannot be resized to show masks that are cut off
+#else
 	bool fitMasksToWindow = false; ///< Scale the masks to fill the window instead of drawing them at their reported size
+#endif
 	bool needToApplyAlwaysOnTop = true; ///< Set when the window still has to be told about the setting
 	juce::String savedWindowState; ///< The window geometry loaded from the settings file
 	bool needToApplyWindowState = true; ///< Set until the saved geometry has been given to the window

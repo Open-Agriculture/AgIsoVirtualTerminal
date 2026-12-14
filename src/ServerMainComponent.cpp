@@ -122,6 +122,8 @@ ServerMainComponent::ServerMainComponent(
 	setWantsKeyboardFocus(true);
 	addKeyListener(this);
 
+#if !JUCE_ANDROID
+	// Releases have no APK to update to
 	const auto millisecondsSinceLastUpdateCheck = Time::getCurrentTime().toMilliseconds() - lastUpdateCheck;
 	const bool hasRecentUpdateCheck = (lastUpdateCheck > 0) &&
 	  (millisecondsSinceLastUpdateCheck >= 0) &&
@@ -131,6 +133,7 @@ ServerMainComponent::ServerMainComponent(
 	{
 		check_for_update(false);
 	}
+#endif
 
 	if (isNewSerialNumber)
 	{
@@ -986,11 +989,11 @@ PopupMenu ServerMainComponent::getMenuForIndex(int index, const juce::String &)
 		{
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::StartStop));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::AutoStart));
-			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::AlwaysOnTop));
 #if !JUCE_ANDROID
+			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::AlwaysOnTop));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::CollapseWindow));
-#endif
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::RestoreOnAlarm));
+#endif
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::FitMasksToWindow));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::ScalePoolsToDataMask));
 		}
@@ -1024,8 +1027,10 @@ PopupMenu ServerMainComponent::getMenuForIndex(int index, const juce::String &)
 		case 3:
 		{
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::About));
+#if !JUCE_ANDROID
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::CheckForUpdates));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::AutoCheckForUpdates));
+#endif
 		}
 		break;
 
