@@ -13,6 +13,9 @@
 #ifdef ISOBUS_WINDOWSCANDLELIGHT_AVAILABLE
 #include "isobus/hardware_integration/candlelight_windows_plugin.hpp"
 #endif
+#ifdef ISOBUS_CANSUB_AVAILABLE
+#include "isobus/hardware_integration/cansub_plugin.hpp"
+#endif
 
 #include "AckSettingsWindow.hpp"
 #include "AlarmMaskAudio.h"
@@ -1591,6 +1594,15 @@ void ServerMainComponent::make_driver_for_adapter(std::uint32_t driverIndex, con
 	}
 }
 
+#ifdef ISOBUS_CANSUB_AVAILABLE
+void ServerMainComponent::point_cansub_driver(isobus::CANsubPlugin &driver, const std::string &name)
+{
+	const auto separator = name.rfind('@');
+	const int channel = String(name.substr(separator + 1)).getIntValue();
+	driver.reconfigure(name.substr(0, separator), static_cast<std::uint8_t>(channel));
+}
+#endif
+
 bool ServerMainComponent::select_saved_can_adapter(std::string &reason)
 {
 	const auto driver = isobus::CANHardwareInterface::get_assigned_can_channel_frame_handler(0);
@@ -1632,6 +1644,27 @@ bool ServerMainComponent::select_saved_can_adapter(std::string &reason)
 				}
 			}
 			reason = TRANS("No Kvaser device is connected").toStdString();
+			return false;
+		}
+	}
+#endif
+#ifdef ISOBUS_CANSUB_AVAILABLE
+	auto cansubDriver = std::dynamic_pointer_cast<isobus::CANsubPlugin>(driver);
+
+	if (nullptr != cansubDriver)
+	{
+		// Found with an mDNS scan, so a device that is gone fails here instead of after the connect timeout
+		devices = isobus::CANsubPlugin::get_available_devices();
+		isListed = true;
+
+		if (!hasSavedAdapter)
+		{
+			if (!devices.empty())
+			{
+				point_cansub_driver(*cansubDriver, devices.front().name);
+				return true;
+			}
+			reason = TRANS("No CANsub was found").toStdString();
 			return false;
 		}
 	}
@@ -1684,6 +1717,12 @@ bool ServerMainComponent::select_saved_can_adapter(std::string &reason)
 			if (nullptr != kvaserDriver)
 			{
 				kvaserDriver->reconfigure(std::stoi(match.name), kvaserDriver->get_bitrate());
+			}
+#endif
+#ifdef ISOBUS_CANSUB_AVAILABLE
+			if (nullptr != cansubDriver)
+			{
+				point_cansub_driver(*cansubDriver, match.name);
 			}
 #endif
 #ifdef ISOBUS_WINDOWSCANDLELIGHT_AVAILABLE
