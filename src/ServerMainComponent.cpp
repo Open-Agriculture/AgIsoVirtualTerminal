@@ -1698,7 +1698,7 @@ bool ServerMainComponent::select_saved_can_adapter(std::string &reason)
 				socketCANDriver->set_name(match.name);
 			}
 #endif
-			isobus::CANStackLogger::info("Using the CAN adapter " + match.description + " (" + match.name + ")");
+			isobus::CANStackLogger::info("Using the CAN adapter " + can_interface_text(match.name, match.description));
 			return true;
 		}
 

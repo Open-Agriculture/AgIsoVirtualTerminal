@@ -382,7 +382,7 @@ void ConfigureHardwareComponent::apply_selection()
 
 	if (adapter.is_set())
 	{
-		isobus::CANStackLogger::info("Selected the CAN adapter " + adapter.description + " (" + adapter.name + ")");
+		isobus::CANStackLogger::info("Selected the CAN adapter " + can_interface_text(adapter.name, adapter.description));
 	}
 	parentWindow.parentServer.save_settings();
 	parentWindow.exitModalState(1);
