@@ -3,7 +3,7 @@
   <uses-permission android:name="android.permission.INTERNET"/>
   <application android:label="AgISOVirtualTerminal" android:name="com.rmsl.juce.JuceApp" android:hardwareAccelerated="false">
     <activity android:name="android.app.Activity" android:exported="true" android:launchMode="singleTask"
-              android:hardwareAccelerated="true" android:screenOrientation="userLandscape"
+              android:hardwareAccelerated="true"
               android:configChanges="keyboard|keyboardHidden|orientation|screenSize|navigation|smallestScreenSize|screenLayout|uiMode">
       <intent-filter>
         <action android:name="android.intent.action.MAIN"/>
