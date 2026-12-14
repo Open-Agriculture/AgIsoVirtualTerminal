@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - sujan/android-build
   pull_request:
     types: [opened, synchronize, reopened]
   workflow_call:
@@ -206,6 +205,7 @@ jobs:
           if-no-files-found: error
   android_build:
     name: Android Build
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -213,15 +213,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
       - name: Compile
-        env:
-          DEBUG_KEYSTORE: ${{ secrets.ANDROID_DEBUG_KEYSTORE }}
         run: |
-          # With the secret every build signs with the same key, so a new APK installs over the previous one.
-          # Without it (a PR from a fork) Gradle makes a throwaway key.
-          if [ -n "$DEBUG_KEYSTORE" ]; then
-            mkdir -p ~/.android
-            echo "$DEBUG_KEYSTORE" | base64 -d > ~/.android/debug.keystore
-          fi
           # juceaide runs on the host and needs juce_graphics' Linux packages
           sudo apt-get update
           sudo apt-get install -y libfreetype-dev libfontconfig1-dev

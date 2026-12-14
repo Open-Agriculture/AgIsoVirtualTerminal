@@ -2,9 +2,10 @@ plugins {
     id 'com.android.application' version '9.5.3'
 }
 
-// The JUCE the desktop build fetches, cloned here because Gradle needs its Java sources before CMake runs
+// The JUCE the desktop build fetches, cloned here because Gradle needs its Java sources before CMake runs.
+// Not under build/, which the clean task deletes after this has run.
 def juceTag = (file('../cmake/FindJUCE.cmake').text =~ /GIT_TAG\s+(\S+)/)[0][1]
-def juceDir = layout.buildDirectory.dir("juce-${juceTag}").get().asFile
+def juceDir = file(".gradle/juce-${juceTag}")
 if (!juceDir.exists()) {
     providers.exec {
         commandLine 'git', 'clone', '--quiet', '--depth', '1', '--branch', juceTag, 'https://github.com/juce-framework/JUCE.git', juceDir.path
@@ -12,12 +13,6 @@ if (!juceDir.exists()) {
 }
 
 def vtVersion = (file('../CMakeLists.txt').text =~ /VERSION\s+(\d+)\.(\d+)\.(\d+)/)[0]
-
-def cmakeArguments = ["-DFETCHCONTENT_SOURCE_DIR_JUCE=${juceDir}", '-DANDROID_WEAK_API_DEFS=ON']
-// -PstackDir=<AgIsoStack-plus-plus checkout> builds against local stack changes
-if (project.hasProperty('stackDir')) {
-    cmakeArguments += "-DFETCHCONTENT_SOURCE_DIR_CAN_STACK=${file(stackDir)}"
-}
 
 android {
     namespace = 'org.openagriculture.agisovt'
@@ -36,7 +31,7 @@ android {
         externalNativeBuild {
             cmake {
                 targets 'AgISOVirtualTerminal'
-                arguments(*cmakeArguments)
+                arguments "-DFETCHCONTENT_SOURCE_DIR_JUCE=${juceDir}", '-DANDROID_WEAK_API_DEFS=ON'
             }
         }
     }

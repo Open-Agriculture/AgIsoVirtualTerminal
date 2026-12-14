@@ -167,6 +167,19 @@ cmake --build build
 
 The program ends up under `build/AgISOVirtualTerminal_artefacts/`.
 
+### Building for Android
+
+Android support is experimental. The app runs on 64-bit ARM devices with Android 7 or newer, but it can't connect to a CAN bus on a normal tablet yet: SocketCAN is the only driver in it, and Android doesn't let apps use that.
+
+You'll need JDK 17 and the Android SDK with its CMake 3.31.6 package. Set `JAVA_HOME` and `ANDROID_HOME` to them, then run:
+
+```
+cd android
+./gradlew assembleRelease
+```
+
+The APK ends up under `android/build/outputs/apk/release/`. It is signed with a debug key that differs per computer, so uninstall a copy that was built somewhere else first.
+
 ### Running the unit tests
 
 The unit tests cover the JUCE-free VT core in `core/`.
