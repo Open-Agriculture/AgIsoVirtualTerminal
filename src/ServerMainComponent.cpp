@@ -101,7 +101,10 @@ ServerMainComponent::ServerMainComponent(
 	addAndMakeVisible(menuBar);
 	collapseButton.setButtonText(TRANS("Collapse"));
 	collapseButton.onClick = [this]() { collapse_window(); };
+#if !JUCE_ANDROID
+	// Android leaves a blank screen behind the collapsed button instead of the other apps
 	addAndMakeVisible(collapseButton);
+#endif
 
 	// Make sure you set the size of the component after
 	// you add any child components.
@@ -415,7 +418,11 @@ void ServerMainComponent::resized()
 	const int loggerTop = lMenuBarHeight + minimum_height();
 	loggerViewport.setBounds(0, loggerTop, getWidth(), juce::jmax(0, getHeight() - loggerTop));
 	auto menuBarArea = lBounds.removeFromTop(lMenuBarHeight).withTrimmedRight(CAN_STATUS_INDICATOR_WIDTH);
-	collapseButton.setBounds(menuBarArea.removeFromRight(COLLAPSE_BUTTON_WIDTH).reduced(2));
+
+	if (nullptr != collapseButton.getParentComponent())
+	{
+		collapseButton.setBounds(menuBarArea.removeFromRight(COLLAPSE_BUTTON_WIDTH).reduced(2));
+	}
 	menuBar.setBounds(menuBarArea);
 
 	if (nullptr != resizeGrip)
@@ -980,7 +987,9 @@ PopupMenu ServerMainComponent::getMenuForIndex(int index, const juce::String &)
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::StartStop));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::AutoStart));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::AlwaysOnTop));
+#if !JUCE_ANDROID
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::CollapseWindow));
+#endif
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::RestoreOnAlarm));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::FitMasksToWindow));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::ScalePoolsToDataMask));
