@@ -88,6 +88,7 @@ public:
 	static constexpr std::uint32_t PCAN_DRIVER_INDEX = 0; ///< Where the PEAK PCAN driver is in the Windows CAN driver list
 	static constexpr std::uint32_t CANDLELIGHT_DRIVER_INDEX = 4; ///< Where the candleLight driver is in the Windows CAN driver list
 	static constexpr std::uint32_t KVASER_DRIVER_INDEX = 5; ///< Where the Kvaser driver is in the Windows CAN driver list
+	static constexpr std::uint32_t CANSUB_DRIVER_INDEX = 6; ///< Where the CANsub driver is in the Windows CAN driver list
 	static constexpr std::uint32_t NO_DRIVER_INDEX = 0xFFFFFFFF; ///< No driver
 
 	/// @brief Returns the CAN adapter the user picked
@@ -249,9 +250,10 @@ private:
 
 	/// @brief Looks up the picked CAN adapter in a fresh listing and points the driver in use at it
 	/// @details Kvaser renumbers its channels, so it's pointed at the adapter's current channel, or with no adapter
-	/// picked, at the first connected Kvaser device. If the picked adapter can't be confirmed, nothing is opened.
+	/// picked, at the first connected Kvaser device. A CANsub is pointed at the picked channel, or with none picked,
+	/// at the first channel found. If the picked adapter can't be confirmed, nothing is opened.
 	/// @param[out] reason Why the adapter can't be used, if it can't
-	/// @returns `false` if the picked adapter, or for Kvaser any device, isn't connected, otherwise `true`
+	/// @returns `false` if the picked adapter, or for Kvaser and CANsub any device, isn't connected, otherwise `true`
 	bool select_saved_can_adapter(std::string &reason);
 
 	/// @brief Replaces a driver that takes its adapter in the constructor (PCAN, candleLight) with one for an adapter
