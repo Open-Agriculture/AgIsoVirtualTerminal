@@ -859,6 +859,10 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 #endif
 			// Opens over the VT, on its screen, with the size the window took to fit its title bar
 			configureHardwareWindow->centreAroundComponent(this, configureHardwareWindow->getWidth(), configureHardwareWindow->getHeight());
+#if JUCE_ANDROID
+			// Below the menu bar, so the keyboard doesn't cover the address field
+			configureHardwareWindow->setTopLeftPosition(configureHardwareWindow->getX(), menuBar.getBottom());
+#endif
 
 			// A modal dialog is still its own window, so it has to be raised too when the main
 			// window is pinned on top, or it would open behind it.
