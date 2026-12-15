@@ -20,6 +20,9 @@
 #ifdef ISOBUS_WINDOWSCANDLELIGHT_AVAILABLE
 #include "isobus/hardware_integration/candlelight_windows_plugin.hpp"
 #endif
+#ifdef ISOBUS_CANSUB_AVAILABLE
+#include "isobus/hardware_integration/cansub_plugin.hpp"
+#endif
 #elif JUCE_LINUX
 #include "isobus/hardware_integration/socket_can_interface.hpp"
 #endif
@@ -50,9 +53,9 @@ ConfigureHardwareComponent::ConfigureHardwareComponent(ConfigureHardwareWindow &
 	hardwareInterfaceSelector.setTextWhenNothingSelected(TRANS("Select Hardware Interface"));
 
 #ifdef ISOBUS_WINDOWSINNOMAKERUSB2CAN_AVAILABLE
-	hardwareInterfaceSelector.addItemList({ "PEAK PCAN USB", "Innomaker2CAN", "TouCAN", "SysTec", "candleLight / gs_usb (WinUSB)", "Kvaser" }, 1);
+	hardwareInterfaceSelector.addItemList({ "PEAK PCAN USB", "Innomaker2CAN", "TouCAN", "SysTec", "candleLight / gs_usb (WinUSB)", "Kvaser", "CSS Electronics CANsub" }, 1);
 #else
-	hardwareInterfaceSelector.addItemList({ "PEAK PCAN USB", TRANS("Innomaker2CAN (not supported with mingw)"), "TouCAN", "SysTec", "candleLight / gs_usb (WinUSB)", "Kvaser" }, 1);
+	hardwareInterfaceSelector.addItemList({ "PEAK PCAN USB", TRANS("Innomaker2CAN (not supported with mingw)"), "TouCAN", "SysTec", "candleLight / gs_usb (WinUSB)", "Kvaser", "CSS Electronics CANsub" }, 1);
 #endif
 	int selectedID = 1;
 
@@ -135,6 +138,12 @@ bool ConfigureHardwareComponent::can_list_adapters(std::uint32_t driverIndex)
 		return true;
 	}
 #endif
+#ifdef ISOBUS_CANSUB_AVAILABLE
+	if (ServerMainComponent::CANSUB_DRIVER_INDEX == driverIndex)
+	{
+		return true;
+	}
+#endif
 #endif
 	(void)driverIndex;
 	return false;
@@ -159,6 +168,12 @@ std::vector<isobus::CANDeviceInfo> ConfigureHardwareComponent::list_adapters(std
 		return isobus::KvaserCANlibWindowsPlugin::get_available_devices();
 	}
 #endif
+#ifdef ISOBUS_CANSUB_AVAILABLE
+	if (ServerMainComponent::CANSUB_DRIVER_INDEX == driverIndex)
+	{
+		return isobus::CANsubPlugin::get_available_devices();
+	}
+#endif
 #endif
 	(void)driverIndex;
 	return {};
@@ -179,6 +194,9 @@ String ConfigureHardwareComponent::supported_drivers()
 #endif
 #ifdef ISOBUS_WINDOWSKVASERCANLIB_AVAILABLE
 	drivers.add("Kvaser");
+#endif
+#ifdef ISOBUS_CANSUB_AVAILABLE
+	drivers.add("CSS Electronics CANsub");
 #endif
 #elif JUCE_LINUX
 	drivers.add("SocketCAN");
@@ -242,6 +260,10 @@ void ConfigureHardwareComponent::update_adapter_list()
 	{
 		adapterSelector.addItem(TRANS("First connected Kvaser device"), FIRST_DEVICE_ITEM_ID);
 	}
+	else if (ServerMainComponent::CANSUB_DRIVER_INDEX == driverIndex)
+	{
+		adapterSelector.addItem(TRANS("First CANsub found"), FIRST_DEVICE_ITEM_ID);
+	}
 
 	for (std::size_t i = 0; i < listedAdapters.size(); i++)
 	{
@@ -269,7 +291,7 @@ void ConfigureHardwareComponent::update_adapter_list()
 	{
 		wanted = server.get_saved_can_adapter();
 	}
-	else if (ServerMainComponent::KVASER_DRIVER_INDEX == driverIndex)
+	else if ((ServerMainComponent::KVASER_DRIVER_INDEX == driverIndex) || (ServerMainComponent::CANSUB_DRIVER_INDEX == driverIndex))
 	{
 		selectedItem = FIRST_DEVICE_ITEM_ID;
 	}
