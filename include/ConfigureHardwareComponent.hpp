@@ -43,6 +43,10 @@ private:
 	/// @returns The driver names, separated by commas
 	static String supported_drivers();
 
+	/// @brief Returns the index of the selected driver in the CAN driver list
+	/// @returns The selected driver's index
+	std::uint32_t selected_driver_index() const;
+
 	/// @brief Fills the adapter list for the selected driver, or hides it if the driver can't list its adapters
 	void update_adapter_list();
 
@@ -68,7 +72,6 @@ private:
 	ComboBox adapterSelector;
 	TextButton refreshButton;
 	Label adapterNote;
-	TextEditor socketCANNameEditor;
 	TextEditor touCANSerialEditor;
 	TextButton okButton;
 	TextButton cancelButton;
