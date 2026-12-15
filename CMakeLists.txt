@@ -45,7 +45,7 @@ elseif(APPLE)
   set(CAN_DRIVER "MacCANPCAN")
 elseif(ANDROID)
   # No CAN port on a phone or tablet, so the VT reaches the bus over WiFi
-  set(CAN_DRIVER "proemion")
+  set(CAN_DRIVER "ProemionCANlink")
 else()
   set(CAN_DRIVER "SocketCAN")
 endif()
