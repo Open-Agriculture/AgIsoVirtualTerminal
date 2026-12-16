@@ -218,7 +218,7 @@ void ServerMainComponent::on_working_set_disconnect(std::shared_ptr<isobus::Virt
 
 void ServerMainComponent::update_ack_button_visibility()
 {
-	screen.workingSetSelector.set_ack_button_visible(showAckButton && core.is_active_alarm_mask());
+	screen.set_ack_button_visible(showAckButton && core.is_active_alarm_mask());
 }
 
 void ServerMainComponent::apply_soft_key_layout(int columns, int rows)

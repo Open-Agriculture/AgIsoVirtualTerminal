@@ -9,51 +9,13 @@
 #include "VTCore.hpp"
 #include "WorkingSetLoadingIndicatorComponent.hpp"
 
-WorkingSetSelectorComponent::AckButton::AckButton() :
-  juce::TextButton("ACK")
-{
-}
-
-void WorkingSetSelectorComponent::AckButton::paintButton(juce::Graphics &g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown)
-{
-	auto backgroundColour = findColour(getToggleState() ? juce::TextButton::buttonOnColourId : juce::TextButton::buttonColourId);
-	getLookAndFeel().drawButtonBackground(g, *this, backgroundColour, shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
-	g.setColour(juce::Colours::deepskyblue.withAlpha(0.75f));
-	g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(2.0f), 4.0f, 4.0f);
-
-	auto textBounds = getLocalBounds().withSizeKeepingCentre(juce::roundToInt(static_cast<float>(getWidth()) * LABEL_WIDTH_RATIO), getHeight());
-	juce::Font font(juce::FontOptions(1.0f));
-	juce::GlyphArrangement glyphs;
-	glyphs.addLineOfText(font, getButtonText(), 0.0f, 0.0f);
-	const auto textWidthAtUnitHeight = glyphs.getBoundingBox(0, -1, true).getWidth();
-	if (textWidthAtUnitHeight > 0.0f)
-	{
-		font.setHeight(static_cast<float>(textBounds.getWidth()) / textWidthAtUnitHeight);
-	}
-	font.setHeight(std::min(font.getHeight(), static_cast<float>(textBounds.getHeight()) * LABEL_WIDTH_RATIO));
-
-	g.setColour(findColour(getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId));
-	g.setFont(font);
-	g.drawText(getButtonText(), textBounds, juce::Justification::centred, false);
-}
-
 WorkingSetSelectorComponent::WorkingSetSelectorComponent(VTCore &server) :
   parentServer(server)
 {
 	setOpaque(false);
 
-	// The server is not fully constructed yet, so it sets the real bounds when it lays itself out
+	// The server is not fully constructed yet, so ScreenComponent sets the real height when it lays itself out
 	setSize(WIDTH, 0);
-	ackButton.onStateChange = [this]() {
-		const auto isPressed = ackButton.isDown();
-		if (ackButtonPressed != isPressed)
-		{
-			ackButtonPressed = isPressed;
-			parentServer.send_alarm_ack_command(isPressed ? isobus::VirtualTerminalBase::KeyActivationCode::ButtonPressedOrLatched : isobus::VirtualTerminalBase::KeyActivationCode::ButtonUnlatchedOrReleased);
-		}
-	};
-	addAndMakeVisible(ackButton);
-	ackButton.setVisible(false);
 }
 
 void WorkingSetSelectorComponent::update_drawn_working_sets(const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &managedWorkingSetList)
@@ -71,7 +33,6 @@ void WorkingSetSelectorComponent::update_drawn_working_sets(const std::vector<st
 		}
 	}
 
-	ackButton.toFront(false);
 	repaint();
 }
 
@@ -124,12 +85,6 @@ void WorkingSetSelectorComponent::paint_highlight(Graphics &g, const std::shared
 	}
 }
 
-void WorkingSetSelectorComponent::resized()
-{
-	// The owner positions this column; setting bounds here used to move it over the menu bar
-	update_ack_button_bounds();
-}
-
 void WorkingSetSelectorComponent::redraw(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
 {
 	for (std::size_t i = 0; i < children.size(); i++)
@@ -148,7 +103,6 @@ void WorkingSetSelectorComponent::redraw(const std::shared_ptr<isobus::VirtualTe
 		}
 	}
 	repaint();
-	ackButton.toFront(false);
 }
 
 void WorkingSetSelectorComponent::update_iop_load_indicators()
@@ -165,19 +119,6 @@ void WorkingSetSelectorComponent::update_iop_load_indicators()
 	}
 }
 
-void WorkingSetSelectorComponent::set_ack_button_visible(bool shouldBeVisible)
-{
-	if (!shouldBeVisible && ackButtonPressed)
-	{
-		ackButtonPressed = false;
-		parentServer.send_alarm_ack_command(isobus::VirtualTerminalBase::KeyActivationCode::ButtonUnlatchedOrReleased);
-	}
-	ackButton.setVisible(shouldBeVisible);
-	update_ack_button_bounds();
-	ackButton.toFront(false);
-	repaint();
-}
-
 constexpr int WorkingSetSelectorComponent::button_padding()
 {
 	return (WIDTH - BUTTON_WIDTH) / 2;
@@ -186,6 +127,11 @@ constexpr int WorkingSetSelectorComponent::button_padding()
 juce::Rectangle<int> WorkingSetSelectorComponent::button_bounds(int index)
 {
 	return { button_padding(), button_padding() + index * (BUTTON_HEIGHT + button_padding()), BUTTON_WIDTH, BUTTON_HEIGHT };
+}
+
+int WorkingSetSelectorComponent::get_content_height() const
+{
+	return button_bounds(static_cast<int>(children.size())).getY();
 }
 
 std::shared_ptr<Component> WorkingSetSelectorComponent::getWorkingSetChildComponent(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, int workingSetIndex)
@@ -210,15 +156,29 @@ std::shared_ptr<Component> WorkingSetSelectorComponent::getWorkingSetChildCompon
 	return workingSetComponent;
 }
 
-void WorkingSetSelectorComponent::update_ack_button_bounds()
+void WorkingSetSelectorComponent::mouseDown(const MouseEvent &)
 {
-	const auto ackButtonSize = BUTTON_WIDTH;
-	const auto ackButtonY = std::max(0, getHeight() - ackButtonSize - button_padding());
-	ackButton.setBounds(button_padding(), ackButtonY, ackButtonSize, ackButtonSize);
+	mouseDownTime = juce::Time::getMillisecondCounterHiRes();
 }
 
 void WorkingSetSelectorComponent::mouseUp(const MouseEvent &event)
 {
+	constexpr double MOVING_LIST_WINDOW_MS = 100.0;
+
+	// A press on a moving list stops it, and one the list moved under no longer points at the button it started on
+	if ((mouseDownTime - lastMovedTime) < MOVING_LIST_WINDOW_MS)
+	{
+		return;
+	}
+
+	const auto *viewport = findParentComponentOfClass<juce::Viewport>();
+
+	// JUCE calls this before the viewport ends its drag
+	if ((nullptr != viewport) && viewport->isCurrentlyScrollingOnDrag())
+	{
+		return;
+	}
+
 	auto relativeEvent = event.getEventRelativeTo(this);
 
 	if ((button_padding() <= relativeEvent.getMouseDownX()) && (relativeEvent.getMouseDownX() < button_padding() + BUTTON_WIDTH) && (button_padding() <= relativeEvent.getMouseDownY()) && (relativeEvent.getMouseDownY() < button_padding() + (button_padding() + BUTTON_HEIGHT) * children.size()))
@@ -231,4 +191,9 @@ void WorkingSetSelectorComponent::mouseUp(const MouseEvent &event)
 		}
 		repaint();
 	}
+}
+
+void WorkingSetSelectorComponent::moved()
+{
+	lastMovedTime = juce::Time::getMillisecondCounterHiRes();
 }

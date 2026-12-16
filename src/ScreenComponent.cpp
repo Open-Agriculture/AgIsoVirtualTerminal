@@ -15,7 +15,14 @@ ScreenComponent::ScreenComponent(VTCore &vtCore) :
 {
 	// Clicks beside the areas go to the window behind
 	setInterceptsMouseClicks(false, true);
-	addAndMakeVisible(workingSetSelector);
+	workingSetViewport.setViewedComponent(&workingSetSelector, false);
+	workingSetViewport.setScrollBarsShown(true, false);
+	workingSetViewport.setScrollOnDragMode(juce::Viewport::ScrollOnDragMode::all);
+	// Otherwise the viewport would handle the arrow keys
+	workingSetViewport.setWantsKeyboardFocus(false);
+	addAndMakeVisible(workingSetViewport);
+	ackButton.onStateChange = [this]() { on_ack_button_state_change(); };
+	addChildComponent(ackButton);
 	addAndMakeVisible(dataMaskRenderer);
 	addAndMakeVisible(softKeyMaskRenderer);
 }
@@ -72,6 +79,7 @@ void ScreenComponent::repaint_data_and_soft_key_mask()
 void ScreenComponent::update_drawn_working_sets(const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &workingSets)
 {
 	workingSetSelector.update_drawn_working_sets(workingSets);
+	layout_working_set_column();
 }
 
 void ScreenComponent::close_replaced_input_dialog(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
@@ -85,6 +93,17 @@ void ScreenComponent::on_working_set_disconnect(std::shared_ptr<isobus::VirtualT
 	softKeyMaskRenderer.on_working_set_disconnect(workingSet);
 }
 
+void ScreenComponent::set_ack_button_visible(bool shouldBeVisible)
+{
+	if (!shouldBeVisible && ackButtonPressed)
+	{
+		ackButtonPressed = false;
+		core.send_alarm_ack_command(isobus::VirtualTerminalBase::KeyActivationCode::ButtonUnlatchedOrReleased);
+	}
+	ackButton.setVisible(shouldBeVisible);
+	layout_working_set_column();
+}
+
 void ScreenComponent::resized()
 {
 	const int dataMaskWidth = core.get_data_mask_area_size_x_pixels();
@@ -92,13 +111,68 @@ void ScreenComponent::resized()
 	const int dataMaskLeft = juce::roundToInt(WorkingSetSelectorComponent::WIDTH * selectorScale);
 	const int softKeyLeft = dataMaskLeft + juce::roundToInt(dataMaskWidth * maskScale);
 
-	// Derived from the scaled mask height, so the selector lines up with the masks whatever its own scale
-	workingSetSelector.setBounds(0, 0, WorkingSetSelectorComponent::WIDTH, juce::roundToInt((dataMaskHeight * maskScale) / selectorScale));
-	workingSetSelector.setTransform(juce::AffineTransform::scale(selectorScale));
+	layout_working_set_column();
 
 	dataMaskRenderer.setBounds(dataMaskLeft, 0, dataMaskWidth, dataMaskHeight);
 	dataMaskRenderer.setTransform(juce::AffineTransform::scale(maskScale, maskScale, static_cast<float>(dataMaskLeft), 0.0f));
 
 	softKeyMaskRenderer.setBounds(softKeyLeft, 0, core.get_settings().softKeys.total_width(), dataMaskHeight);
 	softKeyMaskRenderer.setTransform(juce::AffineTransform::scale(maskScale, maskScale, static_cast<float>(softKeyLeft), 0.0f));
+}
+
+ScreenComponent::AckButton::AckButton() :
+  juce::TextButton("ACK")
+{
+}
+
+void ScreenComponent::AckButton::paintButton(juce::Graphics &g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown)
+{
+	auto backgroundColour = findColour(getToggleState() ? juce::TextButton::buttonOnColourId : juce::TextButton::buttonColourId);
+	getLookAndFeel().drawButtonBackground(g, *this, backgroundColour, shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
+	g.setColour(juce::Colours::deepskyblue.withAlpha(0.75f));
+	g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(2.0f), 4.0f, 4.0f);
+
+	auto textBounds = getLocalBounds().withSizeKeepingCentre(juce::roundToInt(static_cast<float>(getWidth()) * LABEL_WIDTH_RATIO), getHeight());
+	juce::Font font(juce::FontOptions(1.0f));
+	juce::GlyphArrangement glyphs;
+	glyphs.addLineOfText(font, getButtonText(), 0.0f, 0.0f);
+	const auto textWidthAtUnitHeight = glyphs.getBoundingBox(0, -1, true).getWidth();
+	if (textWidthAtUnitHeight > 0.0f)
+	{
+		font.setHeight(static_cast<float>(textBounds.getWidth()) / textWidthAtUnitHeight);
+	}
+	font.setHeight(std::min(font.getHeight(), static_cast<float>(textBounds.getHeight()) * LABEL_WIDTH_RATIO));
+
+	g.setColour(findColour(getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId));
+	g.setFont(font);
+	g.drawText(getButtonText(), textBounds, juce::Justification::centred, false);
+}
+
+void ScreenComponent::layout_working_set_column()
+{
+	// Derived from the scaled mask height, so the column lines up with the masks whatever its own scale
+	const int columnHeight = juce::roundToInt((core.get_data_mask_area_size_y_pixels() * maskScale) / selectorScale);
+	const auto firstButton = WorkingSetSelectorComponent::button_bounds(0);
+
+	ackButton.setBounds(firstButton.withY(std::max(0, columnHeight - firstButton.getBottom())));
+	ackButton.setTransform(juce::AffineTransform::scale(selectorScale));
+
+	const int listHeight = ackButton.isVisible() ? ackButton.getY() : columnHeight;
+	const int contentHeight = workingSetSelector.get_content_height();
+	// Narrower beside the scroll bar, or a drag could also move the list sideways
+	const int listWidth = WorkingSetSelectorComponent::WIDTH - ((contentHeight > listHeight) ? workingSetViewport.getScrollBarThickness() : 0);
+
+	workingSetViewport.setBounds(0, 0, WorkingSetSelectorComponent::WIDTH, listHeight);
+	workingSetViewport.setTransform(juce::AffineTransform::scale(selectorScale));
+	workingSetSelector.setSize(listWidth, std::max(contentHeight, listHeight));
+}
+
+void ScreenComponent::on_ack_button_state_change()
+{
+	const auto isPressed = ackButton.isDown();
+	if (ackButtonPressed != isPressed)
+	{
+		ackButtonPressed = isPressed;
+		core.send_alarm_ack_command(isPressed ? isobus::VirtualTerminalBase::KeyActivationCode::ButtonPressedOrLatched : isobus::VirtualTerminalBase::KeyActivationCode::ButtonUnlatchedOrReleased);
+	}
 }
