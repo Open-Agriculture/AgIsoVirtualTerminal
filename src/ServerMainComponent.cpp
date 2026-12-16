@@ -54,8 +54,14 @@ ServerMainComponent::ServerMainComponent(
 	isobus::CANStackLogger::set_can_stack_logger_sink(&logger);
 	isobus::CANStackLogger::set_log_level(isobus::CANStackLogger::LoggingLevel::Info);
 
-	logger.setVisible(true);
-	loggerViewport.setVisible(true);
+#if JUCE_ANDROID
+	// A phone is too short for the log under the masks. It can be shown from Configure -> Logging.
+	const bool showLogByDefault = false;
+#else
+	const bool showLogByDefault = true;
+#endif
+	logger.setVisible(showLogByDefault);
+	loggerViewport.setVisible(showLogByDefault);
 
 	check_load_settings(settings);
 
@@ -119,6 +125,10 @@ ServerMainComponent::ServerMainComponent(
 
 	setApplicationCommandManagerToWatch(&mCommandManager);
 	mCommandManager.registerAllCommandsForTarget(this);
+#if JUCE_ANDROID
+	// The window's content is the phone layout, so JUCE wouldn't find the commands from there
+	mCommandManager.setFirstCommandTarget(this);
+#endif
 	startTimer(50);
 
 	setWantsKeyboardFocus(true);
@@ -446,6 +456,7 @@ void ServerMainComponent::resized()
 	{
 		logger.setSize(loggerViewport.getMaximumVisibleWidth(), loggerViewport.getMaximumVisibleHeight());
 	}
+	fit_dialog();
 }
 
 void ServerMainComponent::parentHierarchyChanged()
@@ -640,6 +651,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 			popupMenu->addTextBlock(TRANS("This software is licensed under the GPL-3.0. You may use or change this software, even commercially, but you may not include it as part of closed-source software. Refer to this project's GitHub page for more details on your license obligations. Please retain the original copyright statements found in this software."));
 			popupMenu->addTextBlock(TRANS("This is an ISO11783-6 virtual terminal server application based on AgIsoStack++ and the JUCE framework. This software is intended to be used for testing ISO11783 applications that consume AgIsoStack libraries, and serves as a reference implementation of our VT server files in AgIsoStack++."));
 			popupMenu->addButton(TRANS("OK"), 0, KeyPress(KeyPress::returnKey, 0, 0));
+			show_dialog(*popupMenu);
 			popupMenu->enterModalState(true, ModalCallbackFunction::create(LanguageCommandConfigClosed{ *this }));
 			retVal = true;
 		}
@@ -677,6 +689,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 			popupMenu->getComboBoxComponent("Volume Units")->setSelectedItemIndex(static_cast<int>(languageCommandInterface.get_commanded_volume_units()));
 			popupMenu->addButton(TRANS("OK"), 1, KeyPress(KeyPress::returnKey, 0, 0));
 			popupMenu->addButton(TRANS("Cancel"), 0, KeyPress(KeyPress::escapeKey, 0, 0));
+			show_dialog(*popupMenu);
 			popupMenu->enterModalState(true, ModalCallbackFunction::create(LanguageCommandConfigClosed{ *this }));
 		}
 		break;
@@ -688,6 +701,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 			popupMenu->addButton(TRANS("OK"), 2, KeyPress(KeyPress::returnKey, 0, 0));
 			popupMenu->addButton(TRANS("Cancel"), 0, KeyPress(KeyPress::escapeKey, 0, 0));
 			popupMenu->getComboBoxComponent("Version")->setSelectedItemIndex(static_cast<int>(vtSettings.version));
+			show_dialog(*popupMenu);
 			popupMenu->enterModalState(true, ModalCallbackFunction::create(LanguageCommandConfigClosed{ *this }));
 			retVal = true;
 		}
@@ -712,6 +726,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 
 			popupMenu->addButton(TRANS("OK"), 3, KeyPress(KeyPress::returnKey, 0, 0));
 			popupMenu->addButton(TRANS("Cancel"), 0, KeyPress(KeyPress::escapeKey, 0, 0));
+			show_dialog(*popupMenu);
 			popupMenu->enterModalState(true, ModalCallbackFunction::create(LanguageCommandConfigClosed{ *this }));
 			retVal = true;
 		}
@@ -734,6 +749,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 			popupMenu->getComboBoxComponent("Save IOP data before parsing")->setSelectedItemIndex(vtSettings.saveIopBeforeParse ? 1 : 0);
 			popupMenu->addButton(TRANS("OK"), 4, KeyPress(KeyPress::returnKey, 0, 0));
 			popupMenu->addButton(TRANS("Cancel"), 0, KeyPress(KeyPress::escapeKey, 0, 0));
+			show_dialog(*popupMenu);
 			popupMenu->enterModalState(true, ModalCallbackFunction::create(LanguageCommandConfigClosed{ *this }));
 			retVal = true;
 		}
@@ -742,6 +758,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 		case static_cast<int>(CommandIDs::ConfigureShortcuts):
 		{
 			popupMenu = std::make_unique<AckSettingsWindow>(alarmAckKeyCode, showAckButton);
+			show_dialog(*popupMenu);
 			popupMenu->enterModalState(true, ModalCallbackFunction::create(LanguageCommandConfigClosed{ *this }));
 			retVal = true;
 		}
@@ -867,6 +884,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 			// A modal dialog is still its own window, so it has to be raised too when the main
 			// window is pinned on top, or it would open behind it.
 			configureHardwareWindow->setAlwaysOnTop(alwaysOnTop);
+			show_dialog(*configureHardwareWindow);
 			configureHardwareWindow->enterModalState(true);
 			retVal = true;
 		}
@@ -2380,15 +2398,19 @@ double ServerMainComponent::display_scale() const
 	const int isoWidth = core.get_data_mask_area_size_x_pixels() + vtSettings.softKeys.total_width();
 	const int isoHeight = core.get_data_mask_area_size_y_pixels();
 
-	if ((isoWidth <= 0) || (isoHeight <= 0) || (getWidth() <= 0) || (getHeight() <= 0))
+	const int height = (fittingHeight > 0) ? fittingHeight : getHeight();
+
+	if ((isoWidth <= 0) || (isoHeight <= 0) || (getWidth() <= 0) || (height <= 0))
 	{
 		return 1.0; // Not sized yet
 	}
 
+	// With a fitting height, the log is below the visible part
+	const bool logBelowMasks = loggerViewport.isVisible() && (0 == fittingHeight);
 	const int availableWidth = getWidth() - WorkingSetSelectorComponent::WIDTH;
-	const int availableHeight = getHeight() -
+	const int availableHeight = height -
 	  juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight() -
-	  (loggerViewport.isVisible() ? LoggerComponent::HEIGHT : 0);
+	  (logBelowMasks ? LoggerComponent::HEIGHT : 0);
 
 	if ((availableWidth <= 0) || (availableHeight <= 0))
 	{
@@ -2428,6 +2450,72 @@ void ServerMainComponent::apply_window_size_limits()
 		}
 	}
 	window->setResizeLimits(minimumWidth + frame.getLeftAndRight(), minimumHeight + frame.getTopAndBottom(), 32768, 32768);
+}
+
+void ServerMainComponent::set_fitting_height(int height)
+{
+	if (fittingHeight != height)
+	{
+		fittingHeight = height;
+		resized();
+	}
+}
+
+bool ServerMainComponent::is_log_shown() const
+{
+	return loggerViewport.isVisible();
+}
+
+void ServerMainComponent::show_dialog(juce::Component &dialog)
+{
+#if JUCE_ANDROID
+	dialogStage.setInterceptsMouseClicks(false, true);
+	addAndMakeVisible(dialogStage);
+	dialogStage.addAndMakeVisible(dialog);
+	shownDialog = &dialog;
+	fit_dialog();
+#else
+	juce::ignoreUnused(dialog);
+#endif
+}
+
+void ServerMainComponent::fit_dialog()
+{
+#if JUCE_ANDROID
+	if ((nullptr == shownDialog) || (!shownDialog->isVisible()) || (shownDialog->getParentComponent() != &dialogStage))
+	{
+		return;
+	}
+	auto &dialog = *shownDialog;
+
+	// AlertWindow cuts itself to its parent's height, so it's laid out in a tall stage, then scaled to fit
+	constexpr int STAGE_HEIGHT = 4000;
+	dialogStage.setTransform({});
+	dialogStage.setBounds(0, 0, getWidth(), STAGE_HEIGHT);
+	dialog.sendLookAndFeelChange(); // Lays the AlertWindow out again for the stage's height
+	dialog.setTopLeftPosition((dialogStage.getWidth() - dialog.getWidth()) / 2, 0);
+
+	auto visible = getLocalBounds();
+
+	if (auto *viewport = findParentComponentOfClass<juce::Viewport>())
+	{
+		visible = viewport->getViewArea();
+	}
+
+	const auto area = visible.reduced(8).toFloat();
+	const auto bounds = dialog.getBounds().toFloat();
+
+	if (bounds.isEmpty() || area.isEmpty())
+	{
+		return;
+	}
+
+	// At the top, so the keyboard doesn't cover its text fields
+	const float scale = juce::jmin(1.0f, area.getWidth() / bounds.getWidth(), area.getHeight() / bounds.getHeight());
+	dialogStage.setTransform(juce::AffineTransform::scale(scale)
+	                           .translated(area.getCentreX() - (bounds.getCentreX() * scale),
+	                                       area.getY() - (bounds.getY() * scale)));
+#endif
 }
 
 double ServerMainComponent::working_set_selector_scale() const

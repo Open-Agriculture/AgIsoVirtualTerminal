@@ -19,6 +19,9 @@
 #include "StringDrawingComponent.hpp"
 #include "TouchInputListMenu.hpp"
 #include "VTCore.hpp"
+#if JUCE_ANDROID
+#include "ServerMainComponent.hpp"
+#endif
 #include "isobus/isobus/can_stack_logger.hpp"
 
 #if JUCE_WINDOWS
@@ -386,6 +389,18 @@ void DataMaskRenderAreaComponent::close_replaced_input_dialog(std::shared_ptr<is
 	{
 		close_input_dialogs();
 	}
+}
+
+void DataMaskRenderAreaComponent::show_input_dialog(Component &dialog)
+{
+#if JUCE_ANDROID
+	if (auto *server = findParentComponentOfClass<ServerMainComponent>())
+	{
+		server->show_dialog(dialog);
+	}
+#else
+	ignoreUnused(dialog);
+#endif
 }
 
 void DataMaskRenderAreaComponent::begin_open_input(std::shared_ptr<isobus::VTObject> object)
@@ -898,6 +913,7 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 									process_input_macro(clickedNumber, isobus::EventID::OnInputFieldDeselection, workingSet);
 								}
 							};
+							show_input_dialog(*inputNumberModal);
 							inputNumberModal->enterModalState(true, ModalCallbackFunction::create(std::move(resultCallback)), false);
 							begin_open_input(clickedNumber);
 							inputNumberKeypad->grabKeyboardFocus();
@@ -1046,6 +1062,7 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 									process_input_macro(clickedString, isobus::EventID::OnInputFieldDeselection, workingSet);
 								}
 							};
+							show_input_dialog(*inputStringModal);
 							inputStringModal->enterModalState(true, ModalCallbackFunction::create(std::move(resultCallback)), false);
 							begin_open_input(clickedString);
 							ownerServer.focus_touched_object(parentWorkingSet, clickedObject, true);

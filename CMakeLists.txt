@@ -176,6 +176,7 @@ target_sources(
 if(ANDROID)
   # JUCE's Java side (com.rmsl.juce.Java) loads the app as libjuce_jni.so
   set_target_properties(AgISOVirtualTerminal PROPERTIES OUTPUT_NAME juce_jni)
+  target_sources(AgISOVirtualTerminal PRIVATE src/PhoneLayoutComponent.cpp)
 endif()
 
 target_include_directories(AgISOVirtualTerminal

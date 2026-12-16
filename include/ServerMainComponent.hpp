@@ -145,6 +145,21 @@ public:
 	/// scale when they are fitted to the window
 	void apply_window_size_limits();
 
+	/// @brief Sets the height the masks are fitted into, for when only part of this component is visible
+	/// @param[in] height The visible height, or 0 for this component's own height
+	void set_fitting_height(int height);
+
+	/// @brief Returns if the log is shown
+	/// @returns true when the log is shown
+	bool is_log_shown() const;
+
+	/// @brief On Android, shows a dialog inside the VT, scaled down if it doesn't fit, as dialogs can't scroll
+	/// @param[in] dialog The dialog, before it enters its modal state
+	void show_dialog(juce::Component &dialog);
+
+	/// @brief On Android, fits the dialog shown with show_dialog() to the VT again, like after the screen turned
+	void fit_dialog();
+
 private:
 	enum class CommandIDs : int
 	{
@@ -278,6 +293,9 @@ private:
 	MenuBarComponent menuBar;
 	LoggerComponent logger;
 	Viewport loggerViewport;
+	Component dialogStage; ///< On Android the dialogs' parent, tall so AlertWindow doesn't cut them to the screen
+	juce::Component::SafePointer<juce::Component> shownDialog; ///< The dialog last shown with show_dialog()
+	int fittingHeight = 0; ///< The height the masks are fitted into, or 0 for this component's own height
 	VT_NumberComponent vtNumberComponent;
 	static constexpr int RESIZE_GRIP_SIZE = 44; ///< Large enough to drag with a finger
 	std::unique_ptr<juce::ResizableCornerComponent> resizeGrip; ///< Replaces the window's 18 pixel corner resizer
