@@ -66,10 +66,10 @@ The application checks GitHub for newer releases on launch, so you'll know when 
 ## Getting Started
 
 1. Connect your CAN adapter. Supported adapters are:
-   - Windows: PEAK PCAN-USB, InnoMaker USB2CAN, TouCAN, SysTec, candleLight / gs_usb, and Kvaser (needs the [Kvaser driver](https://www.kvaser.com/download/), which installs CANlib)
+   - Windows: PEAK PCAN-USB, InnoMaker USB2CAN, TouCAN, SysTec, candleLight / gs_usb, Kvaser (needs the [Kvaser driver](https://www.kvaser.com/download/), which installs CANlib), and CSS Electronics [CANsub](https://www.csselectronics.com/products/can-fd-usb-interface-ethernet-cansub-2) (USB or Ethernet)
    - Linux: any SocketCAN interface
    - macOS: PEAK PCAN-USB, which needs the PCBUSB library (see [Troubleshooting](#troubleshooting))
-2. On Windows, pick your driver in "Configure > Configure CAN Hardware", then, for PEAK PCAN, candleLight and Kvaser, the adapter from the list (Refresh lists one plugged in later). The VT finds that adapter again at every Start, and stays stopped with an alert when it isn't connected. Kvaser also lists its virtual channels, for testing without hardware, and with no adapter picked opens the first Kvaser device it finds. On Linux, enter the interface name there instead; it defaults to `can0`. The VT doesn't bring the interface up, so do that first, for example with `sudo ip link set can0 up type can bitrate 250000`. macOS has nothing to configure.
+2. On Windows, pick your driver in "Configure > Configure CAN Hardware", then, for PEAK PCAN, candleLight, Kvaser and CANsub, the adapter from the list (Refresh lists one plugged in later). The VT finds that adapter again at every Start, and stays stopped with an alert when it isn't connected. Kvaser also lists its virtual channels, for testing without hardware. With no adapter picked, the VT opens the first Kvaser device, or the first CANsub channel, it finds. On Linux, pick the interface there, shown with its driver like `can0 (mcp251x)`. A USB adapter is found again at Start even when it comes back as another interface, like `can1` as `can3`. The VT doesn't bring the interface up, so do that first, for example with `sudo ip link set can0 up type can bitrate 250000`. macOS has nothing to configure.
 3. Start the VT with "Control > Start/Stop". Tick "Control > Auto-Start VT on launch" to have it start by itself next time.
 
 Each implement shows up in the column on the left once it has uploaded its object pool. If more than one is connected, click one to show it.

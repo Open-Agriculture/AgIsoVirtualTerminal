@@ -40,6 +40,11 @@ AgISOVirtualTerminalApplication::MainWindow::MainWindow(juce::String name,
 #else
 	canDrivers.push_back(nullptr);
 #endif
+#ifdef ISOBUS_CANSUB_AVAILABLE
+	canDrivers.push_back(std::make_shared<isobus::CANsubPlugin>("")); // Pointed at a device when the VT starts
+#else
+	canDrivers.push_back(nullptr);
+#endif
 #elif defined(JUCE_MAC)
 	canDrivers.push_back(std::make_shared<isobus::MacCANPCANPlugin>(PCAN_USBBUS1));
 #elif JUCE_ANDROID
