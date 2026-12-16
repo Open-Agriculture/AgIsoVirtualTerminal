@@ -40,6 +40,7 @@ Rectangle<int> PhoneLayoutComponent::safe_area() const
 
 void PhoneLayoutComponent::lay_out()
 {
+	const int lastVisibleHeight = viewport.getHeight();
 	lastSafeArea = safe_area();
 	logShown = server->is_log_shown();
 	viewport.setBounds(lastSafeArea.isEmpty() ? getLocalBounds() : lastSafeArea);
@@ -47,8 +48,15 @@ void PhoneLayoutComponent::lay_out()
 	// The masks fit the screen, and the log, when shown, gets a page of its own below them
 	const int visibleHeight = viewport.getHeight();
 	const int width = viewport.getWidth() - (logShown ? viewport.getScrollBarThickness() : 0);
+	const bool hasWidthChanged = (server->getWidth() != width);
 	server->set_fitting_height(visibleHeight);
 	server->setSize(width, logShown ? (2 * visibleHeight) : visibleHeight);
+
+	// Not when only the height shrinks, as the keyboard does that and would make an open dialog tiny
+	if (hasWidthChanged || (visibleHeight > lastVisibleHeight))
+	{
+		server->fit_dialog();
+	}
 }
 
 void PhoneLayoutComponent::timerCallback()

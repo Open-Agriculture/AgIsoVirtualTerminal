@@ -459,7 +459,6 @@ void ServerMainComponent::resized()
 	{
 		logger.setSize(loggerViewport.getMaximumVisibleWidth(), loggerViewport.getMaximumVisibleHeight());
 	}
-	fit_dialog();
 }
 
 void ServerMainComponent::parentHierarchyChanged()
@@ -873,15 +872,10 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 		case static_cast<int>(CommandIDs::ConfigureCANHardware):
 		{
 			configureHardwareWindow = std::make_unique<ConfigureHardwareWindow>(*this, parentCANDrivers);
-#if JUCE_ANDROID
-			// A window of its own never gets the keyboard on Android
-			addAndMakeVisible(*configureHardwareWindow);
-#endif
-			// Opens over the VT, on its screen, with the size the window took to fit its title bar
+#if !JUCE_ANDROID
+			// Opens over the VT, on its screen, with the size the window took to fit its title bar.
+			// Not on Android, as this cuts the window to a phone's width, where show_dialog() scales it.
 			configureHardwareWindow->centreAroundComponent(this, configureHardwareWindow->getWidth(), configureHardwareWindow->getHeight());
-#if JUCE_ANDROID
-			// Below the menu bar, so the keyboard doesn't cover the address field
-			configureHardwareWindow->setTopLeftPosition(configureHardwareWindow->getX(), menuBar.getBottom());
 #endif
 
 			// A modal dialog is still its own window, so it has to be raised too when the main

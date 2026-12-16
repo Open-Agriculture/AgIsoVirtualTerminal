@@ -167,7 +167,8 @@ public:
 	/// @returns true when the log is shown
 	bool is_log_shown() const;
 
-	/// @brief On Android, shows a dialog inside the VT, scaled down if it doesn't fit, as dialogs can't scroll
+	/// @brief On Android, shows a dialog inside the VT, scaled down if it doesn't fit, as dialogs can't scroll.
+	/// A window of its own never gets the keyboard there.
 	/// @param[in] dialog The dialog, before it enters its modal state
 	void show_dialog(juce::Component &dialog);
 
