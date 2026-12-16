@@ -1509,6 +1509,35 @@ void ServerMainComponent::set_saved_can_adapter(std::uint32_t driverIndex, const
 	make_driver_for_adapter(driverIndex, adapter.is_set() ? adapter.name : std::string());
 }
 
+SavedCANAdapter::MatchBy ServerMainComponent::can_adapter_match_by(std::uint32_t driverIndex)
+{
+#ifdef JUCE_WINDOWS
+	// PCAN adapters are chosen by channel, others by serial because their numbers change
+	if (PCAN_DRIVER_INDEX == driverIndex)
+	{
+		return SavedCANAdapter::MatchBy::Name;
+	}
+#endif
+	(void)driverIndex;
+	return SavedCANAdapter::MatchBy::Serial;
+}
+
+void ServerMainComponent::load_saved_can_adapter(const ValueTree &settings, std::uint32_t driverIndex)
+{
+	// Older settings files have no adapter, so the driver keeps its default, as before
+	SavedCANAdapter adapter;
+	adapter.name = settings.getProperty("CANAdapterName", String()).toString().toStdString();
+	adapter.serial = settings.getProperty("CANAdapterSerial", String()).toString().toStdString();
+	adapter.description = settings.getProperty("CANAdapterDescription", String()).toString().toStdString();
+	adapter.isVirtual = static_cast<bool>(settings.getProperty("CANAdapterVirtual", false));
+	adapter.matchBy = can_adapter_match_by(driverIndex);
+
+	if (adapter.is_set())
+	{
+		set_saved_can_adapter(driverIndex, adapter);
+	}
+}
+
 void ServerMainComponent::make_driver_for_adapter(std::uint32_t driverIndex, const std::string &name)
 {
 	if (driverIndex >= parentCANDrivers.size())
@@ -1537,6 +1566,14 @@ void ServerMainComponent::make_driver_for_adapter(std::uint32_t driverIndex, con
 			isobus::CANStackLogger::warn("Ignoring the candleLight adapter name " + name + ", which can't be read");
 		}
 		newDriver = std::make_shared<isobus::CandleLightWindowsPlugin>(deviceIndex, 250000, channel);
+	}
+#endif
+
+#ifdef JUCE_LINUX
+	if ((SOCKETCAN_DRIVER_INDEX == driverIndex) && (!name.empty()))
+	{
+		// Renamed rather than replaced, so it stays the assigned driver
+		std::static_pointer_cast<isobus::SocketCANInterface>(parentCANDrivers.at(driverIndex))->set_name(name);
 	}
 #endif
 
@@ -1649,6 +1686,15 @@ bool ServerMainComponent::select_saved_can_adapter(std::string &reason)
 		isListed = true;
 	}
 #endif
+#ifdef JUCE_LINUX
+	const auto socketCANDriver = std::dynamic_pointer_cast<isobus::SocketCANInterface>(driver);
+	if ((!isListed) && hasSavedAdapter && (nullptr != socketCANDriver))
+	{
+		// A USB adapter can come back as another interface, like can1, so it is looked up again
+		devices = isobus::SocketCANInterface::get_available_devices();
+		isListed = true;
+	}
+#endif
 
 	// Drivers that can't list their adapters open what they are configured for, as before
 	if ((!isListed) || (!hasSavedAdapter))
@@ -1657,7 +1703,11 @@ bool ServerMainComponent::select_saved_can_adapter(std::string &reason)
 	}
 
 	isobus::CANDeviceInfo match;
+#ifdef JUCE_LINUX
+	const String adapterName(can_interface_text(savedCANAdapter.name, savedCANAdapter.description));
+#else
 	const String adapterName = savedCANAdapter.description.empty() ? String(savedCANAdapter.name) : String(savedCANAdapter.description);
+#endif
 
 	switch (find_saved_can_adapter(devices, savedCANAdapter, match))
 	{
@@ -1681,7 +1731,13 @@ bool ServerMainComponent::select_saved_can_adapter(std::string &reason)
 				make_driver_for_adapter(driverIndex, match.name);
 			}
 #endif
-			isobus::CANStackLogger::info("Using the CAN adapter " + match.description + " (" + match.name + ")");
+#ifdef JUCE_LINUX
+			if (nullptr != socketCANDriver)
+			{
+				socketCANDriver->set_name(match.name);
+			}
+#endif
+			isobus::CANStackLogger::info("Using the CAN adapter " + can_interface_text(match.name, match.description));
 			return true;
 		}
 
@@ -1869,18 +1925,7 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 					isobus::CANHardwareInterface::assign_can_channel_frame_handler(0, parentCANDrivers.at(index));
 					isobus::CANStackLogger::debug("CAN Driver selection loaded from config file.");
 
-					// Older settings files have no adapter, so the driver keeps its default, as before
-					SavedCANAdapter adapter;
-					adapter.name = child.getProperty("CANAdapterName", String()).toString().toStdString();
-					adapter.serial = child.getProperty("CANAdapterSerial", String()).toString().toStdString();
-					adapter.description = child.getProperty("CANAdapterDescription", String()).toString().toStdString();
-					adapter.isVirtual = static_cast<bool>(child.getProperty("CANAdapterVirtual", false));
-					adapter.matchBy = (PCAN_DRIVER_INDEX == index) ? SavedCANAdapter::MatchBy::Name : SavedCANAdapter::MatchBy::Serial;
-
-					if (adapter.is_set())
-					{
-						set_saved_can_adapter(index, adapter);
-					}
+					load_saved_can_adapter(child, index);
 				}
 			}
 #elif JUCE_LINUX
@@ -1894,6 +1939,7 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 				std::static_pointer_cast<isobus::SocketCANInterface>(parentCANDrivers.at(0))->set_name("can0");
 				isobus::CANStackLogger::warn("Socket CAN interface name not yet configured. Using default of \"can0\"");
 			}
+			load_saved_can_adapter(child, SOCKETCAN_DRIVER_INDEX);
 #endif
 			JuceManagedWorkingSetCache::set_softkey_mask_dimension_info(vtSettings.softKeys);
 		}

@@ -66,6 +66,12 @@ SavedCANAdapter make_saved_can_adapter(const isobus::CANDeviceInfo &device, Save
 /// @returns The text to show
 std::string can_adapter_text(const isobus::CANDeviceInfo &device);
 
+/// @brief Returns a SocketCAN interface's name with its description, like "can0 (mcp251x)"
+/// @param[in] name The interface name
+/// @param[in] description The USB product or driver name, may be empty
+/// @returns The text to show
+std::string can_interface_text(const std::string &name, const std::string &description);
+
 /// @brief Returns if an adapter's serial must be shown to tell it from another listed adapter
 /// @details This is the case when another listed adapter, not the same one, would be shown with the same text,
 /// like two candleLight adapters or two Kvasers of the same model. An adapter without a serial never needs it.
