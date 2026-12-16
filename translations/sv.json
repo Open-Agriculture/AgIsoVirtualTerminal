@@ -161,5 +161,6 @@
     "{adapter} (several adapters match)": "{adapter} (flera adaptrar matchar)",
     "{adapter} (virtual)": "{adapter} (virtuell)",
     "First CANsub found": "Första CANsub hittad",
-    "No CANsub was found": "Ingen CANsub hittades"
+    "No CANsub was found": "Ingen CANsub hittades",
+    "Select the CAN interface to use": "Välj det CAN-gränssnitt som ska användas"
 }
