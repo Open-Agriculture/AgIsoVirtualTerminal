@@ -82,6 +82,10 @@ private:
 
 	int to_pool_coordinate(float renderedCoordinate) const;
 
+	/// @brief On Android, shows an input dialog inside the VT, as other windows don't get the keyboard there
+	/// @param[in] dialog The dialog, before it enters its modal state
+	void show_input_dialog(Component &dialog);
+
 	void begin_open_input(std::shared_ptr<isobus::VTObject> object);
 	bool end_open_input();
 	void close_input_dialogs();

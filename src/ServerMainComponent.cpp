@@ -34,6 +34,8 @@
 #include "isobus/hardware_integration/toucan_vscp_canal.hpp"
 #elif JUCE_LINUX
 #include "isobus/hardware_integration/socket_can_interface.hpp"
+#elif JUCE_ANDROID
+#include "isobus/hardware_integration/proemion_canlink_interface.hpp"
 #endif
 #include "isobus/isobus/can_stack_logger.hpp"
 #include "isobus/utility/system_timing.hpp"
@@ -55,8 +57,14 @@ ServerMainComponent::ServerMainComponent(
 	isobus::CANStackLogger::set_can_stack_logger_sink(&logger);
 	isobus::CANStackLogger::set_log_level(isobus::CANStackLogger::LoggingLevel::Info);
 
-	logger.setVisible(true);
-	loggerViewport.setVisible(true);
+#if JUCE_ANDROID
+	// A phone is too short for the log under the masks. It can be shown from Configure -> Logging.
+	const bool showLogByDefault = false;
+#else
+	const bool showLogByDefault = true;
+#endif
+	logger.setVisible(showLogByDefault);
+	loggerViewport.setVisible(showLogByDefault);
 
 	check_load_settings(settings);
 
@@ -104,7 +112,10 @@ ServerMainComponent::ServerMainComponent(
 	addAndMakeVisible(menuBar);
 	collapseButton.setButtonText(TRANS("Collapse"));
 	collapseButton.onClick = [this]() { collapse_window(); };
+#if !JUCE_ANDROID
+	// Android leaves a blank screen behind the collapsed button instead of the other apps
 	addAndMakeVisible(collapseButton);
+#endif
 
 	// Make sure you set the size of the component after
 	// you add any child components.
@@ -117,11 +128,17 @@ ServerMainComponent::ServerMainComponent(
 
 	setApplicationCommandManagerToWatch(&mCommandManager);
 	mCommandManager.registerAllCommandsForTarget(this);
+#if JUCE_ANDROID
+	// The window's content is the phone layout, so JUCE wouldn't find the commands from there
+	mCommandManager.setFirstCommandTarget(this);
+#endif
 	startTimer(50);
 
 	setWantsKeyboardFocus(true);
 	addKeyListener(this);
 
+#if !JUCE_ANDROID
+	// Releases have no APK to update to
 	const auto millisecondsSinceLastUpdateCheck = Time::getCurrentTime().toMilliseconds() - lastUpdateCheck;
 	const bool hasRecentUpdateCheck = (lastUpdateCheck > 0) &&
 	  (millisecondsSinceLastUpdateCheck >= 0) &&
@@ -131,6 +148,7 @@ ServerMainComponent::ServerMainComponent(
 	{
 		check_for_update(false);
 	}
+#endif
 
 	if (isNewSerialNumber)
 	{
@@ -418,7 +436,11 @@ void ServerMainComponent::resized()
 	const int loggerTop = lMenuBarHeight + minimum_height();
 	loggerViewport.setBounds(0, loggerTop, getWidth(), juce::jmax(0, getHeight() - loggerTop));
 	auto menuBarArea = lBounds.removeFromTop(lMenuBarHeight).withTrimmedRight(CAN_STATUS_INDICATOR_WIDTH);
-	collapseButton.setBounds(menuBarArea.removeFromRight(COLLAPSE_BUTTON_WIDTH).reduced(2));
+
+	if (nullptr != collapseButton.getParentComponent())
+	{
+		collapseButton.setBounds(menuBarArea.removeFromRight(COLLAPSE_BUTTON_WIDTH).reduced(2));
+	}
 	menuBar.setBounds(menuBarArea);
 
 	if (nullptr != resizeGrip)
@@ -482,7 +504,7 @@ void ServerMainComponent::getAllCommands(juce::Array<juce::CommandID> &allComman
 	allCommands.add(static_cast<int>(CommandIDs::ScalePoolsToDataMask));
 #ifdef JUCE_WINDOWS
 	allCommands.add(static_cast<int>(CommandIDs::ConfigureCANHardware));
-#elif JUCE_LINUX
+#elif JUCE_LINUX || JUCE_ANDROID
 	allCommands.add(static_cast<int>(CommandIDs::ConfigureCANHardware));
 #endif
 }
@@ -631,6 +653,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 			popupMenu->addTextBlock(TRANS("This software is licensed under the GPL-3.0. You may use or change this software, even commercially, but you may not include it as part of closed-source software. Refer to this project's GitHub page for more details on your license obligations. Please retain the original copyright statements found in this software."));
 			popupMenu->addTextBlock(TRANS("This is an ISO11783-6 virtual terminal server application based on AgIsoStack++ and the JUCE framework. This software is intended to be used for testing ISO11783 applications that consume AgIsoStack libraries, and serves as a reference implementation of our VT server files in AgIsoStack++."));
 			popupMenu->addButton(TRANS("OK"), 0, KeyPress(KeyPress::returnKey, 0, 0));
+			show_dialog(*popupMenu);
 			popupMenu->enterModalState(true, ModalCallbackFunction::create(LanguageCommandConfigClosed{ *this }));
 			retVal = true;
 		}
@@ -668,6 +691,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 			popupMenu->getComboBoxComponent("Volume Units")->setSelectedItemIndex(static_cast<int>(languageCommandInterface.get_commanded_volume_units()));
 			popupMenu->addButton(TRANS("OK"), 1, KeyPress(KeyPress::returnKey, 0, 0));
 			popupMenu->addButton(TRANS("Cancel"), 0, KeyPress(KeyPress::escapeKey, 0, 0));
+			show_dialog(*popupMenu);
 			popupMenu->enterModalState(true, ModalCallbackFunction::create(LanguageCommandConfigClosed{ *this }));
 		}
 		break;
@@ -679,6 +703,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 			popupMenu->addButton(TRANS("OK"), 2, KeyPress(KeyPress::returnKey, 0, 0));
 			popupMenu->addButton(TRANS("Cancel"), 0, KeyPress(KeyPress::escapeKey, 0, 0));
 			popupMenu->getComboBoxComponent("Version")->setSelectedItemIndex(static_cast<int>(vtSettings.version));
+			show_dialog(*popupMenu);
 			popupMenu->enterModalState(true, ModalCallbackFunction::create(LanguageCommandConfigClosed{ *this }));
 			retVal = true;
 		}
@@ -703,6 +728,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 
 			popupMenu->addButton(TRANS("OK"), 3, KeyPress(KeyPress::returnKey, 0, 0));
 			popupMenu->addButton(TRANS("Cancel"), 0, KeyPress(KeyPress::escapeKey, 0, 0));
+			show_dialog(*popupMenu);
 			popupMenu->enterModalState(true, ModalCallbackFunction::create(LanguageCommandConfigClosed{ *this }));
 			retVal = true;
 		}
@@ -725,6 +751,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 			popupMenu->getComboBoxComponent("Save IOP data before parsing")->setSelectedItemIndex(vtSettings.saveIopBeforeParse ? 1 : 0);
 			popupMenu->addButton(TRANS("OK"), 4, KeyPress(KeyPress::returnKey, 0, 0));
 			popupMenu->addButton(TRANS("Cancel"), 0, KeyPress(KeyPress::escapeKey, 0, 0));
+			show_dialog(*popupMenu);
 			popupMenu->enterModalState(true, ModalCallbackFunction::create(LanguageCommandConfigClosed{ *this }));
 			retVal = true;
 		}
@@ -733,6 +760,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 		case static_cast<int>(CommandIDs::ConfigureShortcuts):
 		{
 			popupMenu = std::make_unique<AckSettingsWindow>(alarmAckKeyCode, showAckButton);
+			show_dialog(*popupMenu);
 			popupMenu->enterModalState(true, ModalCallbackFunction::create(LanguageCommandConfigClosed{ *this }));
 			retVal = true;
 		}
@@ -844,12 +872,16 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 		case static_cast<int>(CommandIDs::ConfigureCANHardware):
 		{
 			configureHardwareWindow = std::make_unique<ConfigureHardwareWindow>(*this, parentCANDrivers);
-			// Opens over the VT, on its screen, with the size the window took to fit its title bar
+#if !JUCE_ANDROID
+			// Opens over the VT, on its screen, with the size the window took to fit its title bar.
+			// Not on Android, as this cuts the window to a phone's width, where show_dialog() scales it.
 			configureHardwareWindow->centreAroundComponent(this, configureHardwareWindow->getWidth(), configureHardwareWindow->getHeight());
+#endif
 
 			// A modal dialog is still its own window, so it has to be raised too when the main
 			// window is pinned on top, or it would open behind it.
 			configureHardwareWindow->setAlwaysOnTop(alwaysOnTop);
+			show_dialog(*configureHardwareWindow);
 			configureHardwareWindow->enterModalState(true);
 			retVal = true;
 		}
@@ -982,9 +1014,11 @@ PopupMenu ServerMainComponent::getMenuForIndex(int index, const juce::String &)
 		{
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::StartStop));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::AutoStart));
+#if !JUCE_ANDROID
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::AlwaysOnTop));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::CollapseWindow));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::RestoreOnAlarm));
+#endif
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::FitMasksToWindow));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::ScalePoolsToDataMask));
 		}
@@ -1000,7 +1034,7 @@ PopupMenu ServerMainComponent::getMenuForIndex(int index, const juce::String &)
 
 #ifdef JUCE_WINDOWS
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::ConfigureCANHardware));
-#elif JUCE_LINUX
+#elif JUCE_LINUX || JUCE_ANDROID
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::ConfigureCANHardware));
 #endif
 		}
@@ -1018,8 +1052,10 @@ PopupMenu ServerMainComponent::getMenuForIndex(int index, const juce::String &)
 		case 3:
 		{
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::About));
+#if !JUCE_ANDROID
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::CheckForUpdates));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::AutoCheckForUpdates));
+#endif
 		}
 		break;
 
@@ -1077,7 +1113,10 @@ void ServerMainComponent::apply_window_state()
 
 		if (savedWindowState.isNotEmpty())
 		{
-			if (auto *window = dynamic_cast<juce::ResizableWindow *>(topLevelComponent))
+			auto *window = dynamic_cast<juce::ResizableWindow *>(topLevelComponent);
+
+			// On mobile the window always fills the screen, and a restored size would undo that
+			if ((nullptr != window) && !window->isKioskMode())
 			{
 				// This keeps the window on a screen which actually exists, which matters when
 				// the saved position was on a display that is no longer connected.
@@ -1940,6 +1979,11 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 				isobus::CANStackLogger::warn("Socket CAN interface name not yet configured. Using default of \"can0\"");
 			}
 			load_saved_can_adapter(child, SOCKETCAN_DRIVER_INDEX);
+#elif JUCE_ANDROID
+			if (!child.getProperty("CANlinkAddress").isVoid())
+			{
+				std::static_pointer_cast<isobus::ProemionCANLinkInterface>(parentCANDrivers.at(0))->set_interface(child.getProperty("CANlinkAddress").toString().toStdString());
+			}
 #endif
 			JuceManagedWorkingSetCache::set_softkey_mask_dimension_info(vtSettings.softKeys);
 		}
@@ -2241,6 +2285,8 @@ void ServerMainComponent::save_settings()
 		hardwareSettings.setProperty("TouCANSerial", static_cast<int>(std::static_pointer_cast<isobus::TouCANPlugin>(parentCANDrivers.at(2))->get_serial_number()), nullptr);
 #elif JUCE_LINUX
 		hardwareSettings.setProperty("SocketCANInterface", String(std::static_pointer_cast<isobus::SocketCANInterface>(parentCANDrivers.at(0))->get_device_name()), nullptr);
+#elif JUCE_ANDROID
+		hardwareSettings.setProperty("CANlinkAddress", String(std::static_pointer_cast<isobus::ProemionCANLinkInterface>(parentCANDrivers.at(0))->get_interface()), nullptr);
 #endif
 
 		if (0xFFFFFFFF != hardwareDriverIndex)
@@ -2431,15 +2477,19 @@ double ServerMainComponent::display_scale() const
 	const int isoWidth = core.get_data_mask_area_size_x_pixels() + vtSettings.softKeys.total_width();
 	const int isoHeight = core.get_data_mask_area_size_y_pixels();
 
-	if ((isoWidth <= 0) || (isoHeight <= 0) || (getWidth() <= 0) || (getHeight() <= 0))
+	const int height = (fittingHeight > 0) ? fittingHeight : getHeight();
+
+	if ((isoWidth <= 0) || (isoHeight <= 0) || (getWidth() <= 0) || (height <= 0))
 	{
 		return 1.0; // Not sized yet
 	}
 
+	// With a fitting height, the log is below the visible part
+	const bool logBelowMasks = loggerViewport.isVisible() && (0 == fittingHeight);
 	const int availableWidth = getWidth() - WorkingSetSelectorComponent::WIDTH;
-	const int availableHeight = getHeight() -
+	const int availableHeight = height -
 	  juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight() -
-	  (loggerViewport.isVisible() ? LoggerComponent::HEIGHT : 0);
+	  (logBelowMasks ? LoggerComponent::HEIGHT : 0);
 
 	if ((availableWidth <= 0) || (availableHeight <= 0))
 	{
@@ -2456,7 +2506,7 @@ void ServerMainComponent::apply_window_size_limits()
 {
 	auto *window = dynamic_cast<juce::ResizableWindow *>(getTopLevelComponent());
 
-	if (nullptr == window)
+	if ((nullptr == window) || window->isKioskMode())
 	{
 		return;
 	}
@@ -2479,6 +2529,72 @@ void ServerMainComponent::apply_window_size_limits()
 		}
 	}
 	window->setResizeLimits(minimumWidth + frame.getLeftAndRight(), minimumHeight + frame.getTopAndBottom(), 32768, 32768);
+}
+
+void ServerMainComponent::set_fitting_height(int height)
+{
+	if (fittingHeight != height)
+	{
+		fittingHeight = height;
+		resized();
+	}
+}
+
+bool ServerMainComponent::is_log_shown() const
+{
+	return loggerViewport.isVisible();
+}
+
+void ServerMainComponent::show_dialog(juce::Component &dialog)
+{
+#if JUCE_ANDROID
+	dialogStage.setInterceptsMouseClicks(false, true);
+	addAndMakeVisible(dialogStage);
+	dialogStage.addAndMakeVisible(dialog);
+	shownDialog = &dialog;
+	fit_dialog();
+#else
+	juce::ignoreUnused(dialog);
+#endif
+}
+
+void ServerMainComponent::fit_dialog()
+{
+#if JUCE_ANDROID
+	if ((nullptr == shownDialog) || (!shownDialog->isVisible()) || (shownDialog->getParentComponent() != &dialogStage))
+	{
+		return;
+	}
+	auto &dialog = *shownDialog;
+
+	// AlertWindow cuts itself to its parent's height, so it's laid out in a tall stage, then scaled to fit
+	constexpr int STAGE_HEIGHT = 4000;
+	dialogStage.setTransform({});
+	dialogStage.setBounds(0, 0, getWidth(), STAGE_HEIGHT);
+	dialog.sendLookAndFeelChange(); // Lays the AlertWindow out again for the stage's height
+	dialog.setTopLeftPosition((dialogStage.getWidth() - dialog.getWidth()) / 2, 0);
+
+	auto visible = getLocalBounds();
+
+	if (auto *viewport = findParentComponentOfClass<juce::Viewport>())
+	{
+		visible = viewport->getViewArea();
+	}
+
+	const auto area = visible.reduced(8).toFloat();
+	const auto bounds = dialog.getBounds().toFloat();
+
+	if (bounds.isEmpty() || area.isEmpty())
+	{
+		return;
+	}
+
+	// At the top, so the keyboard doesn't cover its text fields
+	const float scale = juce::jmin(1.0f, area.getWidth() / bounds.getWidth(), area.getHeight() / bounds.getHeight());
+	dialogStage.setTransform(juce::AffineTransform::scale(scale)
+	                           .translated(area.getCentreX() - (bounds.getCentreX() * scale),
+	                                       area.getY() - (bounds.getY() * scale)));
+#endif
 }
 
 double ServerMainComponent::working_set_selector_scale() const
