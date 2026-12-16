@@ -56,6 +56,11 @@ public:
 	/// @returns The height below the last button
 	int get_content_height() const;
 
+	/// @brief Gets the area to scroll to for a working set: its button with the margin above and below
+	/// @param workingSet The working set to find
+	/// @returns The area, empty if the working set is not listed
+	juce::Rectangle<int> get_working_set_bounds(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const;
+
 private:
 	struct SELECTOR_CHILD_OBJECTS_STRUCT
 	{

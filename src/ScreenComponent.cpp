@@ -55,6 +55,13 @@ void ScreenComponent::show_active_mask(std::shared_ptr<isobus::VirtualTerminalSe
 {
 	dataMaskRenderer.on_change_active_mask(workingSet, maskReplaced);
 	softKeyMaskRenderer.on_change_active_mask(workingSet, maskReplaced);
+
+	if (workingSet != shownWorkingSet.lock())
+	{
+		shownWorkingSet = workingSet;
+		// Later, because the core updates the active working set, the list and the ACK button after this call
+		triggerAsyncUpdate();
+	}
 }
 
 void ScreenComponent::show_active_soft_key_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced)
@@ -66,6 +73,7 @@ void ScreenComponent::working_set_cleared()
 {
 	dataMaskRenderer.on_change_active_mask(nullptr);
 	softKeyMaskRenderer.on_change_active_mask(nullptr);
+	shownWorkingSet.reset();
 	workingSetSelector.repaint();
 }
 
@@ -99,6 +107,10 @@ void ScreenComponent::set_ack_button_visible(bool shouldBeVisible)
 	{
 		ackButtonPressed = false;
 		core.send_alarm_ack_command(isobus::VirtualTerminalBase::KeyActivationCode::ButtonUnlatchedOrReleased);
+	}
+	if (shouldBeVisible && !ackButton.isVisible())
+	{
+		triggerAsyncUpdate();
 	}
 	ackButton.setVisible(shouldBeVisible);
 	layout_working_set_column();
@@ -146,6 +158,18 @@ void ScreenComponent::AckButton::paintButton(juce::Graphics &g, bool shouldDrawB
 	g.setColour(findColour(getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId));
 	g.setFont(font);
 	g.drawText(getButtonText(), textBounds, juce::Justification::centred, false);
+}
+
+void ScreenComponent::handleAsyncUpdate()
+{
+	const auto bounds = workingSetSelector.get_working_set_bounds(core.get_active_working_set());
+
+	if (!bounds.isEmpty())
+	{
+		const int lowestTop = bounds.getBottom() - workingSetViewport.getViewHeight();
+
+		workingSetViewport.setViewPosition(0, std::min(bounds.getY(), std::max(lowestTop, workingSetViewport.getViewPositionY())));
+	}
 }
 
 void ScreenComponent::layout_working_set_column()

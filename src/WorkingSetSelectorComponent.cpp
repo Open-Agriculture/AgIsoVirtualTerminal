@@ -134,6 +134,18 @@ int WorkingSetSelectorComponent::get_content_height() const
 	return button_bounds(static_cast<int>(children.size())).getY();
 }
 
+juce::Rectangle<int> WorkingSetSelectorComponent::get_working_set_bounds(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const
+{
+	for (std::size_t i = 0; i < children.size(); i++)
+	{
+		if (workingSet == children.at(i).workingSet)
+		{
+			return button_bounds(static_cast<int>(i)).expanded(0, button_padding());
+		}
+	}
+	return {};
+}
+
 std::shared_ptr<Component> WorkingSetSelectorComponent::getWorkingSetChildComponent(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, int workingSetIndex)
 {
 	auto workingSetObject = workingSet->get_working_set_object();

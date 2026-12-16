@@ -16,6 +16,7 @@
 
 /// @brief The VT screen: the working set selector, the data mask area and the soft key area, laid out from the VT's settings
 class ScreenComponent : public juce::Component
+  , private juce::AsyncUpdater
 {
 public:
 	/// @brief Creates the three areas
@@ -88,6 +89,9 @@ private:
 		static constexpr float LABEL_WIDTH_RATIO = 0.8f;
 	};
 
+	/// @brief Scrolls the list just far enough to show the active working set
+	void handleAsyncUpdate() override;
+
 	/// @brief Sizes the ACK button and the list above it to the data mask area's height
 	void layout_working_set_column();
 
@@ -95,6 +99,7 @@ private:
 	void on_ack_button_state_change();
 
 	juce::Viewport workingSetViewport;
+	std::weak_ptr<isobus::VirtualTerminalServerManagedWorkingSet> shownWorkingSet;
 	SoftKeyMaskRenderAreaComponent softKeyMaskRenderer;
 	VTCore &core;
 	AckButton ackButton;
