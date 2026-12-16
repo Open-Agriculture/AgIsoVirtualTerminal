@@ -26,6 +26,9 @@
 #elif JUCE_LINUX
 #include "isobus/hardware_integration/socket_can_interface.hpp"
 #endif
+#ifdef ISOBUS_PROEMIONCANLINK_AVAILABLE
+#include "isobus/hardware_integration/proemion_canlink_interface.hpp"
+#endif
 
 ConfigureHardwareComponent::ConfigureHardwareComponent(ConfigureHardwareWindow &parent, std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> &canDrivers) :
   parentWindow(parent),
@@ -48,15 +51,9 @@ ConfigureHardwareComponent::ConfigureHardwareComponent(ConfigureHardwareWindow &
 	};
 	addAndMakeVisible(cancelButton);
 
-#ifdef JUCE_WINDOWS
 	hardwareInterfaceSelector.setName("Hardware Interface");
 	hardwareInterfaceSelector.setTextWhenNothingSelected(TRANS("Select Hardware Interface"));
-
-#ifdef ISOBUS_WINDOWSINNOMAKERUSB2CAN_AVAILABLE
-	hardwareInterfaceSelector.addItemList({ "PEAK PCAN USB", "Innomaker2CAN", "TouCAN", "SysTec", "candleLight / gs_usb (WinUSB)", "Kvaser", "CSS Electronics CANsub" }, 1);
-#else
-	hardwareInterfaceSelector.addItemList({ "PEAK PCAN USB", TRANS("Innomaker2CAN (not supported with mingw)"), "TouCAN", "SysTec", "candleLight / gs_usb (WinUSB)", "Kvaser", "CSS Electronics CANsub" }, 1);
-#endif
+	hardwareInterfaceSelector.addItemList(driver_names(), 1);
 	int selectedID = 1;
 
 	for (std::uint8_t i = 0; i < parentCANDrivers.size(); i++)
@@ -72,12 +69,11 @@ ConfigureHardwareComponent::ConfigureHardwareComponent(ConfigureHardwareWindow &
 	hardwareInterfaceSelector.setSize(getWidth() - 20, 30);
 	hardwareInterfaceSelector.setTopLeftPosition(10, 64);
 	hardwareInterfaceSelector.onChange = [this]() {
-		touCANSerialEditor.setVisible(3 == hardwareInterfaceSelector.getSelectedId());
-		update_adapter_list();
-		repaint();
+		on_driver_changed();
 	};
 	addAndMakeVisible(hardwareInterfaceSelector);
 
+#ifdef JUCE_WINDOWS
 	auto inputFilter = new TextEditor::LengthAndCharacterRestriction(10, "1234567890");
 	touCANSerialEditor.setName("TouCAN Serial Number");
 	touCANSerialEditor.setText(isobus::to_string(std::static_pointer_cast<isobus::TouCANPlugin>(parentCANDrivers.at(2))->get_serial_number()));
@@ -86,10 +82,19 @@ ConfigureHardwareComponent::ConfigureHardwareComponent(ConfigureHardwareWindow &
 	touCANSerialEditor.setInputFilter(inputFilter, true);
 	addChildComponent(touCANSerialEditor);
 	touCANSerialEditor.setVisible(3 == selectedID);
-	const int adapterY = 124;
-#else
-	const int adapterY = 64; // No driver to select
 #endif
+
+#ifdef ISOBUS_PROEMIONCANLINK_AVAILABLE
+	canlinkAddressEditor.setName("CANlink Address");
+	canlinkAddressEditor.setText(std::static_pointer_cast<isobus::ProemionCANLinkInterface>(parentCANDrivers.at(ServerMainComponent::CANLINK_DRIVER_INDEX))->get_interface());
+	canlinkAddressEditor.setTextToShowWhenEmpty(TRANS("IP address, optionally with :port (default port 30000)"), getLookAndFeel().findColour(TextEditor::textColourId).withAlpha(0.5f));
+	canlinkAddressEditor.setInputFilter(new TextEditor::LengthAndCharacterRestriction(64, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:"), true);
+	canlinkAddressEditor.setSize(getWidth() - 20, 30);
+	canlinkAddressEditor.setTopLeftPosition(10, 124);
+	addChildComponent(canlinkAddressEditor);
+	canlinkAddressEditor.setVisible(ServerMainComponent::CANLINK_DRIVER_INDEX == static_cast<std::uint32_t>(selectedID - 1));
+#endif
+	const int adapterY = 124;
 
 	adapterSelector.setName("CAN Adapter");
 	adapterSelector.setTextWhenNothingSelected(TRANS("Select an adapter"));
@@ -186,6 +191,40 @@ std::vector<isobus::CANDeviceInfo> ConfigureHardwareComponent::list_adapters(std
 	return {};
 }
 
+StringArray ConfigureHardwareComponent::driver_names()
+{
+	StringArray names;
+#ifdef JUCE_WINDOWS
+	names.add("PEAK PCAN USB");
+#ifdef ISOBUS_WINDOWSINNOMAKERUSB2CAN_AVAILABLE
+	names.add("Innomaker2CAN");
+#else
+	names.add(TRANS("Innomaker2CAN (not supported with mingw)"));
+#endif
+	names.addArray({ "TouCAN", "SysTec", "candleLight / gs_usb (WinUSB)", "Kvaser", "CSS Electronics CANsub" });
+#elif JUCE_MAC
+	names.add("PEAK PCAN USB");
+#elif JUCE_LINUX
+	names.add("SocketCAN");
+#endif
+#ifdef ISOBUS_PROEMIONCANLINK_AVAILABLE
+	names.add("Proemion CANlink (WiFi)");
+#endif
+	return names;
+}
+
+void ConfigureHardwareComponent::on_driver_changed()
+{
+#ifdef JUCE_WINDOWS
+	touCANSerialEditor.setVisible(3 == hardwareInterfaceSelector.getSelectedId());
+#endif
+#ifdef ISOBUS_PROEMIONCANLINK_AVAILABLE
+	canlinkAddressEditor.setVisible(ServerMainComponent::CANLINK_DRIVER_INDEX == selected_driver_index());
+#endif
+	update_adapter_list();
+	repaint();
+}
+
 String ConfigureHardwareComponent::supported_drivers()
 {
 	StringArray drivers;
@@ -205,8 +244,13 @@ String ConfigureHardwareComponent::supported_drivers()
 #ifdef ISOBUS_CANSUB_AVAILABLE
 	drivers.add("CSS Electronics CANsub");
 #endif
+#elif JUCE_MAC
+	drivers.add("PEAK PCAN USB");
 #elif JUCE_LINUX
 	drivers.add("SocketCAN");
+#endif
+#ifdef ISOBUS_PROEMIONCANLINK_AVAILABLE
+	drivers.add("Proemion CANlink");
 #endif
 	return drivers.joinIntoString(", ");
 }
@@ -242,11 +286,7 @@ SavedCANAdapter ConfigureHardwareComponent::adapter_for_item(int itemID) const
 
 std::uint32_t ConfigureHardwareComponent::selected_driver_index() const
 {
-#ifdef JUCE_WINDOWS
 	return static_cast<std::uint32_t>(hardwareInterfaceSelector.getSelectedId() - 1);
-#else
-	return 0; // The only driver
-#endif
 }
 
 void ConfigureHardwareComponent::update_adapter_list()
@@ -388,6 +428,12 @@ void ConfigureHardwareComponent::apply_selection()
 		std::static_pointer_cast<isobus::TouCANPlugin>(parentCANDrivers.at(driverIndex))->reconfigure(0, static_cast<std::uint32_t>(serial));
 	}
 #endif
+#ifdef ISOBUS_PROEMIONCANLINK_AVAILABLE
+	if (ServerMainComponent::CANLINK_DRIVER_INDEX == driverIndex)
+	{
+		std::static_pointer_cast<isobus::ProemionCANLinkInterface>(parentCANDrivers.at(driverIndex))->set_interface(canlinkAddressEditor.getText().trim().toStdString());
+	}
+#endif
 
 	// The driver and its adapter are applied together, only here, so closing the dialog keeps the previous choice.
 	// A driver that can't list its adapters uses its default.
@@ -419,31 +465,23 @@ void ConfigureHardwareComponent::paint(Graphics &graphics)
 	graphics.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
 	graphics.setColour(getLookAndFeel().findColour(Label::textColourId));
 	graphics.setFont(16.0f);
-#ifdef JUCE_WINDOWS
 	graphics.drawFittedText(TRANS("Select the CAN driver to use"), 10, 10, bounds.getWidth() - 20, 36, Justification::centredTop, 2);
-#elif JUCE_LINUX
-	graphics.drawFittedText(TRANS("Select the CAN interface to use"), 10, 10, bounds.getWidth() - 20, 36, Justification::centredTop, 2);
-#endif
 
 	graphics.setFont(12.0f);
-
-#ifdef JUCE_WINDOWS
 	graphics.drawFittedText(TRANS("Hardware Driver"), hardwareInterfaceSelector.getBounds().getX(), hardwareInterfaceSelector.getBounds().getY() - 14, hardwareInterfaceSelector.getBounds().getWidth(), 12, Justification::centredLeft, 1);
 
-	if (3 == hardwareInterfaceSelector.getSelectedId())
+	if (touCANSerialEditor.isVisible())
 	{
 		graphics.drawFittedText(TRANS("TouCAN Serial Number"), touCANSerialEditor.getBounds().getX(), touCANSerialEditor.getBounds().getY() - 14, touCANSerialEditor.getBounds().getWidth(), 12, Justification::centredLeft, 1);
+	}
+	else if (canlinkAddressEditor.isVisible())
+	{
+		graphics.drawFittedText(TRANS("CANlink IP Address"), canlinkAddressEditor.getBounds().getX(), canlinkAddressEditor.getBounds().getY() - 14, canlinkAddressEditor.getBounds().getWidth(), 12, Justification::centredLeft, 1);
 	}
 	else if (adapterSelector.isVisible())
 	{
 		graphics.drawFittedText(TRANS("Adapter"), adapterSelector.getBounds().getX(), adapterSelector.getBounds().getY() - 14, adapterSelector.getBounds().getWidth(), 12, Justification::centredLeft, 1);
 	}
-#else
-	if (adapterSelector.isVisible())
-	{
-		graphics.drawFittedText(TRANS("Adapter"), adapterSelector.getBounds().getX(), adapterSelector.getBounds().getY() - 14, adapterSelector.getBounds().getWidth(), 12, Justification::centredLeft, 1);
-	}
-#endif
 }
 
 void ConfigureHardwareComponent::resized()

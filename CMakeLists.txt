@@ -47,6 +47,8 @@ elseif(APPLE)
 else()
   set(CAN_DRIVER "SocketCAN")
 endif()
+# Over WiFi, so on every platform
+list(APPEND CAN_DRIVER "ProemionCANlink")
 
 if(AGISOVT_BUILD_TESTS)
   list(APPEND CAN_DRIVER "VirtualCAN")

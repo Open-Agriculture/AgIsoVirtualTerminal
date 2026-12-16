@@ -46,6 +46,9 @@ AgISOVirtualTerminalApplication::MainWindow::MainWindow(juce::String name,
 #else
 	canDrivers.push_back(std::make_shared<isobus::SocketCANInterface>("can0"));
 #endif
+#ifdef ISOBUS_PROEMIONCANLINK_AVAILABLE
+	canDrivers.push_back(std::make_shared<isobus::ProemionCANLinkInterface>("")); // Its address is set in Configure CAN Hardware
+#endif
 
 	jassert(!canDrivers.empty()); // You need some kind of CAN interface to run this program!
 	isobus::CANHardwareInterface::set_number_of_can_channels(1);
