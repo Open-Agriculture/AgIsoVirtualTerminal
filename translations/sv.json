@@ -159,5 +159,7 @@
     "{adapter} (S/N {serial})": "{adapter} (S/N {serial})",
     "{adapter} (not connected)": "{adapter} (inte ansluten)",
     "{adapter} (several adapters match)": "{adapter} (flera adaptrar matchar)",
-    "{adapter} (virtual)": "{adapter} (virtuell)"
+    "{adapter} (virtual)": "{adapter} (virtuell)",
+    "First CANsub found": "Första CANsub hittad",
+    "No CANsub was found": "Ingen CANsub hittades"
 }
