@@ -30,6 +30,13 @@
 #include <set>
 #include <vector>
 
+#ifdef ISOBUS_CANSUB_AVAILABLE
+namespace isobus
+{
+	class CANsubPlugin;
+}
+#endif
+
 class ServerMainComponent : public juce::Component
   , public juce::KeyListener
   , public VTCoreWindow
@@ -88,7 +95,14 @@ public:
 	static constexpr std::uint32_t PCAN_DRIVER_INDEX = 0; ///< Where the PEAK PCAN driver is in the Windows CAN driver list
 	static constexpr std::uint32_t CANDLELIGHT_DRIVER_INDEX = 4; ///< Where the candleLight driver is in the Windows CAN driver list
 	static constexpr std::uint32_t KVASER_DRIVER_INDEX = 5; ///< Where the Kvaser driver is in the Windows CAN driver list
+	static constexpr std::uint32_t SOCKETCAN_DRIVER_INDEX = 0; ///< Where the SocketCAN driver is in the Linux CAN driver list
+	static constexpr std::uint32_t CANSUB_DRIVER_INDEX = 6; ///< Where the CANsub driver is in the Windows CAN driver list
 	static constexpr std::uint32_t NO_DRIVER_INDEX = 0xFFFFFFFF; ///< No driver
+
+	/// @brief Returns how a driver's saved adapter is found again
+	/// @param[in] driverIndex The index of the driver in the CAN driver list
+	/// @returns By name for drivers chosen by channel, otherwise by serial
+	static SavedCANAdapter::MatchBy can_adapter_match_by(std::uint32_t driverIndex);
 
 	/// @brief Returns the CAN adapter the user picked
 	/// @returns The picked adapter, which isn't set if the driver's default is used
@@ -264,14 +278,27 @@ private:
 
 	/// @brief Looks up the picked CAN adapter in a fresh listing and points the driver in use at it
 	/// @details Kvaser renumbers its channels, so it's pointed at the adapter's current channel, or with no adapter
-	/// picked, at the first connected Kvaser device. If the picked adapter can't be confirmed, nothing is opened.
+	/// picked, at the first connected Kvaser device. A CANsub is pointed at the picked channel, or with none picked,
+	/// at the first channel found. If the picked adapter can't be confirmed, nothing is opened.
 	/// @param[out] reason Why the adapter can't be used, if it can't
-	/// @returns `false` if the picked adapter, or for Kvaser any device, isn't connected, otherwise `true`
+	/// @returns `false` if the picked adapter, or for Kvaser and CANsub any device, isn't connected, otherwise `true`
 	bool select_saved_can_adapter(std::string &reason);
+
+	/// @brief Reads the saved adapter of a driver from the hardware settings, if one was saved
+	/// @param[in] settings The hardware settings
+	/// @param[in] driverIndex The index of the driver the adapter belongs to
+	void load_saved_can_adapter(const ValueTree &settings, std::uint32_t driverIndex);
+#ifdef ISOBUS_CANSUB_AVAILABLE
+	/// @brief Points the CANsub driver at a listed channel
+	/// @param[in] driver The CANsub driver, which must be closed
+	/// @param[in] name The `name` of the channel in the listing, like "1a2b3c4d-eth.local@1"
+	static void point_cansub_driver(isobus::CANsubPlugin &driver, const std::string &name);
+#endif
 
 	/// @brief Replaces a driver that takes its adapter in the constructor (PCAN, candleLight) with one for an adapter
 	/// @details The new driver is assigned to channel 0 if the old one was, so the selected driver is still found in
-	/// the CAN driver list when saving and in the dialog. Other drivers are left alone. The CAN interface must be stopped.
+	/// the CAN driver list when saving and in the dialog. SocketCAN is renamed instead, and other drivers are left alone.
+	/// The CAN interface must be stopped.
 	/// @param[in] driverIndex The index of the driver in the CAN driver list
 	/// @param[in] name The `name` of the adapter in the driver's listing, or empty for the driver's default
 	void make_driver_for_adapter(std::uint32_t driverIndex, const std::string &name);
