@@ -15,7 +15,6 @@
 
 /// @brief The main window's content on Android. Dragging doesn't scroll to the log, as touches on the masks belong to the implements.
 class PhoneLayoutComponent : public Component
-  , public ApplicationCommandTarget
   , private Timer
 {
 public:
@@ -26,16 +25,6 @@ public:
 	void paint(Graphics &graphics) override;
 
 	void resized() override;
-
-	/// @brief Points the menu to the VT, as JUCE looks for commands from the window's content up
-	/// @returns The VT
-	ApplicationCommandTarget *getNextCommandTarget() override;
-
-	void getAllCommands(Array<CommandID> &commands) override;
-
-	void getCommandInfo(CommandID commandID, ApplicationCommandInfo &result) override;
-
-	bool perform(const InvocationInfo &info) override;
 
 private:
 	/// @brief Returns the part of this component clear of the display cutout

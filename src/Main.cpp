@@ -93,7 +93,7 @@ AgISOVirtualTerminalApplication::MainWindow::MainWindow(juce::String name,
 	// JUCE 9 turned this off by default, which makes Windows treat a held touch as a right click
 	setUsingWindowsMultiTouch(true);
 	setUsingNativeTitleBar(true);
-	auto *server = new ServerMainComponent(serverInternalControlFunction, canDrivers, settings.settingsValueTree(), canLog, vtNumber, screenCaptureDir);
+	server = new ServerMainComponent(serverInternalControlFunction, canDrivers, settings.settingsValueTree(), canLog, vtNumber, screenCaptureDir);
 #if JUCE_ANDROID
 	setContentOwned(new PhoneLayoutComponent(server), false);
 #else
@@ -125,6 +125,11 @@ AgISOVirtualTerminalApplication::MainWindow::MainWindow(juce::String name,
 void AgISOVirtualTerminalApplication::MainWindow::closeButtonPressed()
 {
 	JUCEApplication::getInstance()->systemRequestedQuit();
+}
+
+ServerMainComponent &AgISOVirtualTerminalApplication::MainWindow::get_server() const
+{
+	return *server;
 }
 
 START_JUCE_APPLICATION(AgISOVirtualTerminalApplication)

@@ -157,6 +157,9 @@ public:
 	/// @param[in] dialog The dialog, before it enters its modal state
 	void show_dialog(juce::Component &dialog);
 
+	/// @brief On Android, fits the dialog shown with show_dialog() to the VT again, like after the screen turned
+	void fit_dialog();
+
 private:
 	enum class CommandIDs : int
 	{
@@ -291,6 +294,7 @@ private:
 	LoggerComponent logger;
 	Viewport loggerViewport;
 	Component dialogStage; ///< On Android the dialogs' parent, tall so AlertWindow doesn't cut them to the screen
+	juce::Component::SafePointer<juce::Component> shownDialog; ///< The dialog last shown with show_dialog()
 	int fittingHeight = 0; ///< The height the masks are fitted into, or 0 for this component's own height
 	VT_NumberComponent vtNumberComponent;
 	static constexpr int RESIZE_GRIP_SIZE = 44; ///< Large enough to drag with a finger

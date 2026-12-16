@@ -123,6 +123,10 @@ ServerMainComponent::ServerMainComponent(
 
 	setApplicationCommandManagerToWatch(&mCommandManager);
 	mCommandManager.registerAllCommandsForTarget(this);
+#if JUCE_ANDROID
+	// The window's content is the phone layout, so JUCE wouldn't find the commands from there
+	mCommandManager.setFirstCommandTarget(this);
+#endif
 	startTimer(50);
 
 	setWantsKeyboardFocus(true);
@@ -450,6 +454,7 @@ void ServerMainComponent::resized()
 	{
 		logger.setSize(loggerViewport.getMaximumVisibleWidth(), loggerViewport.getMaximumVisibleHeight());
 	}
+	fit_dialog();
 }
 
 void ServerMainComponent::parentHierarchyChanged()
@@ -2447,13 +2452,29 @@ bool ServerMainComponent::is_log_shown() const
 void ServerMainComponent::show_dialog(juce::Component &dialog)
 {
 #if JUCE_ANDROID
+	dialogStage.setInterceptsMouseClicks(false, true);
+	addAndMakeVisible(dialogStage);
+	dialogStage.addAndMakeVisible(dialog);
+	shownDialog = &dialog;
+	fit_dialog();
+#else
+	juce::ignoreUnused(dialog);
+#endif
+}
+
+void ServerMainComponent::fit_dialog()
+{
+#if JUCE_ANDROID
+	if ((nullptr == shownDialog) || (!shownDialog->isVisible()) || (shownDialog->getParentComponent() != &dialogStage))
+	{
+		return;
+	}
+	auto &dialog = *shownDialog;
+
 	// AlertWindow cuts itself to its parent's height, so it's laid out in a tall stage, then scaled to fit
 	constexpr int STAGE_HEIGHT = 4000;
 	dialogStage.setTransform({});
 	dialogStage.setBounds(0, 0, getWidth(), STAGE_HEIGHT);
-	dialogStage.setInterceptsMouseClicks(false, true);
-	addAndMakeVisible(dialogStage);
-	dialogStage.addAndMakeVisible(dialog);
 	dialog.sendLookAndFeelChange(); // Lays the AlertWindow out again for the stage's height
 	dialog.setTopLeftPosition((dialogStage.getWidth() - dialog.getWidth()) / 2, 0);
 
@@ -2472,12 +2493,11 @@ void ServerMainComponent::show_dialog(juce::Component &dialog)
 		return;
 	}
 
+	// At the top, so the keyboard doesn't cover its text fields
 	const float scale = juce::jmin(1.0f, area.getWidth() / bounds.getWidth(), area.getHeight() / bounds.getHeight());
 	dialogStage.setTransform(juce::AffineTransform::scale(scale)
 	                           .translated(area.getCentreX() - (bounds.getCentreX() * scale),
-	                                       area.getCentreY() - (bounds.getCentreY() * scale)));
-#else
-	juce::ignoreUnused(dialog);
+	                                       area.getY() - (bounds.getY() * scale)));
 #endif
 }
 

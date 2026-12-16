@@ -28,24 +28,6 @@ void PhoneLayoutComponent::resized()
 	lay_out();
 }
 
-ApplicationCommandTarget *PhoneLayoutComponent::getNextCommandTarget()
-{
-	return server.get();
-}
-
-void PhoneLayoutComponent::getAllCommands(Array<CommandID> &)
-{
-}
-
-void PhoneLayoutComponent::getCommandInfo(CommandID, ApplicationCommandInfo &)
-{
-}
-
-bool PhoneLayoutComponent::perform(const InvocationInfo &)
-{
-	return false;
-}
-
 Rectangle<int> PhoneLayoutComponent::safe_area() const
 {
 	if (auto *display = Desktop::getInstance().getDisplays().getDisplayForRect(getScreenBounds()))
