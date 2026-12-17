@@ -95,11 +95,6 @@ private:
 	/// @param[in] selectedByWorkingSet True when the working set selected it, so the selection was already reported
 	void open_input(std::shared_ptr<isobus::VTObject> clickedObject, juce::Point<int> touchScreenPosition, bool selectedByWorkingSet);
 
-	/// @brief Checks if an object is drawn and visible below a component
-	/// @param[in] parent The component to search
-	/// @param[in] objectID The object to look for
-	/// @returns true if the object is shown, otherwise false
-	static bool shows_object(Component &parent, std::uint16_t objectID);
 	void close_input_dialogs();
 	void close_input_modals();
 	void follow_open_input_list();

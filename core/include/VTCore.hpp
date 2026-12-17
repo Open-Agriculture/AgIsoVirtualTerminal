@@ -257,7 +257,7 @@ private:
 	/// @param[in] openForInput True when the object has to be opened for input
 	void on_focus_object_callback(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t objectID, bool openForInput);
 
-	/// @brief Shows the new focus, and opens the object when asked. Runs on the window's thread.
+	/// @brief Opens the object when asked and still open for input. Runs on the window's thread.
 	/// @param[in] affectedWorkingSet The working set that sent Select Input Object
 	/// @param[in] objectID The selected object, or NULL_OBJECT_ID to remove the focus
 	/// @param[in] openForInput True when the object has to be opened for input
