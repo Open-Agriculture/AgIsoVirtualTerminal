@@ -205,7 +205,6 @@ jobs:
           if-no-files-found: error
   android_build:
     name: Android Build
-    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
