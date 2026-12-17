@@ -16,6 +16,7 @@
 
 /// @brief The VT screen: the working set selector, the data mask area and the soft key area, laid out from the VT's settings
 class ScreenComponent : public juce::Component
+  , private juce::AsyncUpdater
 {
 public:
 	/// @brief Creates the three areas
@@ -64,6 +65,10 @@ public:
 	/// @param[in] workingSet The working set that disconnected
 	void on_working_set_disconnect(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
 
+	/// @brief Shows or hides the alarm ACK button below the working set selector
+	/// @param[in] shouldBeVisible True to show the button
+	void set_ack_button_visible(bool shouldBeVisible);
+
 	void resized() override;
 
 	/// @brief The working set selector
@@ -73,8 +78,32 @@ public:
 	DataMaskRenderAreaComponent dataMaskRenderer;
 
 private:
+	class AckButton : public juce::TextButton
+	{
+	public:
+		AckButton();
+
+		void paintButton(juce::Graphics &g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
+
+	private:
+		static constexpr float LABEL_WIDTH_RATIO = 0.8f;
+	};
+
+	/// @brief Scrolls the list just far enough to show the active working set
+	void handleAsyncUpdate() override;
+
+	/// @brief Sizes the ACK button and the list above it to the data mask area's height
+	void layout_working_set_column();
+
+	/// @brief Sends the alarm ACK command when the ACK button is pressed or released
+	void on_ack_button_state_change();
+
+	juce::Viewport workingSetViewport;
+	std::weak_ptr<isobus::VirtualTerminalServerManagedWorkingSet> shownWorkingSet;
 	SoftKeyMaskRenderAreaComponent softKeyMaskRenderer;
 	VTCore &core;
+	AckButton ackButton;
+	bool ackButtonPressed = false;
 	float maskScale = 1.0f;
 	float selectorScale = 1.0f;
 };
