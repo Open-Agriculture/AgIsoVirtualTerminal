@@ -79,6 +79,11 @@ public:
 	/// @brief Shows the acknowledge button when the active mask is an alarm mask and the setting asks for it
 	virtual void update_ack_button_visibility() = 0;
 
+	/// @brief Opens an input on the shown data mask, as the working set asked with Select Input Object
+	/// @param[in] workingSet The working set that selected the input
+	/// @param[in] objectID The input object
+	virtual void open_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID) = 0;
+
 	/// @brief Plays the alarm clip of the signal, replacing the one that is playing
 	/// @param[in] signal The acoustic signal of the alarm mask now shown, None when no alarm is shown
 	virtual void set_alarm_sound(isobus::AlarmMask::AcousticSignal signal) = 0;
