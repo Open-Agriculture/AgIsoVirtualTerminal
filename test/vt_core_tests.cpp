@@ -377,6 +377,11 @@ protected:
 		return static_cast<std::uint8_t>((frame.identifier >> 8) & 0xFF);
 	}
 
+	static std::uint16_t word_at(const isobus::CANMessageFrame &frame, std::size_t index)
+	{
+		return static_cast<std::uint16_t>(frame.data[index] | (frame.data[index + 1] << 8));
+	}
+
 	// The server transmits its frames in order, so everything it sent before the marker arrives before it
 	std::vector<isobus::CANMessageFrame> read_all_from_server(std::uint8_t function)
 	{
@@ -546,6 +551,26 @@ TEST_F(VTCoreBusTests, ReloadingTheActivePoolWithTheSameMaskClosesTheInputDialog
 	EXPECT_LT(repainted, window.index_of("update_ack_button_visibility", nullptr));
 }
 
+TEST_F(VTCoreBusTests, ReloadingTheSameMaskReportsOnlyChangedSoftKeys)
+{
+	const auto workingSet = connect_client(0x50);
+	ASSERT_NE(nullptr, workingSet);
+	drain_client_bus();
+
+	// Replace Data Mask 1000 with one that uses Soft Key Mask 3000.
+	std::uint8_t mask[] = { 0xE8, 0x03, 0x01, 0x00, 0xB8, 0x0B, 0x00, 0x00 };
+	ASSERT_TRUE(workingSet->parse_iop_into_objects(mask, sizeof(mask)));
+	core.object_pool_parse_finished(workingSet, true);
+
+	const auto status = read_all_from_server(0xFE);
+	ASSERT_EQ(1U, status.size());
+	EXPECT_EQ(1000, word_at(status.front(), 2));
+	EXPECT_EQ(3000, word_at(status.front(), 4));
+
+	core.object_pool_parse_finished(workingSet, true);
+	EXPECT_TRUE(read_all_from_server(0xFE).empty());
+}
+
 TEST_F(VTCoreBusTests, DeletingAnInactivePoolReleasesItsButtonsAndTellsTheRenderers)
 {
 	const auto active = connect_client(0x32);
@@ -706,6 +731,59 @@ TEST_F(VTCoreBusTests, SwitchingWorkingSetsHidesAndShowsTheMasksOfTheirOwnPools)
 	EXPECT_EQ(second, core.get_active_working_set());
 	EXPECT_EQ(5, first->get_object_by_id(1000)->get_background_color());
 	EXPECT_EQ(7, second->get_object_by_id(1000)->get_background_color());
+}
+
+TEST_F(VTCoreBusTests, FirstStatusAfterAMaskChangeIncludesTheNewSoftKeyMask)
+{
+	// clang-format off
+	const Bytes pool = {
+		// Working Set 0, active mask 1000
+		0x00, 0x00, 0x00, 0x00, 0x01, 0xE8, 0x03, 0x00, 0x00, 0x00,
+		// Data Mask 1000 with Soft Key Mask 3000
+		0xE8, 0x03, 0x01, 0x00, 0xB8, 0x0B, 0x00, 0x00,
+		// Alarm Mask 2000 with Soft Key Mask 3001
+		0xD0, 0x07, 0x02, 0x00, 0xB9, 0x0B, 0x00, 0x00, 0x00, 0x00,
+		// Soft Key Masks 3000 and 3001
+		0xB8, 0x0B, 0x04, 0x00, 0x00, 0x00,
+		0xB9, 0x0B, 0x04, 0x00, 0x00, 0x00
+	};
+	// clang-format on
+	ASSERT_NE(nullptr, connect_client(0x3F, pool));
+
+	ASSERT_TRUE(change_active_mask(0x3F, 2000));
+	drain_client_bus();
+	window.run_posted();
+	const auto alarmStatus = read_all_from_server(0xFE);
+	ASSERT_FALSE(alarmStatus.empty());
+	EXPECT_EQ(2000, word_at(alarmStatus.front(), 2));
+	EXPECT_EQ(3001, word_at(alarmStatus.front(), 4));
+
+	ASSERT_TRUE(change_active_mask(0x3F, 1000));
+	drain_client_bus();
+	window.run_posted();
+	const auto dataStatus = read_all_from_server(0xFE);
+	ASSERT_FALSE(dataStatus.empty());
+	EXPECT_EQ(1000, word_at(dataStatus.front(), 2));
+	EXPECT_EQ(3000, word_at(dataStatus.front(), 4));
+}
+
+TEST_F(VTCoreBusTests, AHiddenSoftKeyMaskIsReportedOnlyWhenItsAlarmIsShown)
+{
+	ASSERT_NE(nullptr, connect_client(0x51));
+	window.posted.clear();
+
+	// Give hidden Alarm Mask 2000 Soft Key Mask 3000, then activate it before the display catches up.
+	send(0x51, { 0xAE, 0x02, 0xD0, 0x07, 0xB8, 0x0B, 0xFF, 0xFF });
+	send(0x51, { 0xAD, 0x00, 0x00, 0xD0, 0x07, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([this] { return 2U <= window.posted.size(); }));
+	drain_client_bus();
+	window.run_posted();
+
+	const auto status = read_all_from_server(0xFE);
+	ASSERT_FALSE(status.empty());
+	EXPECT_EQ(1U, status.size());
+	EXPECT_EQ(2000, word_at(status.front(), 2));
+	EXPECT_EQ(3000, word_at(status.front(), 4));
 }
 
 TEST_F(VTCoreBusTests, ChangingTheShownSoftKeyMaskRedrawsTheSoftKeys)
@@ -1046,11 +1124,6 @@ protected:
 			messages.push_back({ destination_of(frame), word_at(frame, 1), frame.data[3], frame.data[4] });
 		}
 		return messages;
-	}
-
-	static std::uint16_t word_at(const isobus::CANMessageFrame &frame, std::size_t index)
-	{
-		return static_cast<std::uint16_t>(frame.data[index] | (frame.data[index + 1] << 8));
 	}
 
 	WorkingSetPtr workingSet;
