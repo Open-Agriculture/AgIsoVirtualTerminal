@@ -99,6 +99,8 @@ public:
 	static constexpr std::uint32_t CANSUB_DRIVER_INDEX = 6; ///< Where the CANsub driver is in the Windows CAN driver list
 #ifdef JUCE_WINDOWS
 	static constexpr std::uint32_t CANLINK_DRIVER_INDEX = 7; ///< Where the Proemion CANlink driver is in the CAN driver list
+#elif JUCE_ANDROID
+	static constexpr std::uint32_t CANLINK_DRIVER_INDEX = 0; ///< Where the Proemion CANlink driver is in the CAN driver list
 #else
 	static constexpr std::uint32_t CANLINK_DRIVER_INDEX = 1; ///< Where the Proemion CANlink driver is in the CAN driver list
 #endif
@@ -163,6 +165,22 @@ public:
 	/// @brief Stops the window from being made smaller than the masks need: their reported size, or the smallest
 	/// scale when they are fitted to the window
 	void apply_window_size_limits();
+
+	/// @brief Sets the height the masks are fitted into, for when only part of this component is visible
+	/// @param[in] height The visible height, or 0 for this component's own height
+	void set_fitting_height(int height);
+
+	/// @brief Returns if the log is shown
+	/// @returns true when the log is shown
+	bool is_log_shown() const;
+
+	/// @brief On Android, shows a dialog inside the VT, scaled down if it doesn't fit, as dialogs can't scroll.
+	/// A window of its own never gets the keyboard there.
+	/// @param[in] dialog The dialog, before it enters its modal state
+	void show_dialog(juce::Component &dialog);
+
+	/// @brief On Android, fits the dialog shown with show_dialog() to the VT again, like after the screen turned
+	void fit_dialog();
 
 private:
 	enum class CommandIDs : int
@@ -310,6 +328,9 @@ private:
 	MenuBarComponent menuBar;
 	LoggerComponent logger;
 	Viewport loggerViewport;
+	Component dialogStage; ///< On Android the dialogs' parent, tall so AlertWindow doesn't cut them to the screen
+	juce::Component::SafePointer<juce::Component> shownDialog; ///< The dialog last shown with show_dialog()
+	int fittingHeight = 0; ///< The height the masks are fitted into, or 0 for this component's own height
 	VT_NumberComponent vtNumberComponent;
 	static constexpr int RESIZE_GRIP_SIZE = 44; ///< Large enough to drag with a finger
 	std::unique_ptr<juce::ResizableCornerComponent> resizeGrip; ///< Replaces the window's 18 pixel corner resizer
@@ -353,7 +374,11 @@ private:
 	bool checkForUpdatesOnStartup = true;
 	bool alwaysOnTop = false;
 	bool restoreOnAlarm = true; ///< Bring the window back when an alarm mask is shown
+#if JUCE_ANDROID
+	bool fitMasksToWindow = true; ///< The window is the whole screen and cannot be resized to show masks that are cut off
+#else
 	bool fitMasksToWindow = false; ///< Scale the masks to fill the window instead of drawing them at their reported size
+#endif
 	bool needToApplyAlwaysOnTop = true; ///< Set when the window still has to be told about the setting
 	juce::String savedWindowState; ///< The window geometry loaded from the settings file
 	bool needToApplyWindowState = true; ///< Set until the saved geometry has been given to the window

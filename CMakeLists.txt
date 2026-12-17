@@ -44,10 +44,11 @@ if(WIN32)
   list(APPEND CAN_DRIVER "CANsub")
 elseif(APPLE)
   set(CAN_DRIVER "MacCANPCAN")
-else()
+elseif(NOT ANDROID)
   set(CAN_DRIVER "SocketCAN")
 endif()
-# Over WiFi, so on every platform
+# Over WiFi, so on every platform; the only one on a phone or tablet, which has
+# no CAN port
 list(APPEND CAN_DRIVER "ProemionCANlink")
 
 if(AGISOVT_BUILD_TESTS)
@@ -173,6 +174,11 @@ set(AGISOVT_APP_SOURCES
 target_sources(
   AgISOVirtualTerminal PRIVATE src/Main.cpp ${AGISOVT_RENDER_SOURCES}
                                ${AGISOVT_APP_SOURCES})
+if(ANDROID)
+  # JUCE's Java side (com.rmsl.juce.Java) loads the app as libjuce_jni.so
+  set_target_properties(AgISOVirtualTerminal PROPERTIES OUTPUT_NAME juce_jni)
+  target_sources(AgISOVirtualTerminal PRIVATE src/PhoneLayoutComponent.cpp)
+endif()
 
 target_include_directories(AgISOVirtualTerminal
                            PRIVATE ${CMAKE_CURRENT_LIST_DIR}/include)
