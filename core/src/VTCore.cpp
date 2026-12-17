@@ -5,6 +5,7 @@
 *******************************************************************************/
 #include "VTCore.hpp"
 
+#include "TractorLanguageRequest.hpp"
 #include "VersionStorage.hpp"
 #include "isobus/isobus/can_stack_logger.hpp"
 #include "isobus/utility/system_timing.hpp"
@@ -112,7 +113,13 @@ std::vector<std::array<std::uint8_t, 7>> VTCore::get_versions(isobus::NAME clien
 std::vector<std::uint8_t> VTCore::get_supported_objects() const
 {
 	// These are defined by ISO 11783-6 Table A.1 "Virtual terminal objects"
-	return { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 37, 39 };
+	std::vector<std::uint8_t> retVal = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 37, 39 };
+
+	if (settings.version >= VTVersion::Version6)
+	{
+		retVal.push_back(static_cast<std::uint8_t>(isobus::VirtualTerminalObjectType::WorkingSetSpecialControls));
+	}
+	return retVal;
 }
 
 std::vector<std::uint8_t> VTCore::load_version(const std::vector<std::uint8_t> &versionLabel, isobus::NAME clientNAME)
@@ -455,6 +462,47 @@ bool VTCore::has_loaded_object_pool() const
 	return std::any_of(managedWorkingSetList.begin(), managedWorkingSetList.end(), [](const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &ws) {
 		return isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined == ws->get_object_pool_processing_state();
 	});
+}
+
+std::set<std::string> VTCore::get_working_set_languages() const
+{
+	std::set<std::string> languages;
+
+	for (const auto &workingSet : managedWorkingSetList)
+	{
+		const auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(workingSet->get_working_set_object());
+
+		if (nullptr == workingSetObject)
+		{
+			continue;
+		}
+
+		std::shared_ptr<isobus::WorkingSetSpecialControlsObject> specialControls;
+
+		for (const auto &object : workingSet->get_object_tree())
+		{
+			if ((settings.version >= VTVersion::Version6) && (isobus::VirtualTerminalObjectType::WorkingSetSpecialControls == object.second->get_object_type()))
+			{
+				specialControls = std::static_pointer_cast<isobus::WorkingSetSpecialControlsObject>(object.second);
+			}
+		}
+
+		if ((nullptr != specialControls) && !specialControls->get_language_codes().empty())
+		{
+			for (const auto &pair : specialControls->get_language_codes())
+			{
+				add_language(languages, pair.languageCode, pair.countryCode);
+			}
+		}
+		else
+		{
+			for (const auto &code : workingSetObject->get_language_codes())
+			{
+				add_language(languages, code, "");
+			}
+		}
+	}
+	return languages;
 }
 
 bool VTCore::update_object_pool_transfers()
@@ -949,4 +997,14 @@ std::uint16_t VTCore::get_soft_key_mask(const std::shared_ptr<isobus::VTObject> 
 		retVal = std::static_pointer_cast<isobus::DataMask>(mask)->get_soft_key_mask();
 	}
 	return retVal;
+}
+
+void VTCore::add_language(std::set<std::string> &languages, const std::string &language, const std::string &country)
+{
+	if (TractorLanguageRequest::is_letter_code(language))
+	{
+		const std::string code = TractorLanguageRequest::convert_letter_case(language, false);
+
+		languages.insert(TractorLanguageRequest::is_letter_code(country) ? (code + "-" + TractorLanguageRequest::convert_letter_case(country, true)) : code);
+	}
 }

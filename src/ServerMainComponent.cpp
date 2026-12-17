@@ -70,7 +70,7 @@ ServerMainComponent::ServerMainComponent(
 
 	auto &languageCommandInterface = core.get_language_command_interface();
 
-	if (languageCommandInterface.get_country_code().empty())
+	if (!languageSelected && languageCommandInterface.get_country_code().empty())
 	{
 		languageCommandInterface.set_country_code("US");
 	}
@@ -82,6 +82,11 @@ ServerMainComponent::ServerMainComponent(
 	UILanguage::apply(languageCommandInterface.get_language_code());
 
 	languageCommandInterface.initialize();
+
+	if (!languageSelected)
+	{
+		tractorLanguageRequest = std::make_unique<TractorLanguageRequest>(serverControlFunction);
+	}
 
 	auto timerCallback = std::bind(&ServerMainComponent::timeAndDateCallback, this, std::placeholders::_1);
 	timeServingInterface = std::make_unique<isobus::TimeDateInterface>(serverControlFunction, timerCallback);
@@ -318,6 +323,11 @@ void ServerMainComponent::post(std::function<void()> work)
 void ServerMainComponent::timerCallback()
 {
 	core.update();
+
+	if (!languageSelected && (nullptr != tractorLanguageRequest) && tractorLanguageRequest->update(core.get_language_command_interface()))
+	{
+		apply_selected_language();
+	}
 
 	auto activeCANDriver = isobus::CANHardwareInterface::get_assigned_can_channel_frame_handler(0);
 	bool isAdapterConnected = (nullptr != activeCANDriver) && activeCANDriver->get_is_valid();
@@ -667,7 +677,14 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 
 			retVal = true;
 			popupMenu = std::make_unique<AlertWindow>(TRANS("Configure Language Command"), TRANS("Use the following options to configure the units, language, and country that the VT will command from its clients."), MessageBoxIconType::NoIcon);
-			popupMenu->addTextEditor("Language Code", languageCommandInterface.get_language_code(), TRANS("Language Code"));
+			auto languages = UILanguage::get_codes();
+			for (const auto &language : core.get_working_set_languages())
+			{
+				languages.add(language);
+			}
+			languages.removeDuplicates(false);
+			languages.sort(false);
+			popupMenu->addComboBox("Language Code", {}, TRANS("Language Code"));
 			popupMenu->addTextEditor("Country Code", languageCommandInterface.get_country_code(), TRANS("Country Code"));
 			popupMenu->addComboBox("Area Units", { TRANS("Metric"), TRANS("Imperial/US") }, TRANS("Area Units"));
 			popupMenu->addComboBox("Date Format", { "ddmmyyyy", "ddyyyymm", "mmyyyydd", "mmddyyyy", "yyyymmdd", "yyyyddmm" }, TRANS("Date Format"));
@@ -680,6 +697,12 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 			popupMenu->addComboBox("Temperature Units", { TRANS("Metric"), TRANS("Imperial/US") }, TRANS("Temperature Units"));
 			popupMenu->addComboBox("Time Format", { TRANS("24 hour"), TRANS("12 hour") }, TRANS("Time Format"));
 			popupMenu->addComboBox("Volume Units", { TRANS("Metric"), TRANS("Imperial"), TRANS("US") }, TRANS("Volume Units"));
+			auto *languageBox = popupMenu->getComboBoxComponent("Language Code");
+			// Added here, as addComboBox() selects the first item and reports that after onChange is set
+			languageBox->addItemList(languages, 1);
+			languageBox->setEditableText(true);
+			languageBox->setText(String(languageCommandInterface.get_language_code()), juce::dontSendNotification);
+			languageBox->onChange = [this]() { fill_country_code_from_language_selection(); };
 			popupMenu->getComboBoxComponent("Area Units")->setSelectedItemIndex(static_cast<int>(languageCommandInterface.get_commanded_area_units()));
 			popupMenu->getComboBoxComponent("Date Format")->setSelectedItemIndex(static_cast<int>(languageCommandInterface.get_commanded_date_format()));
 			popupMenu->getComboBoxComponent("Decimal Symbol")->setSelectedItemIndex(static_cast<int>(languageCommandInterface.get_commanded_decimal_symbol()));
@@ -1220,7 +1243,7 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 		{
 			auto &languageCommandInterface = mParent.core.get_language_command_interface();
 
-			auto languageCode = mParent.popupMenu->getTextEditorContents("Language Code");
+			auto languageCode = mParent.popupMenu->getComboBoxComponent("Language Code")->getText().upToFirstOccurrenceOf("-", false, false);
 			auto countryCode = mParent.popupMenu->getTextEditorContents("Country Code");
 			auto areaUnits = static_cast<isobus::LanguageCommandInterface::AreaUnits>(mParent.popupMenu->getComboBoxComponent("Area Units")->getSelectedItemIndex());
 			auto dateFormat = static_cast<isobus::LanguageCommandInterface::DateFormats>(mParent.popupMenu->getComboBoxComponent("Date Format")->getSelectedItemIndex());
@@ -1247,17 +1270,7 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 			languageCommandInterface.set_commanded_temperature_units(temperatureUnits);
 			languageCommandInterface.set_commanded_time_format(timeFormat);
 			languageCommandInterface.set_commanded_volume_units(volumeUnits);
-			languageCommandInterface.send_language_command();
-			UILanguage::apply(languageCode.toStdString());
-			if (nullptr != mParent.diagnosticsWindow)
-			{
-				mParent.diagnosticsWindow->setName(TRANS("Diagnostics"));
-			}
-			mParent.collapseButton.setButtonText(TRANS("Collapse"));
-			mParent.menuItemsChanged();
-			mParent.repaint();
-
-			mParent.save_settings();
+			mParent.apply_selected_language();
 		}
 		break;
 
@@ -1902,6 +1915,7 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 			if (!child.getProperty("LanguageCode").isVoid())
 			{
 				languageCommandInterface.set_language_code(String(child.getProperty("LanguageCode").toString()).toStdString());
+				languageSelected = true;
 			}
 		}
 		else if (Identifier("Identification") == child.getType())
@@ -2093,6 +2107,34 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 	if (!autostart)
 	{
 		isobus::CANStackLogger::info("AutoStart is disabled. Waiting for user to start the CAN hardware interface.");
+	}
+}
+
+void ServerMainComponent::apply_selected_language()
+{
+	core.get_language_command_interface().send_language_command();
+	UILanguage::apply(core.get_language_command_interface().get_language_code());
+	if (nullptr != diagnosticsWindow)
+	{
+		diagnosticsWindow->setName(TRANS("Diagnostics"));
+	}
+	collapseButton.setButtonText(TRANS("Collapse"));
+	menuItemsChanged();
+	repaint();
+
+	languageSelected = true;
+	save_settings();
+}
+
+void ServerMainComponent::fill_country_code_from_language_selection()
+{
+	const auto *languageBox = popupMenu->getComboBoxComponent("Language Code");
+	const String selected = languageBox->getText();
+
+	// Typed text without a country, unlike a language picked from the list, leaves the country as it is
+	if (selected.containsChar('-') || (0 != languageBox->getSelectedId()))
+	{
+		popupMenu->getTextEditor("Country Code")->setText(selected.fromFirstOccurrenceOf("-", false, false));
 	}
 }
 
@@ -2328,7 +2370,10 @@ void ServerMainComponent::save_settings()
 		identificationSettings.setProperty("PartNumber", ecuPartNumber, nullptr);
 		identificationSettings.setProperty("SerialNumber", ecuSerialNumber, nullptr);
 		identificationSettings.setProperty("HardwareID", ecuHardwareId, nullptr);
-		settings.appendChild(languageCommandSettings, nullptr);
+		if (languageSelected)
+		{
+			settings.appendChild(languageCommandSettings, nullptr);
+		}
 		settings.appendChild(compatibilitySettings, nullptr);
 		settings.appendChild(hardwareSettings, nullptr);
 		settings.appendChild(loggingSettings, nullptr);

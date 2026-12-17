@@ -18,6 +18,7 @@
 #include "LoggerComponent.hpp"
 #include "ScreenComponent.hpp"
 #include "SoftKeyMaskComponent.hpp"
+#include "TractorLanguageRequest.hpp"
 #include "UpdateChecker.hpp"
 #include "VTCore.hpp"
 #include "VT_NumberComponent.hpp"
@@ -238,6 +239,13 @@ private:
 
 	void check_load_settings(std::shared_ptr<ValueTree> settings);
 
+	/// @brief Reports the language and units in the language command interface to the clients, and shows the VT's own UI in that language
+	/// @details Called once the operator, or the tractor ECU in their place, has selected them. Saves the settings.
+	void apply_selected_language();
+
+	/// @brief Puts the country of a language like "de-DE" in the country field of the language dialog, and empties it for a picked language without one
+	void fill_country_code_from_language_selection();
+
 	/// @brief Sets the physical soft key layout, fitted to the VT version
 	void apply_soft_key_layout(int columns, int rows);
 
@@ -339,6 +347,7 @@ private:
 	AudioDeviceManager mAudioDeviceManager;
 	std::unique_ptr<isobus::TimeDateInterface> timeServingInterface;
 	std::unique_ptr<isobus::DiagnosticProtocol> diagnosticProtocol;
+	std::unique_ptr<TractorLanguageRequest> tractorLanguageRequest; ///< Only while no language is selected. It stays until the program ends, as the CAN threads may call into it.
 	std::unique_ptr<AlertWindow> popupMenu;
 	std::unique_ptr<ConfigureHardwareWindow> configureHardwareWindow;
 	std::unique_ptr<DiagnosticsWindow> diagnosticsWindow;
@@ -376,6 +385,7 @@ private:
 	bool needToApplyAlwaysOnTop = true; ///< Set when the window still has to be told about the setting
 	juce::String savedWindowState; ///< The window geometry loaded from the settings file
 	bool needToApplyWindowState = true; ///< Set until the saved geometry has been given to the window
+	bool languageSelected = false; ///< The operator, or the tractor ECU in their place, has selected the language and units
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ServerMainComponent)
 };
