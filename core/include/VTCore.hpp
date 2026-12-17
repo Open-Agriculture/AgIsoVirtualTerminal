@@ -263,7 +263,7 @@ private:
 	/// @returns true if the editor can open, otherwise false
 	bool can_open_input(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, std::uint16_t objectID) const;
 
-	/// @brief Shows the new focus, and opens the object when asked. Runs on the window's thread.
+	/// @brief Opens the object when asked and still open for input. Runs on the window's thread.
 	/// @param[in] affectedWorkingSet The working set that sent Select Input Object
 	/// @param[in] objectID The selected object, or NULL_OBJECT_ID to remove the focus
 	/// @param[in] openForInput True when the object has to be opened for input
