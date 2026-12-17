@@ -137,8 +137,6 @@ ServerMainComponent::ServerMainComponent(
 	setWantsKeyboardFocus(true);
 	addKeyListener(this);
 
-#if !JUCE_ANDROID
-	// Releases have no APK to update to
 	const auto millisecondsSinceLastUpdateCheck = Time::getCurrentTime().toMilliseconds() - lastUpdateCheck;
 	const bool hasRecentUpdateCheck = (lastUpdateCheck > 0) &&
 	  (millisecondsSinceLastUpdateCheck >= 0) &&
@@ -148,7 +146,6 @@ ServerMainComponent::ServerMainComponent(
 	{
 		check_for_update(false);
 	}
-#endif
 
 	if (isNewSerialNumber)
 	{
@@ -1052,10 +1049,8 @@ PopupMenu ServerMainComponent::getMenuForIndex(int index, const juce::String &)
 		case 3:
 		{
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::About));
-#if !JUCE_ANDROID
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::CheckForUpdates));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::AutoCheckForUpdates));
-#endif
 		}
 		break;
 
@@ -2153,12 +2148,14 @@ void ServerMainComponent::on_update_check_complete(const UpdateChecker::Result &
 
 		auto skipToggle = std::make_shared<IndentedToggleButton>();
 		skipToggle->toggle.setButtonText(TRANS("Don't notify me about version {version} again").replace("{version}", result.latestVersion));
-		skipToggle->setSize(360, 24);
 		skipToggle->toggle.setToggleState(updateIsSkipped, NotificationType::dontSendNotification);
 
 		auto *updateBox = new AlertWindow(TRANS("Update Available"),
 		                                  TRANS("Version {latest} is available. You are running {current}.").replace("{latest}", result.latestVersion).replace("{current}", ProjectInfo::versionString),
 		                                  MessageBoxIconType::InfoIcon);
+		// AlertWindow takes at most 70% of the screen and doesn't shrink its components, so a phone gets a narrower box with room for two lines
+		const int skipToggleWidth = jmin(360, roundToInt(0.6f * static_cast<float>(updateBox->getParentWidth())));
+		skipToggle->setSize(skipToggleWidth, (skipToggleWidth < 360) ? 40 : 24);
 		updateBox->addCustomComponent(skipToggle.get());
 		updateBox->addButton(TRANS("Download"), 1, KeyPress(KeyPress::returnKey));
 		updateBox->addButton(TRANS("Not Now"), 0, KeyPress(KeyPress::escapeKey));
