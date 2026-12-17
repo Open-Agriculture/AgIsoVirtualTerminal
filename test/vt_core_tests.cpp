@@ -751,13 +751,13 @@ TEST_F(VTCoreBusTests, AnInputTheWorkingSetOpensIsOpenedAfterTheCommand)
 	window.calls.clear();
 	window.posted.clear();
 
-	send(0x3A, { 0xA2, 0x88, 0x13, 0x00, 0xFF, 0xFF, 0xFF, 0xFF });
+	send(0x3A, { 0xA2, 0x89, 0x13, 0x00, 0xFF, 0xFF, 0xFF, 0xFF });
 	ASSERT_TRUE(pump_until([this] { return !window.posted.empty(); }));
 	EXPECT_EQ(0U, window.count("open_input"));
 	window.run_posted();
 
 	EXPECT_EQ(1U, window.count("open_input", workingSet));
-	EXPECT_EQ((std::vector<std::uint32_t>{ 5000 }), window.values_of("open_input"));
+	EXPECT_EQ((std::vector<std::uint32_t>{ 5001 }), window.values_of("open_input"));
 	// A container the command showed is drawn before the input opens
 	const auto repainted = window.index_of("repaint_data_and_soft_key_mask", nullptr);
 	EXPECT_LE(0, repainted);
@@ -772,7 +772,7 @@ TEST_F(VTCoreBusTests, AnInputClosedByEscBeforeItOpensIsNotOpened)
 	window.posted.clear();
 	isobus::CANMessageFrame response = {};
 
-	send(0x48, { 0xA2, 0x88, 0x13, 0x00, 0xFF, 0xFF, 0xFF, 0xFF });
+	send(0x48, { 0xA2, 0x89, 0x13, 0x00, 0xFF, 0xFF, 0xFF, 0xFF });
 	ASSERT_TRUE(pump_until([this] { return !window.posted.empty(); }));
 	send(0x48, { 0x92, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
 	ASSERT_TRUE(pump_until([&] { return read_from_server(0x92, response); }));
