@@ -16,6 +16,7 @@ WorkingSetLoadingIndicatorComponent::WorkingSetLoadingIndicatorComponent(std::sh
 {
 	setSize(width, height);
 	setOpaque(false);
+	setInterceptsMouseClicks(false, false);
 	if (manufacturerMap.find(parentWorkingSet->get_control_function()->get_NAME().get_manufacturer_code()) != manufacturerMap.end())
 	{
 		m_manufacturerName = manufacturerMap.at(parentWorkingSet->get_control_function()->get_NAME().get_manufacturer_code());

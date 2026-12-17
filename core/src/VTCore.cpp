@@ -841,10 +841,11 @@ void VTCore::focus_object(std::shared_ptr<isobus::VirtualTerminalServerManagedWo
 		return;
 	}
 
-	onRepaintEventDispatcher.call(affectedWorkingSet);
-
-	if (openForInput && (isobus::NULL_OBJECT_ID != objectID))
+	// An ESC after the command has already closed it
+	if (openForInput && (isobus::NULL_OBJECT_ID != objectID) && (objectID == affectedWorkingSet->get_object_open_for_input()))
 	{
+		// The command may have shown the input's container
+		window.repaint_data_and_soft_key_mask();
 		window.open_input(affectedWorkingSet, objectID);
 	}
 }
