@@ -167,6 +167,19 @@ cmake --build build
 
 The program ends up under `build/AgISOVirtualTerminal_artefacts/`.
 
+### Building for Android
+
+Android support is experimental. The app runs on 64-bit ARM devices with Android 7 or newer, and connects to the CAN bus through a Proemion CANlink over Wi-Fi. Enter its address in "Configure > Configure CAN Hardware".
+
+You'll need JDK 17 and the Android SDK with its CMake 3.31.6 package. Set `JAVA_HOME` and `ANDROID_HOME` to them, then run:
+
+```
+cd android
+./gradlew assembleRelease
+```
+
+The APK ends up under `android/build/outputs/apk/release/`. It is signed with a debug key that differs per computer, so uninstall a copy that was built somewhere else first.
+
 ### Running the unit tests
 
 The unit tests cover the JUCE-free VT core in `core/`.

@@ -73,6 +73,7 @@ private:
 	TextButton refreshButton;
 	Label adapterNote;
 	TextEditor touCANSerialEditor;
+	TextEditor canlinkAddressEditor;
 	TextButton okButton;
 	TextButton cancelButton;
 	std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> &parentCANDrivers;

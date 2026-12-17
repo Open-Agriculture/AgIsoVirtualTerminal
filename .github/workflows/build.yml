@@ -203,3 +203,26 @@ jobs:
           name: 'Fedora 44 rpm package'
           path: build/*.rpm
           if-no-files-found: error
+  android_build:
+    name: Android Build
+    if: github.event_name != 'release'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Compile
+        run: |
+          # juceaide runs on the host and needs juce_graphics' Linux packages
+          sudo apt-get update
+          sudo apt-get install -y libfreetype-dev libfontconfig1-dev
+          cd android
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "cmake;3.31.6"
+          JAVA_HOME=$JAVA_HOME_17_X64 ./gradlew assembleRelease
+      - name: 'Upload Android APK'
+        uses: actions/upload-artifact@v7
+        with:
+          name: 'Android APK'
+          path: android/build/outputs/apk/release/*.apk
+          if-no-files-found: error
