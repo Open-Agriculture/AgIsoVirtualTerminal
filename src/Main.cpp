@@ -8,6 +8,10 @@
 #include "Main.hpp"
 #include "Settings.hpp"
 
+#if JUCE_ANDROID
+#include "PhoneLayoutComponent.hpp"
+#endif
+
 AgISOVirtualTerminalApplication::MainWindow::MainWindow(juce::String name,
                                                         ASCIILogFile &canLog,
                                                         int vtNumberCmdLineArg,
@@ -36,8 +40,15 @@ AgISOVirtualTerminalApplication::MainWindow::MainWindow(juce::String name,
 #else
 	canDrivers.push_back(nullptr);
 #endif
+#ifdef ISOBUS_CANSUB_AVAILABLE
+	canDrivers.push_back(std::make_shared<isobus::CANsubPlugin>("")); // Pointed at a device when the VT starts
+#else
+	canDrivers.push_back(nullptr);
+#endif
 #elif defined(JUCE_MAC)
 	canDrivers.push_back(std::make_shared<isobus::MacCANPCANPlugin>(PCAN_USBBUS1));
+#elif JUCE_ANDROID
+	canDrivers.push_back(std::make_shared<isobus::ProemionCANLinkInterface>(""));
 #else
 	canDrivers.push_back(std::make_shared<isobus::SocketCANInterface>("can0"));
 #endif
@@ -89,10 +100,17 @@ AgISOVirtualTerminalApplication::MainWindow::MainWindow(juce::String name,
 	// JUCE 9 turned this off by default, which makes Windows treat a held touch as a right click
 	setUsingWindowsMultiTouch(true);
 	setUsingNativeTitleBar(true);
-	setContentOwned(new ServerMainComponent(serverInternalControlFunction, canDrivers, settings.settingsValueTree(), canLog, vtNumber, screenCaptureDir), true);
+	server = new ServerMainComponent(serverInternalControlFunction, canDrivers, settings.settingsValueTree(), canLog, vtNumber, screenCaptureDir);
+#if JUCE_ANDROID
+	setContentOwned(new PhoneLayoutComponent(server), false);
+#else
+	setContentOwned(server, true);
+#endif
 
 #if JUCE_IOS || JUCE_ANDROID
-	setFullScreen(true);
+	// setFullScreen alone leaves the Android status bar on top of the menu bar, taking its touches
+	Desktop::getInstance().setKioskModeComponent(this, false);
+	Desktop::setScreenSaverEnabled(false);
 #else
 	// ServerMainComponent adds a larger corner grip for touch screens
 	setResizable(true, false);
@@ -114,6 +132,11 @@ AgISOVirtualTerminalApplication::MainWindow::MainWindow(juce::String name,
 void AgISOVirtualTerminalApplication::MainWindow::closeButtonPressed()
 {
 	JUCEApplication::getInstance()->systemRequestedQuit();
+}
+
+ServerMainComponent &AgISOVirtualTerminalApplication::MainWindow::get_server() const
+{
+	return *server;
 }
 
 START_JUCE_APPLICATION(AgISOVirtualTerminalApplication)
