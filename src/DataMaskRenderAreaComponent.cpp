@@ -19,6 +19,9 @@
 #include "StringDrawingComponent.hpp"
 #include "TouchInputListMenu.hpp"
 #include "VTCore.hpp"
+#if JUCE_ANDROID
+#include "ServerMainComponent.hpp"
+#endif
 #include "isobus/isobus/can_stack_logger.hpp"
 
 #if JUCE_WINDOWS
@@ -394,6 +397,18 @@ void DataMaskRenderAreaComponent::close_replaced_input_dialog(std::shared_ptr<is
 	{
 		close_input_dialogs();
 	}
+}
+
+void DataMaskRenderAreaComponent::show_input_dialog(Component &dialog)
+{
+#if JUCE_ANDROID
+	if (auto *server = findParentComponentOfClass<ServerMainComponent>())
+	{
+		server->show_dialog(dialog);
+	}
+#else
+	ignoreUnused(dialog);
+#endif
 }
 
 void DataMaskRenderAreaComponent::begin_open_input(std::shared_ptr<isobus::VTObject> object)
@@ -826,8 +841,7 @@ void DataMaskRenderAreaComponent::open_input_for_working_set(std::uint16_t objec
 	{
 		auto object = parentWorkingSet->get_object_by_id(objectID);
 
-		// Only an object on the shown mask can be opened
-		if ((nullptr != object) && shows_object(*this, objectID))
+		if (nullptr != object)
 		{
 			open_input(object, getScreenPosition(), true);
 		}
@@ -839,20 +853,6 @@ void DataMaskRenderAreaComponent::open_input_for_working_set(std::uint16_t objec
 			parentWorkingSet->set_object_open_for_input(isobus::NULL_OBJECT_ID);
 		}
 	}
-}
-
-bool DataMaskRenderAreaComponent::shows_object(Component &parent, std::uint16_t objectID)
-{
-	for (auto child : parent.getChildren())
-	{
-		auto object = dynamic_cast<isobus::VTObject *>(child);
-
-		if (child->isVisible() && (((nullptr != object) && (objectID == object->get_id())) || shows_object(*child, objectID)))
-		{
-			return true;
-		}
-	}
-	return false;
 }
 
 void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> clickedObject, juce::Point<int> touchScreenPosition, bool selectedByWorkingSet)
@@ -1015,6 +1015,7 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 						process_input_macro(clickedNumber, isobus::EventID::OnInputFieldDeselection, workingSet);
 					}
 				};
+				show_input_dialog(*inputNumberModal);
 				inputNumberModal->enterModalState(true, ModalCallbackFunction::create(std::move(resultCallback)), false);
 				begin_open_input(clickedNumber);
 				inputNumberKeypad->grabKeyboardFocus();
@@ -1127,6 +1128,7 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 						process_input_macro(clickedString, isobus::EventID::OnInputFieldDeselection, workingSet);
 					}
 				};
+				show_input_dialog(*inputStringModal);
 				inputStringModal->enterModalState(true, ModalCallbackFunction::create(std::move(resultCallback)), false);
 				begin_open_input(clickedString);
 				if (!selectedByWorkingSet)

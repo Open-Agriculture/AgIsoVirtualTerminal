@@ -43,6 +43,10 @@ private:
 	/// @returns The driver names, separated by commas
 	static String supported_drivers();
 
+	/// @brief Returns the index of the selected driver in the CAN driver list
+	/// @returns The selected driver's index
+	std::uint32_t selected_driver_index() const;
+
 	/// @brief Fills the adapter list for the selected driver, or hides it if the driver can't list its adapters
 	void update_adapter_list();
 
@@ -59,7 +63,7 @@ private:
 	/// @brief Applies and saves the selected driver and adapter, then closes the dialog
 	void apply_selection();
 
-	static constexpr int FIRST_DEVICE_ITEM_ID = 1; ///< Kvaser's first connected device, as with no adapter picked
+	static constexpr int FIRST_DEVICE_ITEM_ID = 1; ///< Kvaser's or CANsub's first device found, as with no adapter picked
 	static constexpr int MISSING_ADAPTER_ITEM_ID = 2; ///< The picked adapter, when it isn't the only listed match now
 	static constexpr int FIRST_LISTED_ITEM_ID = 100; ///< The first listed adapter, the others follow
 
@@ -68,8 +72,8 @@ private:
 	ComboBox adapterSelector;
 	TextButton refreshButton;
 	Label adapterNote;
-	TextEditor socketCANNameEditor;
 	TextEditor touCANSerialEditor;
+	TextEditor canlinkAddressEditor;
 	TextButton okButton;
 	TextButton cancelButton;
 	std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> &parentCANDrivers;

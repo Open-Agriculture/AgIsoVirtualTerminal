@@ -62,6 +62,7 @@
     "Metric": "Métrique",
     "No": "Non",
     "No CAN hardware has been configured yet! Before you start the VT for the first time, select which CAN driver to use in the \"configure\" menu.": "Aucun matériel CAN n’a encore été configuré ! Avant de démarrer le VT pour la première fois, sélectionnez le pilote CAN à utiliser dans le menu « configurer ».",
+    "No CANsub was found": "Aucun CANsub n’a été trouvé",
     "No Kvaser device is connected": "Aucun périphérique Kvaser n’est connecté",
     "No Updates Available": "Aucune mise à jour disponible",
     "No Working Sets Are Active": "Aucun travail n’est actif",
@@ -78,6 +79,7 @@
     "Backspace": "Retour en arrière",
     "Could not start the update check.": "Impossible de lancer la vérification des mises à jour.",
     "Adapter": "Adaptateur",
+    "First CANsub found": "Premier CANsub trouvé",
     "First connected Kvaser device": "Premier périphérique Kvaser connecté",
     "No adapters listed for this driver. Check the cable and that the vendor's driver is installed, then press Refresh. This build supports: {drivers}.": "Aucun adaptateur listé pour ce pilote. Vérifiez le câble et que le pilote du fabricant est installé, puis appuyez sur Actualiser. Cette version prend en charge : {drivers}.",
     "Refresh": "Actualiser",
@@ -87,6 +89,7 @@
     "{adapter} (not connected)": "{adapter} (non connecté)",
     "{adapter} (virtual)": "{adapter} (virtuel)",
     "Select the CAN driver to use": "Sélectionnez le pilote CAN à utiliser",
+    "Select the CAN interface to use": "Sélectionnez l’interface CAN à utiliser",
     "{adapter} (several adapters match)": "{adapter} (plusieurs adaptateurs correspondent)",
     "{adapter} (S/N {serial})": "{adapter} (n° de série {serial})"
 }

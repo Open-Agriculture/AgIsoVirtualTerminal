@@ -59,17 +59,17 @@ We are always adding new features.
 
 ## Download
 
-If you don't want to compile the software yourself or contribute code to this project, the [releases page](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/releases) has Windows installers, macOS .dmg files, an Ubuntu .deb package, a Fedora .rpm package, and a Linux AppImage which you can use to easily run this software. The .deb is for x86-64 Ubuntu 22.04 and newer. The AppImage runs on most other distros, make it executable with `chmod +x` and run it. The macOS .dmg needs macOS 11 (Big Sur) or newer, on Apple Silicon or Intel.
+If you don't want to compile the software yourself or contribute code to this project, the [releases page](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/releases) has Windows installers, macOS .dmg files, an Ubuntu .deb package, a Fedora .rpm package, and a Linux AppImage which you can use to easily run this software. The .deb is for x86-64 Ubuntu 22.04 and newer. The AppImage runs on most other distros, make it executable with `chmod +x` and run it. The macOS .dmg needs macOS 11 (Big Sur) or newer, on Apple Silicon or Intel. There is also an experimental Android .apk for 64-bit ARM devices with Android 7 or newer.
 
 The application checks GitHub for newer releases on launch, so you'll know when there is a new one.
 
 ## Getting Started
 
 1. Connect your CAN adapter. Supported adapters are:
-   - Windows: PEAK PCAN-USB, InnoMaker USB2CAN, TouCAN, SysTec, candleLight / gs_usb, and Kvaser (needs the [Kvaser driver](https://www.kvaser.com/download/), which installs CANlib)
+   - Windows: PEAK PCAN-USB, InnoMaker USB2CAN, TouCAN, SysTec, candleLight / gs_usb, Kvaser (needs the [Kvaser driver](https://www.kvaser.com/download/), which installs CANlib), and CSS Electronics [CANsub](https://www.csselectronics.com/products/can-fd-usb-interface-ethernet-cansub-2) (USB or Ethernet)
    - Linux: any SocketCAN interface
    - macOS: PEAK PCAN-USB, which needs the PCBUSB library (see [Troubleshooting](#troubleshooting))
-2. On Windows, pick your driver in "Configure > Configure CAN Hardware", then, for PEAK PCAN, candleLight and Kvaser, the adapter from the list (Refresh lists one plugged in later). The VT finds that adapter again at every Start, and stays stopped with an alert when it isn't connected. Kvaser also lists its virtual channels, for testing without hardware, and with no adapter picked opens the first Kvaser device it finds. On Linux, enter the interface name there instead; it defaults to `can0`. The VT doesn't bring the interface up, so do that first, for example with `sudo ip link set can0 up type can bitrate 250000`. macOS has nothing to configure.
+2. On Windows, pick your driver in "Configure > Configure CAN Hardware", then, for PEAK PCAN, candleLight, Kvaser and CANsub, the adapter from the list (Refresh lists one plugged in later). The VT finds that adapter again at every Start, and stays stopped with an alert when it isn't connected. Kvaser also lists its virtual channels, for testing without hardware. With no adapter picked, the VT opens the first Kvaser device, or the first CANsub channel, it finds. On Linux, pick the interface there, shown with its driver like `can0 (mcp251x)`. A USB adapter is found again at Start even when it comes back as another interface, like `can1` as `can3`. The VT doesn't bring the interface up, so do that first, for example with `sudo ip link set can0 up type can bitrate 250000`. macOS has nothing to configure.
 3. Start the VT with "Control > Start/Stop". Tick "Control > Auto-Start VT on launch" to have it start by itself next time.
 
 Each implement shows up in the column on the left once it has uploaded its object pool. If more than one is connected, click one to show it.
@@ -167,6 +167,19 @@ cmake --build build
 
 The program ends up under `build/AgISOVirtualTerminal_artefacts/`.
 
+### Building for Android
+
+Android support is experimental. The app runs on 64-bit ARM devices with Android 7 or newer, and connects to the CAN bus through a Proemion CANlink over Wi-Fi. Enter its address in "Configure > Configure CAN Hardware".
+
+You'll need JDK 17 and the Android SDK with its CMake 3.31.6 package. Set `JAVA_HOME` and `ANDROID_HOME` to them, then run:
+
+```
+cd android
+./gradlew assembleRelease
+```
+
+The APK ends up under `android/build/outputs/apk/release/`. It is signed with a debug key that differs per computer, so uninstall a copy that was built somewhere else first.
+
 ### Running the unit tests
 
 The unit tests cover the JUCE-free VT core in `core/`.
@@ -229,9 +242,25 @@ If you find something that doesn't work, please open an issue on GitHub. Serious
 
 If you open an issue, we need the object pool of the working set you were using, plus all logging output from the program to fix it! "Troubleshooting > Generate Diagnostic Package" collects the logs, settings, and stored object pools into a .zip file you can attach to the issue.
 
-### Disclaimers
+### Licenses
 
-Because this software is licensed under the GPL v3.0, you may not include this software in any closed source software, nor link to it in any way from closed source software.
+AgIsoVirtualTerminal is licensed under the [GPL v3.0](LICENSE). You may use, change and distribute it, even commercially, but you may not distribute closed source software that includes it or links to it. The source code of each release is on the [releases page](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/releases). The application also contains:
+
+| Component | License |
+| --- | --- |
+| [AgIsoStack++](https://github.com/Open-Agriculture/AgIsoStack-plus-plus) | [MIT](https://github.com/Open-Agriculture/AgIsoStack-plus-plus/blob/main/LICENSE) |
+| [JUCE](https://github.com/juce-framework/JUCE) | [AGPL v3.0 or the commercial JUCE license](https://github.com/juce-framework/JUCE/blob/master/LICENSE.md) |
+| [cmake-git-version-tracking](https://github.com/martonmiklos/cmake-git-version-tracking) | [MIT](https://github.com/martonmiklos/cmake-git-version-tracking/blob/master/LICENSE) |
+| [Tutf8e](https://github.com/nigels-com/tutf8e) (character tables) | [MIT](https://github.com/nigels-com/tutf8e/blob/master/LICENSE) |
+| [libc++](https://libcxx.llvm.org/) (Android only) | [Apache 2.0 with LLVM exceptions](https://llvm.org/LICENSE.txt) |
+
+JUCE includes other libraries, such as HarfBuzz, libpng and FLAC. They are listed with their licenses in its [JUCE.spdx.json](https://github.com/juce-framework/JUCE/blob/master/JUCE.spdx.json).
+
+The Windows installer also includes the CAN driver libraries of PEAK-System ([license agreement](https://www.peak-system.com/support/eula/)), SYS TEC, InnoMaker, and TouCAN, which come under their makers' own terms. The InnoMaker one contains [libusb](https://github.com/libusb/libusb), which is licensed under the [LGPL v2.1 or later](https://github.com/libusb/libusb/blob/master/COPYING).
+
+This software is based in part on the work of the Independent JPEG Group.
+
+### Disclaimers
 
 If you wish to sponsor development of this software, please contact us in the discord or telegram channels.
 
@@ -240,7 +269,5 @@ This project is not associated with the Agricultural Industry Electronics Founda
 This project is not associated with the International Organization for Standardization (ISO) in any way.
 
 Don't ask us to share the ISO standards with you. We can't. You have to buy them from ISO. We don't have the right to share them with you.
-
-By acquiring or using this project you agree to the [JUCE License](https://github.com/juce-framework/JUCE/blob/master/LICENSE.md), [this project's license](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/blob/main/LICENSE), and any applicable licenses provided by dependencies such as AgIsoStack.
 
 This software was not created to compete with any commercial or open-source software. It was created to help hobbyists and professionals alike learn about and experiment with ISOBUS.
