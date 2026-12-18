@@ -108,8 +108,10 @@ ServerMainComponent::ServerMainComponent(
 
 	alarmFormatManager.registerBasicFormats();
 	mAudioDeviceManager.initialise(0, 1, nullptr, true);
-	alarmPlayer.setSource(&alarmTransport);
-	mAudioDeviceManager.addAudioCallback(&alarmPlayer);
+	audioMixer.addInputSource(&alarmTransport, false);
+	audioMixer.addInputSource(&audioSignalSource, false);
+	audioPlayer.setSource(&audioMixer);
+	mAudioDeviceManager.addAudioCallback(&audioPlayer);
 	addAndMakeVisible(screen);
 	addChildComponent(loggerViewport);
 	addChildComponent(vtNumberComponent);
@@ -310,6 +312,26 @@ void ServerMainComponent::on_alarm_shown()
 	{
 		expand_window();
 	}
+}
+
+bool ServerMainComponent::is_alarm_sound_playing() const
+{
+	return alarmTransport.isPlaying();
+}
+
+void ServerMainComponent::play_audio_signal(std::uint8_t activations, std::uint16_t frequencyHz, std::uint16_t onTimeMs, std::uint16_t offTimeMs, std::uint8_t volumePercent)
+{
+	audioSignalSource.play(activations, frequencyHz, onTimeMs, offTimeMs, volumePercent);
+}
+
+void ServerMainComponent::stop_audio_signal()
+{
+	audioSignalSource.stop();
+}
+
+void ServerMainComponent::set_audio_signal_volume(std::uint8_t volumePercent)
+{
+	audioSignalSource.set_volume(volumePercent);
 }
 
 void ServerMainComponent::post(std::function<void()> work)
