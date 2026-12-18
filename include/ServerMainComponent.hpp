@@ -27,6 +27,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <optional>
 #include <set>
 #include <vector>
@@ -271,6 +272,15 @@ private:
 	/// @brief Tries to start the CAN interface again, once every RECONNECT_INTERVAL_MS
 	void try_reconnect();
 
+	/// @brief Returns the address of the Proemion CANlink, if that is the CAN driver in use
+	/// @returns The configured address, or an empty string for any other driver
+	static std::string canlink_address();
+
+	/// @brief Checks in the background if the CANlink answers, because opening one which doesn't blocks for seconds
+	/// @details Each call returns the result of the check started by an earlier call, or starts a new one.
+	/// @returns True if the CANlink answered, or if another CAN driver is in use
+	bool is_canlink_reachable();
+
 	/// @brief Gives up reconnecting, as if the user pressed Stop
 	void stop_reconnecting();
 
@@ -313,8 +323,9 @@ private:
 	/// @param[in] name The `name` of the adapter in the driver's listing, or empty for the driver's default
 	void make_driver_for_adapter(std::uint32_t driverIndex, const std::string &name);
 
-	/// @brief Starts the CAN interface, and stops it again with an alert if a channel could not be opened
-	void start_can_interface();
+	/// @brief Starts the CAN interface, and stops it again if a channel could not be opened
+	/// @param[in] retry Whether to keep trying when a channel could not be opened, instead of showing an alert
+	void start_can_interface(bool retry = false);
 
 	void clear_iso_data();
 
@@ -371,6 +382,7 @@ private:
 	bool isReconnecting = false; ///< The adapter was lost and the CAN interface is started again when it is back
 	bool canReconnecting = false; ///< isReconnecting as the status indicator last showed it
 	std::uint32_t reconnectAttemptTimestamp_ms = 0;
+	std::future<bool> canlinkCheck; ///< The check started by is_canlink_reachable(). Declared after the logger, which it writes to until it is done.
 	juce::Component::SafePointer<ServerMainComponent> wakeTarget{ this }; // Made before the CAN thread starts, as JUCE sets up a weak reference holder without a lock
 	bool alarmAckKeyPressed = false;
 	bool showAckButton = false;

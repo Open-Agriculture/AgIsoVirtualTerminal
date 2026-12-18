@@ -160,7 +160,8 @@ ServerMainComponent::ServerMainComponent(
 	// Last, because the CAN threads call into this object as soon as they run
 	if (autostart)
 	{
-		start_can_interface();
+		// A CANlink may still be starting or joining the WiFi, so it's tried again
+		start_can_interface(!canlink_address().empty());
 		isobus::CANStackLogger::info("AutoStart enabled. Starting CAN hardware interface.");
 	}
 }
@@ -1463,7 +1464,7 @@ void ServerMainComponent::start_reconnecting()
 	auto canDriver = isobus::CANHardwareInterface::get_assigned_can_channel_frame_handler(0);
 	const std::string reason = (nullptr != canDriver) ? canDriver->get_last_error() : std::string();
 
-	isobus::CANStackLogger::warn(reason.empty() ? "The CAN adapter was lost, reconnecting" : "The CAN adapter was lost, reconnecting: " + reason);
+	isobus::CANStackLogger::warn(reason.empty() ? "No connection to the CAN adapter, reconnecting" : "No connection to the CAN adapter, reconnecting: " + reason);
 	stop_can_interface();
 	isReconnecting = true;
 	reconnectAttemptTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
@@ -1477,6 +1478,11 @@ void ServerMainComponent::try_reconnect()
 		return;
 	}
 	reconnectAttemptTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+
+	if (!is_canlink_reachable())
+	{
+		return;
+	}
 	start_can_interface();
 
 	if (hasStartBeenCalled)
@@ -1489,6 +1495,51 @@ void ServerMainComponent::try_reconnect()
 	{
 		screen.dataMaskRenderer.set_has_started(true);
 	}
+}
+
+std::string ServerMainComponent::canlink_address()
+{
+#ifdef ISOBUS_PROEMIONCANLINK_AVAILABLE
+	const auto canlink = std::dynamic_pointer_cast<isobus::ProemionCANLinkInterface>(isobus::CANHardwareInterface::get_assigned_can_channel_frame_handler(0));
+
+	if (nullptr != canlink)
+	{
+		return canlink->get_interface();
+	}
+#endif
+	return {};
+}
+
+bool ServerMainComponent::is_canlink_reachable()
+{
+	const auto address = canlink_address();
+
+	if (address.empty())
+	{
+		return true;
+	}
+
+#ifdef ISOBUS_PROEMIONCANLINK_AVAILABLE
+	if (canlinkCheck.valid())
+	{
+		if (std::future_status::ready != canlinkCheck.wait_for(std::chrono::seconds(0)))
+		{
+			return false;
+		}
+		if (canlinkCheck.get())
+		{
+			return true;
+		}
+	}
+
+	// With a driver of its own, so nothing is shared with the one in use
+	canlinkCheck = std::async(std::launch::async, [address]() {
+		isobus::ProemionCANLinkInterface canlink(address);
+		canlink.open();
+		return canlink.get_is_valid();
+	});
+#endif
+	return false;
 }
 
 void ServerMainComponent::stop_reconnecting()
@@ -1517,7 +1568,7 @@ void ServerMainComponent::show_can_alert(const String &title, const std::string 
 	                       nullptr);
 }
 
-void ServerMainComponent::start_can_interface()
+void ServerMainComponent::start_can_interface(bool retry)
 {
 	isobus::CANStackLogger::info("Starting CAN interface");
 
@@ -1538,7 +1589,11 @@ void ServerMainComponent::start_can_interface()
 	screen.dataMaskRenderer.set_has_started(true);
 	hasStartBeenCalled = true;
 
-	if (!started)
+	if (!started && retry)
+	{
+		start_reconnecting();
+	}
+	else if (!started)
 	{
 		stop_can_interface_with_alert(NEEDS_TRANS("Could not start the CAN interface"));
 	}
