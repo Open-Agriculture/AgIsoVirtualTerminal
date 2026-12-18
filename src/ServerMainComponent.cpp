@@ -34,7 +34,8 @@
 #include "isobus/hardware_integration/toucan_vscp_canal.hpp"
 #elif JUCE_LINUX
 #include "isobus/hardware_integration/socket_can_interface.hpp"
-#elif JUCE_ANDROID
+#endif
+#ifdef ISOBUS_PROEMIONCANLINK_AVAILABLE
 #include "isobus/hardware_integration/proemion_canlink_interface.hpp"
 #endif
 #include "isobus/isobus/can_stack_logger.hpp"
@@ -504,11 +505,7 @@ void ServerMainComponent::getAllCommands(juce::Array<juce::CommandID> &allComman
 	allCommands.add(static_cast<int>(CommandIDs::RestoreOnAlarm));
 	allCommands.add(static_cast<int>(CommandIDs::FitMasksToWindow));
 	allCommands.add(static_cast<int>(CommandIDs::ScalePoolsToDataMask));
-#ifdef JUCE_WINDOWS
 	allCommands.add(static_cast<int>(CommandIDs::ConfigureCANHardware));
-#elif JUCE_LINUX || JUCE_ANDROID
-	allCommands.add(static_cast<int>(CommandIDs::ConfigureCANHardware));
-#endif
 }
 
 void ServerMainComponent::getCommandInfo(juce::CommandID commandID, ApplicationCommandInfo &result)
@@ -1034,11 +1031,7 @@ PopupMenu ServerMainComponent::getMenuForIndex(int index, const juce::String &)
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::ConfigureLogging));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::ConfigureShortcuts));
 
-#ifdef JUCE_WINDOWS
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::ConfigureCANHardware));
-#elif JUCE_LINUX || JUCE_ANDROID
-			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::ConfigureCANHardware));
-#endif
 		}
 		break;
 
@@ -1954,19 +1947,6 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 			{
 				std::static_pointer_cast<isobus::TouCANPlugin>(parentCANDrivers.at(2))->reconfigure(0, static_cast<std::uint32_t>(static_cast<int>(child.getProperty("TouCANSerial"))));
 			}
-
-			if (!child.getProperty("CANDriver").isVoid())
-			{
-				auto index = static_cast<std::uint32_t>(static_cast<int>(child.getProperty("CANDriver")));
-
-				if (index < parentCANDrivers.size())
-				{
-					isobus::CANHardwareInterface::assign_can_channel_frame_handler(0, parentCANDrivers.at(index));
-					isobus::CANStackLogger::debug("CAN Driver selection loaded from config file.");
-
-					load_saved_can_adapter(child, index);
-				}
-			}
 #elif JUCE_LINUX
 			if (!child.getProperty("SocketCANInterface").isVoid())
 			{
@@ -1978,13 +1958,31 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 				std::static_pointer_cast<isobus::SocketCANInterface>(parentCANDrivers.at(0))->set_name("can0");
 				isobus::CANStackLogger::warn("Socket CAN interface name not yet configured. Using default of \"can0\"");
 			}
-			load_saved_can_adapter(child, SOCKETCAN_DRIVER_INDEX);
-#elif JUCE_ANDROID
+#endif
+#ifdef ISOBUS_PROEMIONCANLINK_AVAILABLE
 			if (!child.getProperty("CANlinkAddress").isVoid())
 			{
-				std::static_pointer_cast<isobus::ProemionCANLinkInterface>(parentCANDrivers.at(0))->set_interface(child.getProperty("CANlinkAddress").toString().toStdString());
+				std::static_pointer_cast<isobus::ProemionCANLinkInterface>(parentCANDrivers.at(CANLINK_DRIVER_INDEX))->set_interface(child.getProperty("CANlinkAddress").toString().toStdString());
 			}
 #endif
+
+			if (!child.getProperty("CANDriver").isVoid())
+			{
+				auto index = static_cast<std::uint32_t>(static_cast<int>(child.getProperty("CANDriver")));
+
+				if (index < parentCANDrivers.size())
+				{
+					// Main.cpp assigns driver 0 before the settings load, except on Windows
+					if (nullptr != isobus::CANHardwareInterface::get_assigned_can_channel_frame_handler(0))
+					{
+						isobus::CANHardwareInterface::unassign_can_channel_frame_handler(0);
+					}
+					isobus::CANHardwareInterface::assign_can_channel_frame_handler(0, parentCANDrivers.at(index));
+					isobus::CANStackLogger::debug("CAN Driver selection loaded from config file.");
+
+					load_saved_can_adapter(child, index);
+				}
+			}
 			JuceManagedWorkingSetCache::set_softkey_mask_dimension_info(vtSettings.softKeys);
 		}
 		else if (Identifier("Logging") == child.getType())
@@ -2287,8 +2285,9 @@ void ServerMainComponent::save_settings()
 		hardwareSettings.setProperty("TouCANSerial", static_cast<int>(std::static_pointer_cast<isobus::TouCANPlugin>(parentCANDrivers.at(2))->get_serial_number()), nullptr);
 #elif JUCE_LINUX
 		hardwareSettings.setProperty("SocketCANInterface", String(std::static_pointer_cast<isobus::SocketCANInterface>(parentCANDrivers.at(0))->get_device_name()), nullptr);
-#elif JUCE_ANDROID
-		hardwareSettings.setProperty("CANlinkAddress", String(std::static_pointer_cast<isobus::ProemionCANLinkInterface>(parentCANDrivers.at(0))->get_interface()), nullptr);
+#endif
+#ifdef ISOBUS_PROEMIONCANLINK_AVAILABLE
+		hardwareSettings.setProperty("CANlinkAddress", String(std::static_pointer_cast<isobus::ProemionCANLinkInterface>(parentCANDrivers.at(CANLINK_DRIVER_INDEX))->get_interface()), nullptr);
 #endif
 
 		if (0xFFFFFFFF != hardwareDriverIndex)

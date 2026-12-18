@@ -98,6 +98,13 @@ public:
 	static constexpr std::uint32_t KVASER_DRIVER_INDEX = 5; ///< Where the Kvaser driver is in the Windows CAN driver list
 	static constexpr std::uint32_t SOCKETCAN_DRIVER_INDEX = 0; ///< Where the SocketCAN driver is in the Linux CAN driver list
 	static constexpr std::uint32_t CANSUB_DRIVER_INDEX = 6; ///< Where the CANsub driver is in the Windows CAN driver list
+#ifdef JUCE_WINDOWS
+	static constexpr std::uint32_t CANLINK_DRIVER_INDEX = 7; ///< Where the Proemion CANlink driver is in the CAN driver list
+#elif JUCE_ANDROID
+	static constexpr std::uint32_t CANLINK_DRIVER_INDEX = 0; ///< Where the Proemion CANlink driver is in the CAN driver list
+#else
+	static constexpr std::uint32_t CANLINK_DRIVER_INDEX = 1; ///< Where the Proemion CANlink driver is in the CAN driver list
+#endif
 	static constexpr std::uint32_t NO_DRIVER_INDEX = 0xFFFFFFFF; ///< No driver
 
 	/// @brief Returns how a driver's saved adapter is found again
