@@ -1967,6 +1967,11 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 
 				if (index < parentCANDrivers.size())
 				{
+					// Main.cpp assigns driver 0 before the settings load, except on Windows
+					if (nullptr != isobus::CANHardwareInterface::get_assigned_can_channel_frame_handler(0))
+					{
+						isobus::CANHardwareInterface::unassign_can_channel_frame_handler(0);
+					}
 					isobus::CANHardwareInterface::assign_can_channel_frame_handler(0, parentCANDrivers.at(index));
 					isobus::CANStackLogger::debug("CAN Driver selection loaded from config file.");
 
