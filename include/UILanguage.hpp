@@ -22,6 +22,10 @@ public:
 	/// @param[in] languageCode The language code, like "hu"
 	static void apply(const std::string &languageCode);
 
+	/// @brief Returns the codes of the languages that have a translation, found from the files built into the program
+	/// @returns The ISO 639 codes, like "hu"
+	static juce::StringArray get_codes();
+
 private:
 	/// @brief Quotes a string the way juce::LocalisedStrings reads it
 	static juce::String quote(const juce::String &text);
