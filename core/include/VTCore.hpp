@@ -132,6 +132,19 @@ public:
 	/// @brief Saves the object pool to debug.iop before it is parsed, when the setting asks for it
 	void transferred_object_pool_parse_start(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const override;
 
+	/// @brief Plays the tone, or stops the sender's tone for 0 activations
+	void control_audio_signal(std::uint8_t activations,
+	                          std::uint16_t frequencyHz,
+	                          std::uint16_t onTimeMs,
+	                          std::uint16_t offTimeMs,
+	                          std::shared_ptr<isobus::ControlFunction> source) override;
+
+	/// @brief Busy while the alarm clip or another working set's tone plays, as only one sound plays at a time
+	bool get_is_audio_device_busy(std::shared_ptr<isobus::ControlFunction> source) const override;
+
+	/// @brief Keeps the sender's volume for its next tones, and applies it to its tone that is playing
+	void set_audio_volume(std::uint8_t volumePercent, std::shared_ptr<isobus::ControlFunction> source) override;
+
 	/// @brief Returns the control function of a managed working set
 	/// @param[in] workingSet The working set to look up
 	/// @returns The client's control function, or nullptr if the server does not manage the working set
@@ -279,6 +292,12 @@ private:
 	void escape_open_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
 	void update_alarm_sound();
 
+	/// @brief Returns true until the last Control Audio Signal has played all its activations
+	bool is_audio_signal_playing() const;
+
+	/// @brief Stops the tone and forgets who played it
+	void stop_audio_signal();
+
 	/// @brief Sends VT Status now rather than at its next interval
 	void report_status();
 
@@ -321,6 +340,10 @@ private:
 	std::map<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>, std::pair<std::uint16_t, std::uint32_t>> alarmActivationOrder; ///< Active alarm mask and activation number per working set, for priority ties
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> lastDataMaskWorkingSet;
 	std::shared_ptr<isobus::VTObject> soundedAlarmMask;
+	std::shared_ptr<isobus::ControlFunction> audioSignalOwner; ///< Sent the tone that plays, or nullptr
+	std::uint32_t audioSignalStart_ms = 0;
+	std::uint32_t audioSignalDuration_ms = 0;
+	std::map<std::shared_ptr<isobus::ControlFunction>, std::uint8_t> audioVolumes; ///< Set Audio Volume per working set, 100 % when missing
 	std::shared_ptr<isobus::ControlFunction> alarmAckKeyWs;
 	std::vector<HeldButtonData> heldButtons;
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> pointingWorkingSet; ///< Set while a Data Mask is touched

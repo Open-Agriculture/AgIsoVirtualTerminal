@@ -11,6 +11,7 @@
 #define SERVER_MAIN_COMPONENT_HPP
 
 #include "ASCIILogFile.hpp"
+#include "AudioSignalSource.hpp"
 #include "CANAdapterMatch.hpp"
 #include "CollapsedButton.hpp"
 #include "ConfigureHardwareWindow.hpp"
@@ -76,6 +77,10 @@ public:
 	void open_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID) override;
 	void set_alarm_sound(isobus::AlarmMask::AcousticSignal signal) override;
 	void on_alarm_shown() override;
+	bool is_alarm_sound_playing() const override;
+	void play_audio_signal(std::uint8_t activations, std::uint16_t frequencyHz, std::uint16_t onTimeMs, std::uint16_t offTimeMs, std::uint8_t volumePercent) override;
+	void stop_audio_signal() override;
+	void set_audio_signal_volume(std::uint8_t volumePercent) override;
 	void post(std::function<void()> work) override;
 
 	void timerCallback() override;
@@ -366,7 +371,9 @@ private:
 	AudioFormatManager alarmFormatManager;
 	std::unique_ptr<AudioFormatReaderSource> alarmSoundSource;
 	AudioTransportSource alarmTransport; ///< Detached with setSource(nullptr), because stop() sleeps until the audio thread has faded out
-	AudioSourcePlayer alarmPlayer;
+	AudioSignalSource audioSignalSource;
+	MixerAudioSource audioMixer; ///< Mixes the alarm clip and the Control Audio Signal tone
+	AudioSourcePlayer audioPlayer;
 	AudioDeviceManager mAudioDeviceManager;
 	std::unique_ptr<isobus::TimeDateInterface> timeServingInterface;
 	std::unique_ptr<isobus::DiagnosticProtocol> diagnosticProtocol;

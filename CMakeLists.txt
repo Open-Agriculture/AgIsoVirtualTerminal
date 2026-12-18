@@ -161,6 +161,7 @@ set(AGISOVT_APP_SOURCES
     "src/DiagnosticsComponent.cpp"
     "src/DiagnosticsWindow.cpp"
     "src/AlarmMaskAudio.cpp"
+    "src/AudioSignalSource.cpp"
     "src/ASCIILogFile.cpp"
     "src/ConfigureHardwareWindow.cpp"
     "src/ConfigureHardwareComponent.cpp"
