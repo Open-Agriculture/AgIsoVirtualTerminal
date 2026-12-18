@@ -186,7 +186,12 @@ void VTCore::object_pool_parse_finished(std::shared_ptr<isobus::VirtualTerminalS
 			else
 			{
 				window.close_replaced_input_dialog(workingSet);
-				activeWorkingSetSoftkeyMaskObjectID = get_soft_key_mask(workingSet->get_object_by_id(activeMaskID));
+				const auto softKeyMask = get_soft_key_mask(workingSet->get_object_by_id(activeMaskID));
+				if (softKeyMask != activeWorkingSetSoftkeyMaskObjectID)
+				{
+					activeWorkingSetSoftkeyMaskObjectID = softKeyMask;
+					report_status();
+				}
 				window.repaint_data_and_soft_key_mask();
 				window.update_ack_button_visibility();
 			}
@@ -652,6 +657,7 @@ void VTCore::change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerMan
 		// Each queued change counts, even when a later one has already put the old mask back
 		const bool maskReplaced = (newMask != activeWorkingSetDataMaskObjectID);
 		window.show_active_mask(activeWorkingSet, maskReplaced);
+		activeWorkingSetSoftkeyMaskObjectID = get_soft_key_mask(newActiveMask);
 
 		if (maskReplaced)
 		{
@@ -663,19 +669,9 @@ void VTCore::change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerMan
 		window.update_ack_button_visibility();
 		update_alarm_sound();
 
-		if (nullptr != newActiveMask)
+		if ((nullptr != newActiveMask) && (isobus::VirtualTerminalObjectType::DataMask == newActiveMask->get_object_type()))
 		{
-			if (isobus::VirtualTerminalObjectType::AlarmMask == newActiveMask->get_object_type())
-			{
-				const auto alarmMask = std::static_pointer_cast<isobus::AlarmMask>(newActiveMask);
-				activeWorkingSetSoftkeyMaskObjectID = alarmMask->get_soft_key_mask();
-			}
-			else if (isobus::VirtualTerminalObjectType::DataMask == newActiveMask->get_object_type())
-			{
-				const auto dataMask = std::static_pointer_cast<isobus::DataMask>(newActiveMask);
-				activeWorkingSetSoftkeyMaskObjectID = dataMask->get_soft_key_mask();
-				lastDataMaskWorkingSet = activeWorkingSet;
-			}
+			lastDataMaskWorkingSet = activeWorkingSet;
 		}
 	}
 }
@@ -693,10 +689,8 @@ void VTCore::change_active_softkey_mask(std::shared_ptr<isobus::VirtualTerminalS
 		return;
 	}
 
-	// A mask that is not on screen shows its new soft keys when it becomes active
-	const auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(affectedWorkingSet->get_working_set_object());
-
-	if ((nullptr == workingSetObject) || (mask != workingSetObject->get_active_mask()))
+	// The Working Set may already name a later mask whose display change is still queued.
+	if ((mask != activeWorkingSetDataMaskObjectID) || (nullptr == affectedWorkingSet->get_working_set_object()))
 	{
 		return;
 	}
