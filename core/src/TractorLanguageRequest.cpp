@@ -11,13 +11,7 @@
 #include "isobus/isobus/can_partnered_control_function.hpp"
 #include "isobus/utility/system_timing.hpp"
 
-#include <algorithm>
 #include <cctype>
-
-static bool is_ascii_letter(char character)
-{
-	return (('a' <= character) && ('z' >= character)) || (('A' <= character) && ('Z' >= character));
-}
 
 TractorLanguageRequest::TractorLanguageRequest(std::shared_ptr<isobus::InternalControlFunction> vtControlFunction) :
   vtControlFunction(vtControlFunction),
@@ -70,10 +64,16 @@ bool TractorLanguageRequest::is_letter_code(const std::string &code)
 
 std::string TractorLanguageRequest::convert_letter_case(std::string code, bool upperCase)
 {
-	std::transform(code.begin(), code.end(), code.begin(), [upperCase](char letter) {
-		return static_cast<char>(upperCase ? std::toupper(static_cast<unsigned char>(letter)) : std::tolower(static_cast<unsigned char>(letter)));
-	});
+	for (char &letter : code)
+	{
+		letter = static_cast<char>(upperCase ? std::toupper(static_cast<unsigned char>(letter)) : std::tolower(static_cast<unsigned char>(letter)));
+	}
 	return code;
+}
+
+bool TractorLanguageRequest::is_ascii_letter(char character)
+{
+	return (('a' <= character) && ('z' >= character)) || (('A' <= character) && ('Z' >= character));
 }
 
 void TractorLanguageRequest::copy_defined_units(isobus::LanguageCommandInterface &vtLanguage) const

@@ -1532,15 +1532,20 @@ bool ServerMainComponent::is_canlink_reachable()
 		}
 	}
 
-	// With a driver of its own, so nothing is shared with the one in use
-	canlinkCheck = std::async(std::launch::async, [address]() {
-		isobus::ProemionCANLinkInterface canlink(address);
-		canlink.open();
-		return canlink.get_is_valid();
-	});
+	canlinkCheck = std::async(std::launch::async, &ServerMainComponent::check_canlink, address);
 #endif
 	return false;
 }
+
+#ifdef ISOBUS_PROEMIONCANLINK_AVAILABLE
+bool ServerMainComponent::check_canlink(const std::string &address)
+{
+	// With a driver of its own, so nothing is shared with the one in use
+	isobus::ProemionCANLinkInterface canlink(address);
+	canlink.open();
+	return canlink.get_is_valid();
+}
+#endif
 
 void ServerMainComponent::stop_reconnecting()
 {

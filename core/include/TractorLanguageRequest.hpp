@@ -49,6 +49,11 @@ public:
 	static std::string convert_letter_case(std::string code, bool upperCase);
 
 private:
+	/// @brief Tells if a character is an ASCII letter
+	/// @param[in] character The character to check
+	/// @returns True if the character is a letter from a to z, in either case
+	static bool is_ascii_letter(char character);
+
 	/// @brief Copies each unit and format the tractor ECU defined, as a reserved value or "no action" means to keep ours
 	/// @param[in,out] vtLanguage The VT's language interface
 	void copy_defined_units(isobus::LanguageCommandInterface &vtLanguage) const;

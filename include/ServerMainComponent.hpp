@@ -281,6 +281,11 @@ private:
 	/// @returns True if the CANlink answered, or if another CAN driver is in use
 	bool is_canlink_reachable();
 
+	/// @brief Opens the CANlink once and closes it again, which blocks for seconds if it doesn't answer
+	/// @param[in] address The address of the CANlink
+	/// @returns True if the CANlink answered
+	static bool check_canlink(const std::string &address);
+
 	/// @brief Gives up reconnecting, as if the user pressed Stop
 	void stop_reconnecting();
 
@@ -382,7 +387,7 @@ private:
 	bool isReconnecting = false; ///< The adapter was lost and the CAN interface is started again when it is back
 	bool canReconnecting = false; ///< isReconnecting as the status indicator last showed it
 	std::uint32_t reconnectAttemptTimestamp_ms = 0;
-	std::future<bool> canlinkCheck; ///< The check started by is_canlink_reachable(). Declared after the logger, which it writes to until it is done.
+	std::future<bool> canlinkCheck; ///< The check started by is_canlink_reachable(). Declared after the logger, which it writes to until it is done. Closing the app waits for it, which can take a few seconds.
 	juce::Component::SafePointer<ServerMainComponent> wakeTarget{ this }; // Made before the CAN thread starts, as JUCE sets up a weak reference holder without a lock
 	bool alarmAckKeyPressed = false;
 	bool showAckButton = false;
