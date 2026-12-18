@@ -277,6 +277,45 @@ void VTCore::transferred_object_pool_parse_start(std::shared_ptr<isobus::Virtual
 	}
 }
 
+void VTCore::control_audio_signal(std::uint8_t activations,
+                                  std::uint16_t frequencyHz,
+                                  std::uint16_t onTimeMs,
+                                  std::uint16_t offTimeMs,
+                                  std::shared_ptr<isobus::ControlFunction> source)
+{
+	// The command replaces the sender's tone, and an On-time of 0 plays nothing (ISO 11783-6 F.10)
+	if ((0 == activations) || (0 == onTimeMs))
+	{
+		if (source == audioSignalOwner)
+		{
+			stop_audio_signal();
+		}
+		return;
+	}
+
+	constexpr std::uint8_t DEFAULT_VOLUME_PERCENT = 100;
+	const auto volume = audioVolumes.find(source);
+
+	audioSignalOwner = source;
+	audioSignalStart_ms = isobus::SystemTiming::get_timestamp_ms();
+	audioSignalDuration_ms = static_cast<std::uint32_t>(activations) * (static_cast<std::uint32_t>(onTimeMs) + offTimeMs);
+	window.play_audio_signal(activations, frequencyHz, onTimeMs, offTimeMs, (audioVolumes.end() != volume) ? volume->second : DEFAULT_VOLUME_PERCENT);
+}
+
+bool VTCore::get_is_audio_device_busy(std::shared_ptr<isobus::ControlFunction> source) const
+{
+	return window.is_alarm_sound_playing() || (is_audio_signal_playing() && (source != audioSignalOwner));
+}
+
+void VTCore::set_audio_volume(std::uint8_t volumePercent, std::shared_ptr<isobus::ControlFunction> source)
+{
+	audioVolumes[source] = volumePercent;
+	if (is_audio_signal_playing() && (source == audioSignalOwner))
+	{
+		window.set_audio_signal_volume(volumePercent);
+	}
+}
+
 std::shared_ptr<isobus::ControlFunction> VTCore::get_client_control_function_for_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) const
 {
 	const auto found = std::find(managedWorkingSetList.begin(), managedWorkingSetList.end(), workingSet);
@@ -1035,12 +1074,32 @@ void VTCore::update_alarm_sound()
 	{
 		soundedAlarmMask = displayedAlarmMask;
 
+		const auto signal = (nullptr != soundedAlarmMask) ? std::static_pointer_cast<isobus::AlarmMask>(soundedAlarmMask)->get_signal_priority() : isobus::AlarmMask::AcousticSignal::None;
+
 		if (nullptr != soundedAlarmMask)
 		{
 			window.on_alarm_shown();
 		}
-		window.set_alarm_sound((nullptr != soundedAlarmMask) ? std::static_pointer_cast<isobus::AlarmMask>(soundedAlarmMask)->get_signal_priority() : isobus::AlarmMask::AcousticSignal::None);
+
+		// Only one sound plays at a time, so an audible alarm ends the tone (ISO 11783-6 4.6.14)
+		if ((isobus::AlarmMask::AcousticSignal::None != signal) && is_audio_signal_playing())
+		{
+			send_control_audio_signal_termination(audioSignalOwner);
+			stop_audio_signal();
+		}
+		window.set_alarm_sound(signal);
 	}
+}
+
+bool VTCore::is_audio_signal_playing() const
+{
+	return (nullptr != audioSignalOwner) && !isobus::SystemTiming::time_expired_ms(audioSignalStart_ms, audioSignalDuration_ms);
+}
+
+void VTCore::stop_audio_signal()
+{
+	audioSignalOwner.reset();
+	window.stop_audio_signal();
 }
 
 void VTCore::report_status()
@@ -1064,6 +1123,11 @@ void VTCore::stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminal
 		pointingWorkingSet.reset();
 		pointingMask.reset();
 	}
+	if (workingSet->get_control_function() == audioSignalOwner)
+	{
+		stop_audio_signal();
+	}
+	audioVolumes.erase(workingSet->get_control_function());
 	window.on_working_set_disconnect(workingSet);
 
 	// The stack already cleared activeWorkingSet if this one was active
