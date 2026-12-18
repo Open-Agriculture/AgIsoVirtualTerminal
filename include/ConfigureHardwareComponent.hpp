@@ -39,6 +39,13 @@ private:
 	/// @returns The adapters attached now
 	static std::vector<isobus::CANDeviceInfo> list_adapters(std::uint32_t driverIndex);
 
+	/// @brief Returns the names of the drivers in the driver list, in the order of the CAN driver list
+	/// @returns The driver names
+	static StringArray driver_names();
+
+	/// @brief Shows the fields of the selected driver
+	void on_driver_changed();
+
 	/// @brief Returns the drivers this build supports, for the note shown when no adapter is listed
 	/// @returns The driver names, separated by commas
 	static String supported_drivers();

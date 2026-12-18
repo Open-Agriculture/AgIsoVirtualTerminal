@@ -47,10 +47,11 @@ AgISOVirtualTerminalApplication::MainWindow::MainWindow(juce::String name,
 #endif
 #elif defined(JUCE_MAC)
 	canDrivers.push_back(std::make_shared<isobus::MacCANPCANPlugin>(PCAN_USBBUS1));
-#elif JUCE_ANDROID
-	canDrivers.push_back(std::make_shared<isobus::ProemionCANLinkInterface>(""));
-#else
+#elif JUCE_LINUX
 	canDrivers.push_back(std::make_shared<isobus::SocketCANInterface>("can0"));
+#endif
+#ifdef ISOBUS_PROEMIONCANLINK_AVAILABLE
+	canDrivers.push_back(std::make_shared<isobus::ProemionCANLinkInterface>("")); // Its address is set in Configure CAN Hardware
 #endif
 
 	jassert(!canDrivers.empty()); // You need some kind of CAN interface to run this program!
