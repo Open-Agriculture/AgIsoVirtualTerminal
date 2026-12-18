@@ -69,6 +69,14 @@ const Bytes INPUT_POOL = {
 	// Output String 6001: 40 by 16, "A"
 	0x71, 0x17, 0x0B, 0x28, 0x00, 0x10, 0x00, 0x01, 0x70, 0x17, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x00, 0x41, 0x00
 };
+const Bytes NULL_ITEM_POOL = {
+	// Working Set 0: selectable, active mask 1000
+	0x00, 0x00, 0x00, 0x00, 0x01, 0xE8, 0x03, 0x00, 0x00, 0x00,
+	// Data Mask 1000: Input List 5000 at 0,0
+	0xE8, 0x03, 0x01, 0x00, 0xFF, 0xFF, 0x01, 0x00, 0x88, 0x13, 0x00, 0x00, 0x00, 0x00,
+	// Input List 5000: 40 by 40, no variable, one NULL item, enabled
+	0x88, 0x13, 0x0A, 0x28, 0x00, 0x28, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x01, 0x00, 0xFF, 0xFF
+};
 // clang-format on
 
 class RecordingWindow : public VTCoreWindow
@@ -802,6 +810,46 @@ TEST_F(VTCoreBusTests, AnInputWithoutAnEditorIsOnlySelected)
 	EXPECT_EQ(2, response.data[3]);
 	EXPECT_EQ(0, response.data[4]);
 	EXPECT_EQ(5001, workingSet->get_object_open_for_input());
+}
+
+TEST_F(VTCoreBusTests, AnInputListWithOnlyNullItemsIsOnlySelected)
+{
+	const auto workingSet = connect_client(0x3C, NULL_ITEM_POOL);
+	ASSERT_NE(nullptr, workingSet);
+
+	send(0x3C, { 0xA2, 0x88, 0x13, 0x00, 0xFF, 0xFF, 0xFF, 0xFF });
+	isobus::CANMessageFrame response = {};
+	ASSERT_TRUE(pump_until([&] { return read_from_server(0xA2, response); }));
+	EXPECT_EQ(1, response.data[3]);
+	EXPECT_EQ(0, response.data[4]);
+	EXPECT_EQ(isobus::NULL_OBJECT_ID, workingSet->get_object_open_for_input());
+}
+
+TEST_F(VTCoreBusTests, AnInputAnotherWorkingSetsAlarmHidesBeforeItOpensIsClosed)
+{
+	const auto inputWorkingSet = connect_client(0x3D, INPUT_POOL);
+	const auto alarmWorkingSet = connect_client(0x3E);
+	ASSERT_NE(nullptr, inputWorkingSet);
+	ASSERT_NE(nullptr, alarmWorkingSet);
+	ASSERT_EQ(inputWorkingSet, core.get_active_working_set());
+	window.calls.clear();
+
+	// The alarm is queued first, so the input is still on screen when the VT answers
+	ASSERT_TRUE(change_active_mask(0x3E, 2000));
+	send(0x3D, { 0xA2, 0x89, 0x13, 0x00, 0xFF, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([this] { return 2U <= window.posted.size(); }));
+	drain_client_bus();
+	window.run_posted();
+
+	EXPECT_EQ(alarmWorkingSet, core.get_active_working_set());
+	EXPECT_EQ(0U, window.count("open_input"));
+	isobus::CANMessageFrame esc = {};
+	ASSERT_TRUE(pump_until([&] { return read_from_server(0x04, esc); }));
+	EXPECT_EQ(0x3D, destination_of(esc));
+	EXPECT_EQ(0x89, esc.data[1]);
+	EXPECT_EQ(0x13, esc.data[2]);
+	// So the working set can open an input again once it is back
+	EXPECT_EQ(isobus::NULL_OBJECT_ID, inputWorkingSet->get_object_open_for_input());
 }
 
 TEST_F(VTCoreBusTests, AnInputTheWorkingSetOnlySelectsIsNotOpened)
