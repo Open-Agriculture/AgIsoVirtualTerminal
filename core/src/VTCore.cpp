@@ -19,6 +19,7 @@ VTCore::VTCore(std::shared_ptr<isobus::InternalControlFunction> serverControlFun
 	initialize();
 	get_on_change_active_mask_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t workingSet, std::uint16_t newMask) { this->on_change_active_mask_callback(affectedWorkingSet, workingSet, newMask); });
 	get_on_change_active_softkey_mask_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t mask, std::uint16_t newSoftKeyMask) { this->on_change_active_softkey_mask_callback(affectedWorkingSet, mask, newSoftKeyMask); });
+	get_on_focus_object_event_dispatcher().add_listener([this](std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t objectID, bool openForInput) { this->on_focus_object_callback(affectedWorkingSet, objectID, openForInput); });
 }
 
 bool VTCore::get_is_enough_memory(std::uint32_t) const
@@ -185,7 +186,12 @@ void VTCore::object_pool_parse_finished(std::shared_ptr<isobus::VirtualTerminalS
 			else
 			{
 				window.close_replaced_input_dialog(workingSet);
-				activeWorkingSetSoftkeyMaskObjectID = get_soft_key_mask(workingSet->get_object_by_id(activeMaskID));
+				const auto softKeyMask = get_soft_key_mask(workingSet->get_object_by_id(activeMaskID));
+				if (softKeyMask != activeWorkingSetSoftkeyMaskObjectID)
+				{
+					activeWorkingSetSoftkeyMaskObjectID = softKeyMask;
+					report_status();
+				}
 				window.repaint_data_and_soft_key_mask();
 				window.update_ack_button_visibility();
 			}
@@ -651,6 +657,7 @@ void VTCore::change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerMan
 		// Each queued change counts, even when a later one has already put the old mask back
 		const bool maskReplaced = (newMask != activeWorkingSetDataMaskObjectID);
 		window.show_active_mask(activeWorkingSet, maskReplaced);
+		activeWorkingSetSoftkeyMaskObjectID = get_soft_key_mask(newActiveMask);
 
 		if (maskReplaced)
 		{
@@ -662,19 +669,9 @@ void VTCore::change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerMan
 		window.update_ack_button_visibility();
 		update_alarm_sound();
 
-		if (nullptr != newActiveMask)
+		if ((nullptr != newActiveMask) && (isobus::VirtualTerminalObjectType::DataMask == newActiveMask->get_object_type()))
 		{
-			if (isobus::VirtualTerminalObjectType::AlarmMask == newActiveMask->get_object_type())
-			{
-				const auto alarmMask = std::static_pointer_cast<isobus::AlarmMask>(newActiveMask);
-				activeWorkingSetSoftkeyMaskObjectID = alarmMask->get_soft_key_mask();
-			}
-			else if (isobus::VirtualTerminalObjectType::DataMask == newActiveMask->get_object_type())
-			{
-				const auto dataMask = std::static_pointer_cast<isobus::DataMask>(newActiveMask);
-				activeWorkingSetSoftkeyMaskObjectID = dataMask->get_soft_key_mask();
-				lastDataMaskWorkingSet = activeWorkingSet;
-			}
+			lastDataMaskWorkingSet = activeWorkingSet;
 		}
 	}
 }
@@ -692,10 +689,8 @@ void VTCore::change_active_softkey_mask(std::shared_ptr<isobus::VirtualTerminalS
 		return;
 	}
 
-	// A mask that is not on screen shows its new soft keys when it becomes active
-	const auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(affectedWorkingSet->get_working_set_object());
-
-	if ((nullptr == workingSetObject) || (mask != workingSetObject->get_active_mask()))
+	// The Working Set may already name a later mask whose display change is still queued.
+	if ((mask != activeWorkingSetDataMaskObjectID) || (nullptr == affectedWorkingSet->get_working_set_object()))
 	{
 		return;
 	}
@@ -705,6 +700,29 @@ void VTCore::change_active_softkey_mask(std::shared_ptr<isobus::VirtualTerminalS
 	window.show_active_soft_key_mask(affectedWorkingSet, maskReplaced);
 
 	report_status();
+}
+
+void VTCore::on_focus_object_callback(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t objectID, bool openForInput)
+{
+	// Deferred like the mask changes, so an input on a newly shown mask is found
+	window.post([this, affectedWorkingSet, objectID, openForInput]() { focus_object(affectedWorkingSet, objectID, openForInput); });
+}
+
+void VTCore::focus_object(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t objectID, bool openForInput)
+{
+	// Another working set's focus shows when it becomes active
+	if ((nullptr == affectedWorkingSet) || (affectedWorkingSet != activeWorkingSet))
+	{
+		return;
+	}
+
+	// An ESC after the command has already closed it
+	if (openForInput && (isobus::NULL_OBJECT_ID != objectID) && (objectID == affectedWorkingSet->get_object_open_for_input()))
+	{
+		// The command may have shown the input's container
+		window.repaint_data_and_soft_key_mask();
+		window.open_input(affectedWorkingSet, objectID);
+	}
 }
 
 // VT version 6 lets a working set that is not selectable show alarms.
