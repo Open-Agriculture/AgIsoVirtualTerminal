@@ -761,7 +761,8 @@ std::uint16_t VTCore::find_first_input(const std::shared_ptr<isobus::VirtualTerm
 
 		case isobus::VirtualTerminalObjectType::InputList:
 		{
-			isInput = std::static_pointer_cast<isobus::InputList>(object)->get_option(isobus::InputList::Options::Enabled);
+			// A tap on a list with no item opens nothing, so its frame would never go
+			isInput = std::static_pointer_cast<isobus::InputList>(object)->get_option(isobus::InputList::Options::Enabled) && has_selectable_item(workingSet, object);
 		}
 		break;
 
@@ -797,6 +798,17 @@ std::uint16_t VTCore::find_first_child_input(const std::shared_ptr<isobus::Virtu
 	return retVal;
 }
 
+bool VTCore::has_selectable_item(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, const std::shared_ptr<isobus::VTObject> &list)
+{
+	bool retVal = false;
+
+	for (std::uint16_t i = 0; (i < list->get_number_children()) && !retVal; i++)
+	{
+		retVal = (nullptr != workingSet->get_object_by_id(list->get_child_id(i)));
+	}
+	return retVal;
+}
+
 bool VTCore::can_open_input(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, std::uint16_t objectID) const
 {
 	// Only the shown working set's inputs have an editor, and an Input Boolean has none
@@ -816,13 +828,7 @@ bool VTCore::can_open_input(const std::shared_ptr<isobus::VirtualTerminalServerM
 
 			case isobus::VirtualTerminalObjectType::InputList:
 			{
-				// A NULL item is not listed
-				const auto list = std::static_pointer_cast<isobus::InputList>(object);
-
-				for (std::uint16_t i = 0; (i < list->get_number_children()) && !canOpen; i++)
-				{
-					canOpen = (nullptr != workingSet->get_object_by_id(list->get_child_id(i)));
-				}
+				canOpen = has_selectable_item(workingSet, object);
 			}
 			break;
 

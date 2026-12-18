@@ -141,9 +141,10 @@ public:
 	/// @returns The settings, which the window may change
 	VTSettings &get_settings();
 
-	/// @brief Finds the input field the VT frames first on a data mask, when nothing has focus (ISO 11783-6 4.6.18)
+	/// @brief Finds the input field the VT frames first on a data mask, when nothing has focus (ISO 11783-6 4.6.17)
 	/// @details The first enabled Input Boolean, String, Number or List in the mask's child order, searched depth
-	/// first through Containers and Object Pointers. Hidden Containers, Buttons and Keys are skipped.
+	/// first through Containers and Object Pointers. Hidden Containers, Buttons, Keys and lists with no item are skipped.
+	/// The frame is only a hint: the working set isn't sent Select Input Object.
 	/// @param[in] workingSet The working set the mask belongs to
 	/// @param[in] maskID The data mask
 	/// @returns The input field, or NULL_OBJECT_ID if there is none or the object isn't a data mask
@@ -278,6 +279,12 @@ private:
 	/// @param[in,out] visited The objects already searched
 	/// @returns The input field, or NULL_OBJECT_ID if there is none
 	static std::uint16_t find_first_child_input(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, const std::shared_ptr<isobus::VTObject> &object, std::set<std::uint16_t> &visited);
+
+	/// @brief Checks if an Input List has an item to pick, as a NULL item is not listed
+	/// @param[in] workingSet The working set the list belongs to
+	/// @param[in] list The Input List
+	/// @returns true if an item is not NULL, otherwise false
+	static bool has_selectable_item(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, const std::shared_ptr<isobus::VTObject> &list);
 
 	/// @brief Checks if the window has an editor for an input the working set opens
 	/// @param[in] workingSet The working set that sent Select Input Object
