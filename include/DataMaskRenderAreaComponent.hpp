@@ -100,6 +100,10 @@ private:
 	void open_input(std::shared_ptr<isobus::VTObject> clickedObject, juce::Point<int> touchScreenPosition, bool selectedByWorkingSet);
 
 	void close_input_dialogs();
+	/// @brief Tells the working set an input it had open is closed
+	/// @param[in] workingSet The working set of the input
+	/// @param[in] objectID The closed input
+	void report_input_closed(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID);
 	void close_input_modals();
 	void follow_open_input_list();
 	std::unique_ptr<TouchInputListMenu> build_input_list_menu(const std::shared_ptr<isobus::InputList> &list, juce::Rectangle<int> fieldBounds);

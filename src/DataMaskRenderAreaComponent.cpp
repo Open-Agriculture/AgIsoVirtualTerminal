@@ -374,14 +374,19 @@ void DataMaskRenderAreaComponent::close_input_dialogs()
 	// The callbacks will see the input as ended, so the close messages go out here
 	if (isobus::NULL_OBJECT_ID != objectID)
 	{
-		const auto destination = ownerServer.get_client_control_function_for_working_set(workingSet);
-		ownerServer.send_esc_message(objectID, 0, destination);
-		ownerServer.send_select_input_object_message(objectID, false, false, destination);
-		ownerServer.drop_touched_focus(workingSet, objectID);
-		workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
+		report_input_closed(workingSet, objectID);
 	}
 
 	close_input_modals();
+}
+
+void DataMaskRenderAreaComponent::report_input_closed(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID)
+{
+	const auto destination = ownerServer.get_client_control_function_for_working_set(workingSet);
+	ownerServer.send_esc_message(objectID, 0, destination);
+	ownerServer.send_select_input_object_message(objectID, false, false, destination);
+	ownerServer.drop_touched_focus(workingSet, objectID);
+	workingSet->set_object_focus(isobus::NULL_OBJECT_ID);
 }
 
 void DataMaskRenderAreaComponent::close_replaced_input_dialog(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
@@ -846,11 +851,12 @@ void DataMaskRenderAreaComponent::open_input_for_working_set(std::uint16_t objec
 			open_input(object, getScreenPosition(), true);
 		}
 
-		// Not opened, such as behind a closing dialog, so a later Select Input Object isn't refused
+		// Not opened, such as behind a closing dialog, after "opened for edit" went out
 		const bool opened = (nullptr != openInputObject) && (objectID == openInputObject->get_id());
 		if ((!opened) && (objectID == parentWorkingSet->get_object_open_for_input()))
 		{
 			parentWorkingSet->set_object_open_for_input(isobus::NULL_OBJECT_ID);
+			report_input_closed(parentWorkingSet, objectID);
 		}
 	}
 }

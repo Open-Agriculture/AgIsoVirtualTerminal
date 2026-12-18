@@ -822,7 +822,13 @@ bool VTCore::can_open_input(const std::shared_ptr<isobus::VirtualTerminalServerM
 
 			case isobus::VirtualTerminalObjectType::InputList:
 			{
-				canOpen = (object->get_number_children() > 0);
+				// A NULL item is not listed
+				const auto list = std::static_pointer_cast<isobus::InputList>(object);
+
+				for (std::uint16_t i = 0; (i < list->get_number_children()) && !canOpen; i++)
+				{
+					canOpen = (nullptr != workingSet->get_object_by_id(list->get_child_id(i)));
+				}
 			}
 			break;
 
@@ -937,6 +943,8 @@ void VTCore::escape_open_input(std::shared_ptr<isobus::VirtualTerminalServerMana
 	{
 		send_esc_message(openForInput, 0, workingSet->get_control_function());
 		const auto input = workingSet->get_object_by_id(abort_input(workingSet));
+		// Not opened yet, so no dialog cleared it
+		workingSet->set_object_open_for_input(isobus::NULL_OBJECT_ID);
 
 		if (nullptr != input)
 		{
