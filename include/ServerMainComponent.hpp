@@ -206,6 +206,7 @@ private:
 		AlwaysOnTop,
 		FitMasksToWindow,
 		ScalePoolsToDataMask,
+		FrameFirstInput,
 		ShowDiagnostics,
 		CollapseWindow,
 		RestoreOnAlarm

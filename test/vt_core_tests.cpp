@@ -79,6 +79,33 @@ const Bytes NULL_ITEM_POOL = {
 	// Input List 5000: 40 by 40, no variable, one NULL item, enabled
 	0x88, 0x13, 0x0A, 0x28, 0x00, 0x28, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x01, 0x00, 0xFF, 0xFF
 };
+const Bytes FIRST_INPUT_POOL = {
+	// Working Set 0: selectable, active mask 1000
+	0x00, 0x00, 0x00, 0x00, 0x01, 0xE8, 0x03, 0x00, 0x00, 0x00,
+	// Data Mask 1000: Object Pointer 7000, hidden Container 3001, Input List 5000, Container 3002
+	0xE8, 0x03, 0x01, 0x00, 0xFF, 0xFF, 0x04, 0x00,
+	0x58, 0x1B, 0x00, 0x00, 0x00, 0x00, 0xB9, 0x0B, 0x00, 0x00, 0x00, 0x00, 0x88, 0x13, 0x00, 0x00, 0x00, 0x00, 0xBA, 0x0B, 0x30, 0x00, 0x00, 0x00,
+	// Object Pointer 7000: Container 3000
+	0x58, 0x1B, 0x1B, 0xB8, 0x0B,
+	// Container 3000: 40 by 40, shown, Object Pointer 7001
+	0xB8, 0x0B, 0x03, 0x28, 0x00, 0x28, 0x00, 0x00, 0x01, 0x00, 0x59, 0x1B, 0x00, 0x00, 0x00, 0x00,
+	// Object Pointer 7001: back to Container 3000
+	0x59, 0x1B, 0x1B, 0xB8, 0x0B,
+	// Container 3001: 40 by 40, hidden, Input List 5002
+	0xB9, 0x0B, 0x03, 0x28, 0x00, 0x28, 0x00, 0x01, 0x01, 0x00, 0x8A, 0x13, 0x00, 0x00, 0x00, 0x00,
+	// Container 3002: 40 by 40, shown, Input List 5001
+	0xBA, 0x0B, 0x03, 0x28, 0x00, 0x28, 0x00, 0x00, 0x01, 0x00, 0x89, 0x13, 0x00, 0x00, 0x00, 0x00,
+	// Input List 5000: 40 by 40, no variable, one NULL item, enabled
+	0x88, 0x13, 0x0A, 0x28, 0x00, 0x28, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x01, 0x00, 0xFF, 0xFF,
+	// Input List 5001: 40 by 40, no variable, item Output String 6001, enabled
+	0x89, 0x13, 0x0A, 0x28, 0x00, 0x28, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x01, 0x00, 0x71, 0x17,
+	// Input List 5002: 40 by 40, no variable, item Output String 6001, enabled
+	0x8A, 0x13, 0x0A, 0x28, 0x00, 0x28, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x01, 0x00, 0x71, 0x17,
+	// Font Attributes 6000: black, 6x8
+	0x70, 0x17, 0x17, 0x00, 0x00, 0x00, 0x00, 0x00,
+	// Output String 6001: 40 by 16, "A"
+	0x71, 0x17, 0x0B, 0x28, 0x00, 0x10, 0x00, 0x01, 0x70, 0x17, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x00, 0x41, 0x00
+};
 // clang-format on
 
 class RecordingWindow : public VTCoreWindow
@@ -903,6 +930,36 @@ TEST_F(VTCoreBusTests, AnInputWithoutAnEditorIsOnlySelected)
 	EXPECT_EQ(2, response.data[3]);
 	EXPECT_EQ(0, response.data[4]);
 	EXPECT_EQ(5001, workingSet->get_object_open_for_input());
+}
+
+TEST_F(VTCoreBusTests, TheFirstEnabledInputFieldIsFoundInChildOrder)
+{
+	const auto workingSet = connect_client(0x40, FIRST_INPUT_POOL);
+	ASSERT_NE(nullptr, workingSet);
+
+	// The pointer loop ends, and the hidden container and NULL-item list are skipped
+	EXPECT_EQ(5001, VTCore::find_first_input(workingSet, 1000));
+
+	// A shown container comes first in child order
+	std::static_pointer_cast<isobus::Container>(workingSet->get_object_by_id(3001))->set_hidden(false);
+	EXPECT_EQ(5002, VTCore::find_first_input(workingSet, 1000));
+
+	// A disabled field is skipped
+	std::static_pointer_cast<isobus::InputList>(workingSet->get_object_by_id(5002))->set_option(isobus::InputList::Options::Enabled, false);
+	EXPECT_EQ(5001, VTCore::find_first_input(workingSet, 1000));
+	std::static_pointer_cast<isobus::InputList>(workingSet->get_object_by_id(5001))->set_option(isobus::InputList::Options::Enabled, false);
+	EXPECT_EQ(isobus::NULL_OBJECT_ID, VTCore::find_first_input(workingSet, 1000));
+
+	// Only a data mask has a first input field
+	EXPECT_EQ(isobus::NULL_OBJECT_ID, VTCore::find_first_input(workingSet, 3002));
+	EXPECT_EQ(isobus::NULL_OBJECT_ID, VTCore::find_first_input(workingSet, isobus::NULL_OBJECT_ID));
+}
+
+TEST_F(VTCoreBusTests, AnInputListWithNoItemIsNotTheFirstInputField)
+{
+	const auto workingSet = connect_client(0x60, INPUT_POOL);
+	ASSERT_NE(nullptr, workingSet);
+	EXPECT_EQ(5001, VTCore::find_first_input(workingSet, 1000));
 }
 
 TEST_F(VTCoreBusTests, AnInputListWithOnlyNullItemsIsOnlySelected)
