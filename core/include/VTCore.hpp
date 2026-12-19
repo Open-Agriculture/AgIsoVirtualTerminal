@@ -196,6 +196,12 @@ public:
 	/// @returns True if any managed working set has finished loading its object pool
 	bool has_loaded_object_pool() const;
 
+	/// @brief Lists the languages the working sets support, for the operator to pick from
+	/// @details From VT version 6 on, a Working Set Special Controls object that lists language and country pairs
+	/// replaces the languages of its Working Set object. Call it from the thread that calls update().
+	/// @returns Each language as "de", or as "de-DE" if its country is given. Codes that are not two letters are left out.
+	std::set<std::string> get_working_set_languages() const;
+
 	/// @brief Has the window draw the load indicator of each working set whose object pool transfer just started
 	/// @returns True if a transfer that the selector already shows is still running, so its indicator needs redrawing
 	bool update_object_pool_transfers();
@@ -334,6 +340,12 @@ private:
 
 	/// @brief Returns the soft key mask of a data or alarm mask, or NULL_OBJECT_ID
 	static std::uint16_t get_soft_key_mask(const std::shared_ptr<isobus::VTObject> &mask);
+
+	/// @brief Adds a language to a list of languages, unless it is not two letters
+	/// @param[in,out] languages The list to add to
+	/// @param[in] language The language code from a pool, in any case
+	/// @param[in] country The country code from a pool, in any case, which is left out if it is not two letters
+	static void add_language(std::set<std::string> &languages, const std::string &language, const std::string &country);
 
 	VTCoreWindow &window;
 	VTSettings settings;

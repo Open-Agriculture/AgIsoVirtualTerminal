@@ -44,12 +44,12 @@ if(WIN32)
   list(APPEND CAN_DRIVER "CANsub")
 elseif(APPLE)
   set(CAN_DRIVER "MacCANPCAN")
-elseif(ANDROID)
-  # No CAN port on a phone or tablet, so the VT reaches the bus over WiFi
-  set(CAN_DRIVER "ProemionCANlink")
-else()
+elseif(NOT ANDROID)
   set(CAN_DRIVER "SocketCAN")
 endif()
+# Over WiFi, so on every platform; the only one on a phone or tablet, which has
+# no CAN port
+list(APPEND CAN_DRIVER "ProemionCANlink")
 
 if(AGISOVT_BUILD_TESTS)
   list(APPEND CAN_DRIVER "VirtualCAN")
