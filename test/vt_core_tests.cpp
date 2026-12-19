@@ -22,7 +22,9 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -58,10 +60,24 @@ const Bytes TEST_POOL = {
 const Bytes INPUT_POOL = {
 	// Working Set 0: selectable, active mask 1000
 	0x00, 0x00, 0x00, 0x00, 0x01, 0xE8, 0x03, 0x00, 0x00, 0x00,
+	// Data Mask 1000: Input List 5000 at 0,0 and Input List 5001 at 48,0
+	0xE8, 0x03, 0x01, 0x00, 0xFF, 0xFF, 0x02, 0x00, 0x88, 0x13, 0x00, 0x00, 0x00, 0x00, 0x89, 0x13, 0x30, 0x00, 0x00, 0x00,
+	// Input List 5000: 40 by 40, no variable or items, enabled
+	0x88, 0x13, 0x0A, 0x28, 0x00, 0x28, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x01, 0x00,
+	// Input List 5001: 40 by 40, no variable, item Output String 6001, enabled
+	0x89, 0x13, 0x0A, 0x28, 0x00, 0x28, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x01, 0x00, 0x71, 0x17,
+	// Font Attributes 6000: black, 6x8
+	0x70, 0x17, 0x17, 0x00, 0x00, 0x00, 0x00, 0x00,
+	// Output String 6001: 40 by 16, "A"
+	0x71, 0x17, 0x0B, 0x28, 0x00, 0x10, 0x00, 0x01, 0x70, 0x17, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x00, 0x41, 0x00
+};
+const Bytes NULL_ITEM_POOL = {
+	// Working Set 0: selectable, active mask 1000
+	0x00, 0x00, 0x00, 0x00, 0x01, 0xE8, 0x03, 0x00, 0x00, 0x00,
 	// Data Mask 1000: Input List 5000 at 0,0
 	0xE8, 0x03, 0x01, 0x00, 0xFF, 0xFF, 0x01, 0x00, 0x88, 0x13, 0x00, 0x00, 0x00, 0x00,
-	// Input List 5000: 40 by 40, no variable or items, enabled
-	0x88, 0x13, 0x0A, 0x28, 0x00, 0x28, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x01, 0x00
+	// Input List 5000: 40 by 40, no variable, one NULL item, enabled
+	0x88, 0x13, 0x0A, 0x28, 0x00, 0x28, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x01, 0x00, 0xFF, 0xFF
 };
 // clang-format on
 
@@ -269,6 +285,19 @@ TEST_F(VTCoreTests, ReportsTheVersionInItsSettings)
 	core.get_settings().version = isobus::VirtualTerminalBase::VTVersion::Version6;
 
 	EXPECT_EQ(isobus::VirtualTerminalBase::VTVersion::Version6, core.get_version());
+}
+
+TEST_F(VTCoreTests, ListsTheSpecialControlsObjectAsSupportedFromVersion6On)
+{
+	constexpr auto SPECIAL_CONTROLS = static_cast<std::uint8_t>(isobus::VirtualTerminalObjectType::WorkingSetSpecialControls);
+
+	core.get_settings().version = isobus::VirtualTerminalBase::VTVersion::Version5;
+	auto supportedObjects = core.get_supported_objects();
+	EXPECT_EQ(0, std::count(supportedObjects.begin(), supportedObjects.end(), SPECIAL_CONTROLS));
+
+	core.get_settings().version = isobus::VirtualTerminalBase::VTVersion::Version6;
+	supportedObjects = core.get_supported_objects();
+	EXPECT_EQ(1, std::count(supportedObjects.begin(), supportedObjects.end(), SPECIAL_CONTROLS));
 }
 
 TEST_F(VTCoreTests, ReportsTheDataMaskSizeInItsSettings)
@@ -823,13 +852,13 @@ TEST_F(VTCoreBusTests, AnInputTheWorkingSetOpensIsOpenedAfterTheCommand)
 	window.calls.clear();
 	window.posted.clear();
 
-	send(0x3A, { 0xA2, 0x88, 0x13, 0x00, 0xFF, 0xFF, 0xFF, 0xFF });
+	send(0x3A, { 0xA2, 0x89, 0x13, 0x00, 0xFF, 0xFF, 0xFF, 0xFF });
 	ASSERT_TRUE(pump_until([this] { return !window.posted.empty(); }));
 	EXPECT_EQ(0U, window.count("open_input"));
 	window.run_posted();
 
 	EXPECT_EQ(1U, window.count("open_input", workingSet));
-	EXPECT_EQ((std::vector<std::uint32_t>{ 5000 }), window.values_of("open_input"));
+	EXPECT_EQ((std::vector<std::uint32_t>{ 5001 }), window.values_of("open_input"));
 	// A container the command showed is drawn before the input opens
 	const auto repainted = window.index_of("repaint_data_and_soft_key_mask", nullptr);
 	EXPECT_LE(0, repainted);
@@ -844,7 +873,7 @@ TEST_F(VTCoreBusTests, AnInputClosedByEscBeforeItOpensIsNotOpened)
 	window.posted.clear();
 	isobus::CANMessageFrame response = {};
 
-	send(0x48, { 0xA2, 0x88, 0x13, 0x00, 0xFF, 0xFF, 0xFF, 0xFF });
+	send(0x48, { 0xA2, 0x89, 0x13, 0x00, 0xFF, 0xFF, 0xFF, 0xFF });
 	ASSERT_TRUE(pump_until([this] { return !window.posted.empty(); }));
 	send(0x48, { 0x92, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
 	ASSERT_TRUE(pump_until([&] { return read_from_server(0x92, response); }));
@@ -852,6 +881,68 @@ TEST_F(VTCoreBusTests, AnInputClosedByEscBeforeItOpensIsNotOpened)
 
 	EXPECT_EQ(0U, window.count("open_input"));
 	EXPECT_EQ(isobus::NULL_OBJECT_ID, workingSet->get_object_open_for_input());
+}
+
+TEST_F(VTCoreBusTests, AnInputWithoutAnEditorIsOnlySelected)
+{
+	const auto workingSet = connect_client(0x3A, INPUT_POOL);
+	ASSERT_NE(nullptr, workingSet);
+
+	// An Input List without items has nothing to open
+	send(0x3A, { 0xA2, 0x88, 0x13, 0x00, 0xFF, 0xFF, 0xFF, 0xFF });
+	isobus::CANMessageFrame response = {};
+	ASSERT_TRUE(pump_until([&] { return read_from_server(0xA2, response); }));
+	EXPECT_EQ(1, response.data[3]);
+	EXPECT_EQ(0, response.data[4]);
+	EXPECT_EQ(isobus::NULL_OBJECT_ID, workingSet->get_object_open_for_input());
+
+	// So another input can still be opened
+	send(0x3A, { 0xA2, 0x89, 0x13, 0x00, 0xFF, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([&] { return read_from_server(0xA2, response); }));
+	EXPECT_EQ(0x89, response.data[1]);
+	EXPECT_EQ(2, response.data[3]);
+	EXPECT_EQ(0, response.data[4]);
+	EXPECT_EQ(5001, workingSet->get_object_open_for_input());
+}
+
+TEST_F(VTCoreBusTests, AnInputListWithOnlyNullItemsIsOnlySelected)
+{
+	const auto workingSet = connect_client(0x3C, NULL_ITEM_POOL);
+	ASSERT_NE(nullptr, workingSet);
+
+	send(0x3C, { 0xA2, 0x88, 0x13, 0x00, 0xFF, 0xFF, 0xFF, 0xFF });
+	isobus::CANMessageFrame response = {};
+	ASSERT_TRUE(pump_until([&] { return read_from_server(0xA2, response); }));
+	EXPECT_EQ(1, response.data[3]);
+	EXPECT_EQ(0, response.data[4]);
+	EXPECT_EQ(isobus::NULL_OBJECT_ID, workingSet->get_object_open_for_input());
+}
+
+TEST_F(VTCoreBusTests, AnInputAnotherWorkingSetsAlarmHidesBeforeItOpensIsClosed)
+{
+	const auto inputWorkingSet = connect_client(0x3D, INPUT_POOL);
+	const auto alarmWorkingSet = connect_client(0x3E);
+	ASSERT_NE(nullptr, inputWorkingSet);
+	ASSERT_NE(nullptr, alarmWorkingSet);
+	ASSERT_EQ(inputWorkingSet, core.get_active_working_set());
+	window.calls.clear();
+
+	// The alarm is queued first, so the input is still on screen when the VT answers
+	ASSERT_TRUE(change_active_mask(0x3E, 2000));
+	send(0x3D, { 0xA2, 0x89, 0x13, 0x00, 0xFF, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([this] { return 2U <= window.posted.size(); }));
+	drain_client_bus();
+	window.run_posted();
+
+	EXPECT_EQ(alarmWorkingSet, core.get_active_working_set());
+	EXPECT_EQ(0U, window.count("open_input"));
+	isobus::CANMessageFrame esc = {};
+	ASSERT_TRUE(pump_until([&] { return read_from_server(0x04, esc); }));
+	EXPECT_EQ(0x3D, destination_of(esc));
+	EXPECT_EQ(0x89, esc.data[1]);
+	EXPECT_EQ(0x13, esc.data[2]);
+	// So the working set can open an input again once it is back
+	EXPECT_EQ(isobus::NULL_OBJECT_ID, inputWorkingSet->get_object_open_for_input());
 }
 
 TEST_F(VTCoreBusTests, AnInputTheWorkingSetOnlySelectsIsNotOpened)
@@ -1309,4 +1400,92 @@ TEST_F(VTCoreTouchTests, AVersion3VTDoesNotFocusATouchedButton)
 
 	EXPECT_TRUE(read_selections().empty());
 	EXPECT_EQ(isobus::NULL_OBJECT_ID, workingSet->get_object_focus());
+}
+
+class VTCoreLanguageTests : public VTCoreBusTests
+{
+protected:
+	void SetUp() override
+	{
+		VTCoreBusTests::SetUp();
+		core.get_settings().version = isobus::VirtualTerminalBase::VTVersion::Version6;
+	}
+
+	// Working Set 0 and Data Mask 1000, with the raw bytes of the Working Set's language list (2 per code), and a
+	// Working Set Special Controls object with the raw bytes of its language and country pairs (4 per pair) if given
+	static Bytes pool_with_languages(const std::string &workingSetLanguages, const std::optional<std::string> &specialControlsPairs = std::nullopt)
+	{
+		Bytes pool = { 0x00, 0x00, 0x00, 0x00, 0x01, 0xE8, 0x03, 0x00, 0x00, static_cast<std::uint8_t>(workingSetLanguages.size() / 2) };
+
+		pool.insert(pool.end(), workingSetLanguages.begin(), workingSetLanguages.end());
+		pool.insert(pool.end(), { 0xE8, 0x03, 0x01, 0x00, 0xFF, 0xFF, 0x00, 0x00 });
+		if (specialControlsPairs)
+		{
+			const auto bytesToFollow = static_cast<std::uint8_t>(5 + specialControlsPairs->size());
+
+			// Object 5000, type 47, no Colour Map or Colour Palette
+			pool.insert(pool.end(), { 0x88, 0x13, 0x2F, bytesToFollow, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, static_cast<std::uint8_t>(specialControlsPairs->size() / 4) });
+			pool.insert(pool.end(), specialControlsPairs->begin(), specialControlsPairs->end());
+		}
+		return pool;
+	}
+};
+
+TEST_F(VTCoreLanguageTests, TheLanguagesOfAllWorkingSetsAreCombined)
+{
+	ASSERT_NE(nullptr, connect_client(0x50, pool_with_languages("ende")));
+	ASSERT_NE(nullptr, connect_client(0x51, pool_with_languages("fren")));
+
+	EXPECT_EQ((std::set<std::string>{ "de", "en", "fr" }), core.get_working_set_languages());
+}
+
+TEST_F(VTCoreLanguageTests, TheSpecialControlsPairsReplaceTheWorkingSetLanguages)
+{
+	// A pair with two spaces as its country has no country
+	ASSERT_NE(nullptr, connect_client(0x52, pool_with_languages("en", "deDEfr  ")));
+
+	EXPECT_EQ((std::set<std::string>{ "de-DE", "fr" }), core.get_working_set_languages());
+}
+
+TEST_F(VTCoreLanguageTests, AVersion5VTIgnoresTheSpecialControlsPairs)
+{
+	core.get_settings().version = isobus::VirtualTerminalBase::VTVersion::Version5;
+	ASSERT_NE(nullptr, connect_client(0x5A, pool_with_languages("en", "deDE")));
+
+	EXPECT_EQ((std::set<std::string>{ "en" }), core.get_working_set_languages());
+}
+
+TEST_F(VTCoreLanguageTests, TheLanguageIsLowerCaseAndTheCountryUpperCase)
+{
+	ASSERT_NE(nullptr, connect_client(0x53, pool_with_languages("DE")));
+	ASSERT_NE(nullptr, connect_client(0x54, pool_with_languages("", "ENus")));
+
+	EXPECT_EQ((std::set<std::string>{ "de", "en-US" }), core.get_working_set_languages());
+}
+
+TEST_F(VTCoreLanguageTests, CodesThatAreNotTwoLettersAreLeftOut)
+{
+	ASSERT_NE(nullptr, connect_client(0x55, pool_with_languages(std::string("en\xFF\xFF"
+	                                                                        "d1  ",
+	                                                                        8))));
+	ASSERT_NE(nullptr, connect_client(0x56, pool_with_languages("", std::string("de\xFF\xFF"
+	                                                                            "1xUSfr1x",
+	                                                                            12))));
+
+	EXPECT_EQ((std::set<std::string>{ "de", "en", "fr" }), core.get_working_set_languages());
+}
+
+TEST_F(VTCoreLanguageTests, ASpecialControlsObjectWithoutPairsLeavesTheWorkingSetLanguages)
+{
+	ASSERT_NE(nullptr, connect_client(0x57, pool_with_languages("es", std::string())));
+
+	EXPECT_EQ((std::set<std::string>{ "es" }), core.get_working_set_languages());
+}
+
+TEST_F(VTCoreLanguageTests, AWorkingSetWithoutAnObjectPoolHasNoLanguages)
+{
+	ASSERT_TRUE(start_client(0x58));
+	ASSERT_NE(nullptr, connect_client(0x59, pool_with_languages("it")));
+
+	EXPECT_EQ((std::set<std::string>{ "it" }), core.get_working_set_languages());
 }

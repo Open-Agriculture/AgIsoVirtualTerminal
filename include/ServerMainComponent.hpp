@@ -18,6 +18,7 @@
 #include "LoggerComponent.hpp"
 #include "ScreenComponent.hpp"
 #include "SoftKeyMaskComponent.hpp"
+#include "TractorLanguageRequest.hpp"
 #include "UpdateChecker.hpp"
 #include "VTCore.hpp"
 #include "VT_NumberComponent.hpp"
@@ -26,6 +27,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <optional>
 #include <set>
 #include <vector>
@@ -245,6 +247,13 @@ private:
 
 	void check_load_settings(std::shared_ptr<ValueTree> settings);
 
+	/// @brief Reports the language and units in the language command interface to the clients, and shows the VT's own UI in that language
+	/// @details Called once the operator, or the tractor ECU in their place, has selected them. Saves the settings.
+	void apply_selected_language();
+
+	/// @brief Puts the country of a language like "de-DE" in the country field of the language dialog, and empties it for a picked language without one
+	void fill_country_code_from_language_selection();
+
 	/// @brief Sets the physical soft key layout, fitted to the VT version
 	void apply_soft_key_layout(int columns, int rows);
 
@@ -269,6 +278,20 @@ private:
 
 	/// @brief Tries to start the CAN interface again, once every RECONNECT_INTERVAL_MS
 	void try_reconnect();
+
+	/// @brief Returns the address of the Proemion CANlink, if that is the CAN driver in use
+	/// @returns The configured address, or an empty string for any other driver
+	static std::string canlink_address();
+
+	/// @brief Checks in the background if the CANlink answers, because opening one which doesn't blocks for seconds
+	/// @details Each call returns the result of the check started by an earlier call, or starts a new one.
+	/// @returns True if the CANlink answered, or if another CAN driver is in use
+	bool is_canlink_reachable();
+
+	/// @brief Opens the CANlink once and closes it again, which blocks for seconds if it doesn't answer
+	/// @param[in] address The address of the CANlink
+	/// @returns True if the CANlink answered
+	static bool check_canlink(const std::string &address);
 
 	/// @brief Gives up reconnecting, as if the user pressed Stop
 	void stop_reconnecting();
@@ -312,8 +335,9 @@ private:
 	/// @param[in] name The `name` of the adapter in the driver's listing, or empty for the driver's default
 	void make_driver_for_adapter(std::uint32_t driverIndex, const std::string &name);
 
-	/// @brief Starts the CAN interface, and stops it again with an alert if a channel could not be opened
-	void start_can_interface();
+	/// @brief Starts the CAN interface, and stops it again if a channel could not be opened
+	/// @param[in] retry Whether to keep trying when a channel could not be opened, instead of showing an alert
+	void start_can_interface(bool retry = false);
 
 	void clear_iso_data();
 
@@ -346,6 +370,7 @@ private:
 	AudioDeviceManager mAudioDeviceManager;
 	std::unique_ptr<isobus::TimeDateInterface> timeServingInterface;
 	std::unique_ptr<isobus::DiagnosticProtocol> diagnosticProtocol;
+	std::unique_ptr<TractorLanguageRequest> tractorLanguageRequest; ///< Only while no language is selected. It stays until the program ends, as the CAN threads may call into it.
 	std::unique_ptr<AlertWindow> popupMenu;
 	std::unique_ptr<ConfigureHardwareWindow> configureHardwareWindow;
 	std::unique_ptr<DiagnosticsWindow> diagnosticsWindow;
@@ -369,6 +394,7 @@ private:
 	bool isReconnecting = false; ///< The adapter was lost and the CAN interface is started again when it is back
 	bool canReconnecting = false; ///< isReconnecting as the status indicator last showed it
 	std::uint32_t reconnectAttemptTimestamp_ms = 0;
+	std::future<bool> canlinkCheck; ///< The check started by is_canlink_reachable(). Declared after the logger, which it writes to until it is done. Closing the app waits for it, which can take a few seconds.
 	juce::Component::SafePointer<ServerMainComponent> wakeTarget{ this }; // Made before the CAN thread starts, as JUCE sets up a weak reference holder without a lock
 	bool alarmAckKeyPressed = false;
 	bool showAckButton = false;
@@ -383,6 +409,7 @@ private:
 	bool needToApplyAlwaysOnTop = true; ///< Set when the window still has to be told about the setting
 	juce::String savedWindowState; ///< The window geometry loaded from the settings file
 	bool needToApplyWindowState = true; ///< Set until the saved geometry has been given to the window
+	bool languageSelected = false; ///< The operator, or the tractor ECU in their place, has selected the language and units
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ServerMainComponent)
 };
