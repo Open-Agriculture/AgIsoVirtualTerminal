@@ -260,6 +260,9 @@ private:
 	/// @brief Fills in the ISO 11783-12 identification messages and functionalities
 	void configure_diagnostic_protocol();
 
+	/// @brief Reports the Universal Terminal generation that matches the VT version
+	void report_universal_terminal_generation();
+
 	/// @brief Queues the working set's designator to be rebuilt, and the masks too if it is the active one
 	/// @param[in] workingSet The working set whose objects changed
 	void on_repaint_event(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet);
@@ -381,7 +384,7 @@ private:
 	juce::int64 lastUpdateCheck = 0;
 	juce::String skippedUpdateVersion;
 	juce::String ecuPartNumber = "AgIsoVirtualTerminal";
-	juce::String ecuSerialNumber; ///< Generated on the first start, so it is unique per install
+	juce::String ecuSerialNumber; ///< Unique per install, see Settings::ensure_serial_number()
 	juce::String ecuHardwareId = "Generic";
 	std::uint8_t vtNumber = 1; // VT number in the range of 1-32
 	std::uint8_t numberOfPoolsToRender = 0;

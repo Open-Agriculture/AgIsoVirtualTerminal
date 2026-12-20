@@ -73,6 +73,26 @@ std::shared_ptr<ValueTree> Settings::settingsValueTree()
 	return m_settings;
 }
 
+bool Settings::ensure_serial_number()
+{
+	auto identification = m_settings->getOrCreateChildWithName("Identification", nullptr);
+
+	// "*" and "#" are delimiters in the ISO 11783-12 messages, so they are dropped when it's reported
+	if (identification.getProperty("SerialNumber").toString().removeCharacters("*#").isNotEmpty())
+	{
+		return true;
+	}
+
+	identification.setProperty("SerialNumber", Uuid().toString().toUpperCase(), nullptr);
+	return m_settings->createXml()->writeTo(File(ServerMainComponent::getAppDataDir()).getChildFile("vt_settings.xml"));
+}
+
+std::uint32_t Settings::identity_number() const
+{
+	const auto serialNumber = m_settings->getChildWithName("Identification").getProperty("SerialNumber").toString();
+	return static_cast<std::uint32_t>(serialNumber.getHexValue32()) & 0x1FFFFF;
+}
+
 int Settings::vt_number() const
 {
 	return m_vtNumber;

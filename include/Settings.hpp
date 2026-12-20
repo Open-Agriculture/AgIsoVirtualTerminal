@@ -20,6 +20,15 @@ public:
 
 	bool load_settings();
 	std::shared_ptr<ValueTree> settingsValueTree();
+
+	/// @brief Generates and saves a serial number if the loaded settings have none
+	/// @returns true if the serial number is in the settings file, so the next start has the same one
+	bool ensure_serial_number();
+
+	/// @brief Returns the identity number for the VT's NAME
+	/// @returns The lowest 21 bits of the serial number
+	std::uint32_t identity_number() const;
+
 	int vt_number() const;
 
 private:

@@ -95,3 +95,16 @@ std::uint16_t VTSettings::get_data_mask_area_size() const
 {
 	return 0 == dataMaskSize ? 480 : dataMaskSize;
 }
+
+std::uint8_t VTSettings::get_universal_terminal_generation() const
+{
+	if (isobus::VirtualTerminalBase::VTVersion::Version2OrOlder == version)
+	{
+		return 1;
+	}
+	if (isobus::VirtualTerminalBase::VTVersion::Version6 == version)
+	{
+		return 3;
+	}
+	return 2;
+}
