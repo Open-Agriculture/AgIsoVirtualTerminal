@@ -228,6 +228,9 @@ StringArray ConfigureHardwareComponent::driver_names()
 #ifdef ISOBUS_AX141150_AVAILABLE
 	names.add("Axiomatic AX141150 (Bluetooth)");
 #endif
+#ifdef ISOBUS_ANDROIDCANDLELIGHT_AVAILABLE
+	names.add("candleLight / gs_usb (USB)");
+#endif
 	return names;
 }
 
@@ -272,6 +275,9 @@ String ConfigureHardwareComponent::supported_drivers()
 #endif
 #ifdef ISOBUS_AX141150_AVAILABLE
 	drivers.add("Axiomatic AX141150");
+#endif
+#ifdef ISOBUS_ANDROIDCANDLELIGHT_AVAILABLE
+	drivers.add("candleLight / gs_usb");
 #endif
 	return drivers.joinIntoString(", ");
 }
