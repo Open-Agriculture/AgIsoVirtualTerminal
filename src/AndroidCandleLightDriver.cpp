@@ -41,7 +41,7 @@ void AndroidCandleLightDriver::open()
 	const int fileDescriptor = call_usb_helper("open", "(Landroid/content/Context;)I");
 	if (fileDescriptor < 0)
 	{
-		lastError = TRANS("No candleLight adapter, or its USB permission is pending. Allow it, then start again.").toStdString();
+		lastError = TRANS("No {adapter} adapter, or its USB permission is pending. Allow it, then start again.").replace("{adapter}", "candleLight").toStdString();
 		return;
 	}
 
