@@ -392,7 +392,7 @@ void DataMaskRenderAreaComponent::close_replaced_input_dialog(std::shared_ptr<is
 		openInput = openInputObject;
 	}
 
-	// A pool update ends data input only when it replaced the focused object (ISO 11783-6 Table 5)
+	// A pool update ends data input only when it replaced the focused object
 	if ((nullptr != openInput) && (openInput != workingSet->get_object_by_id(openInput->get_id())))
 	{
 		close_input_dialogs();
@@ -455,7 +455,7 @@ void DataMaskRenderAreaComponent::follow_open_input_list()
 {
 	if ((nullptr != inputListMenu) && (nullptr != inputListObject) && (nullptr != parentWorkingSet))
 	{
-		// Change List Item keeps data input open (ISO 11783-6 Table 5), so the drop down is built again with the new rows.
+		// Change List Item keeps data input open, so the drop down is built again with the new rows.
 		// A confirm or cancel already pressed still ends the input through its own callback.
 		if ((get_input_list_item_ids(*inputListObject) != inputListItemIDs) && inputListMenu->close_without_result())
 		{
@@ -644,7 +644,6 @@ void DataMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 
 	if (nullptr != parentWorkingSet)
 	{
-		// Do a top down search to see if they clicked on some interactable object
 		auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(parentWorkingSet->get_working_set_object());
 
 		if (nullptr != workingSetObject)
@@ -731,7 +730,6 @@ void DataMaskRenderAreaComponent::mouseDrag(const MouseEvent &event)
 	}
 }
 
-// Used to calculate button release events
 void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 {
 	const auto releasedButtonID = pressedButtonID;
@@ -740,7 +738,6 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 
 	if ((!pressCancelled) && (nullptr != parentWorkingSet))
 	{
-		// Do a top down search to see if they clicked on some interactable object
 		auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(parentWorkingSet->get_working_set_object());
 
 		if (nullptr != workingSetObject)
@@ -913,13 +910,12 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 					}
 				}
 
-				// A keypad rather than a slider, because an exact value cannot be hit by
-				// dragging a finger, especially over the ranges an input number can have
 				const double scale = NumberComponent::get_decimal_scale(clickedNumber->get_scale());
 				inputNumberKeypad.reset(new NumericKeypadComponent((static_cast<double>(currentRawValue) + clickedNumber->get_offset()) * scale,
 				                                                   (static_cast<double>(clickedNumber->get_minimum_value()) + clickedNumber->get_offset()) * scale,
 				                                                   (static_cast<double>(clickedNumber->get_maximum_value()) + clickedNumber->get_offset()) * scale,
 				                                                   clickedNumber->get_number_of_decimals(),
+				                                                   clickedNumber->get_option(isobus::NumberVTObject::Options::Truncate),
 				                                                   (isobus::LanguageCommandInterface::DecimalSymbols::Comma == ownerServer.get_language_command_interface().get_commanded_decimal_symbol()) ? ',' : '.'));
 
 				inputNumberListener.set_target(clickedNumber);
@@ -936,10 +932,7 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 					std::uint16_t varNumID = 0xFFFF;
 					if ((1 == result) && !closedByVT)
 					{
-						// Back from what the operator sees to what the object stores.
-						// Rounded rather than truncated, and clamped, so the value can
-						// never land outside what the object said it accepts. Skipped if nothing
-						// was typed, or the keypad's rounding to the object's decimals is written back.
+						// Skipped if nothing was typed, or the keypad's rounding to the object's decimals would be written back
 						if ((nullptr != inputNumberKeypad) && inputNumberKeypad->is_edited() && (0 != clickedNumber->get_scale()))
 						{
 							const double rawValue = (inputNumberKeypad->get_value() / NumberComponent::get_decimal_scale(clickedNumber->get_scale())) - clickedNumber->get_offset();

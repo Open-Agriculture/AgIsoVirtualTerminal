@@ -4,6 +4,8 @@
 *******************************************************************************/
 #include "NumericKeypadComponent.hpp"
 
+#include "NumberComponent.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -15,13 +17,15 @@ NumericKeypadComponent::NumericKeypadComponent(double initialValue,
                                                double minimumValue,
                                                double maximumValue,
                                                std::uint8_t numberOfDecimals,
+                                               bool truncate,
                                                juce::juce_wchar decimalSeparator) :
+  initial(initialValue),
   minimum(std::min(minimumValue, maximumValue)),
   maximum(std::max(minimumValue, maximumValue)),
   decimals(numberOfDecimals),
   separator(decimalSeparator)
 {
-	entry = String(initialValue, static_cast<int>(decimals));
+	entry = String(NumberComponent::round_to_decimals(initialValue, decimals, truncate), static_cast<int>(decimals));
 
 	entryLabel.setJustificationType(Justification::centredRight);
 	entryLabel.setFont(Font(FontOptions(32.0f, Font::bold).withMetricsKind(TypefaceMetricsKind::legacy)));
@@ -35,8 +39,7 @@ NumericKeypadComponent::NumericKeypadComponent(double initialValue,
 	                   dontSendNotification);
 	addAndMakeVisible(rangeLabel);
 
-	// Built row by row exactly as they are laid out: three digits then an editing key.
-	// The digits are ordered like a telephone keypad, which is what an operator expects.
+	// resized() places the keys in the order they are added
 	const char *digitRows[3] = { "789", "456", "123" };
 	std::function<void()> editActions[3] = {
 		[this]() { backspace(); },
@@ -64,7 +67,6 @@ NumericKeypadComponent::NumericKeypadComponent(double initialValue,
 	}
 	keys.getLast()->setColour(TextButton::buttonColourId, CANCEL_KEY_COLOUR);
 
-	// Bottom row: sign, zero, decimal point and confirm
 	auto *signKey = add_key("+/-", [this]() {
 		edited = true;
 		entry = entry.startsWith("-") ? entry.substring(1) : ("-" + entry);
@@ -101,9 +103,6 @@ void NumericKeypadComponent::append(juce::juce_wchar character)
 {
 	edited = true;
 
-	// The displayed entry is the object's current value until the operator actually types
-	// something - the first digit or decimal point overwrites it instead of appending to it,
-	// matching what a touch typist expects instead of requiring an explicit Clear press first.
 	if (!hasTypedSinceOpening)
 	{
 		hasTypedSinceOpening = true;
@@ -112,7 +111,6 @@ void NumericKeypadComponent::append(juce::juce_wchar character)
 
 	if ('.' == character)
 	{
-		// Only one decimal point, and only when the object actually displays decimals
 		if ((0 == decimals) || entry.containsChar('.'))
 		{
 			return;
@@ -129,7 +127,6 @@ void NumericKeypadComponent::append(juce::juce_wchar character)
 		}
 	}
 
-	// A lone leading zero is replaced rather than appended to
 	if (entry.equalsIgnoreCase("0") && ('.' != character))
 	{
 		entry = String::charToString(character);
@@ -200,18 +197,16 @@ void NumericKeypadComponent::refresh_display()
 
 double NumericKeypadComponent::get_value() const
 {
-	const double typed = entry.isEmpty() ? 0.0 : entry.getDoubleValue();
-
-	return std::min(std::max(typed, minimum), maximum);
+	return std::min(std::max(entry.getDoubleValue(), minimum), maximum);
 }
 
 bool NumericKeypadComponent::is_within_range() const
 {
-	const double typed = entry.isEmpty() ? 0.0 : entry.getDoubleValue();
+	const double value = edited ? entry.getDoubleValue() : initial;
 
 	// The limits are scaled values, so allow for double rounding, but less than one step
 	const double tolerance = std::min(1e-9 * std::max(std::abs(minimum), std::abs(maximum)), 0.1 * std::pow(10.0, -static_cast<int>(decimals)));
-	return (typed >= minimum - tolerance) && (typed <= maximum + tolerance);
+	return (value >= minimum - tolerance) && (value <= maximum + tolerance);
 }
 
 void NumericKeypadComponent::paint(Graphics &graphics)

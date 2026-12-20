@@ -27,12 +27,10 @@ void NumberComponent::paintNumber(Graphics &g, bool enabled)
 	juce::Colour backgroundColour = Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f);
 	juce::Colour drawColour = getLookAndFeel().findColour(ListBox::textColourId);
 
-	g.setColour(getLookAndFeel().findColour(ListBox::textColourId));
-
 	auto sourceNumber = static_cast<const isobus::NumberVTObject *>(vtObject());
 	auto fontAttrID = sourceNumber->get_font_attributes();
 
-	if (isobus::NULL_OBJECT_ID != sourceNumber->get_font_attributes())
+	if (isobus::NULL_OBJECT_ID != fontAttrID)
 	{
 		auto child = parentWorkingSet->get_object_by_id(fontAttrID);
 
@@ -52,7 +50,7 @@ void NumberComponent::paintNumber(Graphics &g, bool enabled)
 		}
 	}
 
-	double scaledValue = (static_cast<double>(sourceNumber->get_value()) + sourceNumber->get_offset()) * get_decimal_scale(sourceNumber->get_scale());
+	std::uint32_t rawValue = sourceNumber->get_value();
 	if (isobus::NULL_OBJECT_ID != sourceNumber->get_variable_reference())
 	{
 		auto child = sourceNumber->get_object_by_id(sourceNumber->get_variable_reference(), parentWorkingSet->get_object_tree());
@@ -60,9 +58,10 @@ void NumberComponent::paintNumber(Graphics &g, bool enabled)
 		if ((nullptr != child) &&
 		    (isobus::VirtualTerminalObjectType::NumberVariable == child->get_object_type()))
 		{
-			scaledValue = (static_cast<double>(std::static_pointer_cast<isobus::NumberVariable>(child)->get_value()) + sourceNumber->get_offset()) * get_decimal_scale(sourceNumber->get_scale());
+			rawValue = std::static_pointer_cast<isobus::NumberVariable>(child)->get_value();
 		}
 	}
+	const double scaledValue = (static_cast<double>(rawValue) + sourceNumber->get_offset()) * get_decimal_scale(sourceNumber->get_scale());
 
 	if (!sourceNumber->get_option(isobus::NumberVTObject::Options::Transparent))
 	{
@@ -70,7 +69,18 @@ void NumberComponent::paintNumber(Graphics &g, bool enabled)
 	}
 	g.setColour(drawColour);
 
-	const double displayedValue = round_to_decimals(scaledValue, sourceNumber->get_number_of_decimals(), sourceNumber->get_option(isobus::NumberVTObject::Options::Truncate));
+	const bool isExponential = sourceNumber->get_format();
+	double exponent = 0.0;
+	if (isExponential && (0.0 != scaledValue))
+	{
+		// The decimals of an exponential number count from its first significant digit
+		exponent = std::floor(std::log10(std::abs(scaledValue)));
+		if (std::abs(scaledValue) < std::pow(10.0, exponent))
+		{
+			exponent--; // log10 rounds up just below a power of ten
+		}
+	}
+	const double displayedValue = round_to_decimals(scaledValue, sourceNumber->get_number_of_decimals() - exponent, sourceNumber->get_option(isobus::NumberVTObject::Options::Truncate));
 
 	if ((0.0 != displayedValue) || !sourceNumber->get_option(isobus::NumberVTObject::Options::DisplayZeroAsBlank))
 	{
@@ -79,7 +89,7 @@ void NumberComponent::paintNumber(Graphics &g, bool enabled)
 		{
 			valueText << std::internal << std::setfill('0') << std::setw(sourceNumber->get_width() / fontWidth);
 		}
-		valueText << std::fixed << std::setprecision(sourceNumber->get_number_of_decimals()) << displayedValue;
+		valueText << (isExponential ? std::scientific : std::fixed) << std::uppercase << std::setprecision(sourceNumber->get_number_of_decimals()) << displayedValue;
 		std::string text = valueText.str();
 		const Font numberFont = g.getCurrentFont();
 		const float zeroWidth = (sourceNumber->get_option(isobus::NumberVTObject::Options::DisplayLeadingZeros) && isProportional) ? GlyphArrangement::getStringWidth(numberFont, "0") : 0.0f;
@@ -97,7 +107,7 @@ void NumberComponent::paintNumber(Graphics &g, bool enabled)
 				zeroCount--;
 			}
 		}
-		// Not drawText, which drops glyphs that don't fit; ISO 11783-6 4.6.19.2 clips overflow by pixel
+		// Not drawText, which drops glyphs that don't fit instead of clipping them
 		GlyphArrangement glyphs;
 		glyphs.addLineOfText(numberFont, text, 0.0f, 0.0f);
 		glyphs.justifyGlyphs(0, glyphs.getNumGlyphs(), 0.0f, 0.0f, static_cast<float>(sourceNumber->get_width()), static_cast<float>(sourceNumber->get_height()), convert_justification(sourceNumber->get_horizontal_justification(), sourceNumber->get_vertical_justification()));
@@ -132,7 +142,7 @@ double NumberComponent::get_decimal_scale(float scale)
 	return scale;
 }
 
-double NumberComponent::round_to_decimals(double value, std::uint8_t decimals, bool truncate)
+double NumberComponent::round_to_decimals(double value, double decimals, bool truncate)
 {
 	const double factor = std::pow(10.0, decimals);
 	// Nudged away from zero, so double error can't drop the last digit

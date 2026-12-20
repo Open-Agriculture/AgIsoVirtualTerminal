@@ -28,19 +28,21 @@ public:
 	/// @param[in] maximumValue The highest value the object accepts, in displayed units
 	/// @param[in] numberOfDecimals How many decimals the object displays. Zero means the decimal
 	/// point key is disabled, because a fractional value could not be represented.
+	/// @param[in] truncate True if the object truncates its value to the decimals, false if it rounds
 	/// @param[in] decimalSeparator The character shown as the decimal separator, '.' or ','
 	NumericKeypadComponent(double initialValue,
 	                       double minimumValue,
 	                       double maximumValue,
 	                       std::uint8_t numberOfDecimals,
+	                       bool truncate,
 	                       juce::juce_wchar decimalSeparator);
 
 	/// @brief Returns what has been typed, clamped into the object's range
 	/// @returns The entered value in displayed units
 	double get_value() const;
 
-	/// @brief Checks if what has been typed is inside the object's range
-	/// @returns True if the typed value needs no clamping
+	/// @brief Checks if what has been typed, or the object's own value before any edit, is inside the object's range
+	/// @returns True if the value needs no clamping
 	bool is_within_range() const;
 
 	/// @brief Checks if the operator pressed an editing key since the keypad opened
@@ -105,12 +107,13 @@ private:
 	Label entryLabel;
 	Label rangeLabel;
 	String entry;
+	double initial; ///< Exact, as the rounded entry can fall outside the range when the value is at its limit
 	double minimum;
 	double maximum;
 	std::uint8_t decimals;
 	juce::juce_wchar separator; ///< Shown in place of the '.' the entry is kept with
 	bool edited = false;
-	bool hasTypedSinceOpening = false; ///< The keypad opens showing the object's current value, not something the operator typed. The first digit/decimal-point press should overwrite it rather than append to it, or an operator has to press Clear first to get the same result - see append().
+	bool hasTypedSinceOpening = false; ///< The keypad opens showing the object's current value, which the first typed digit or decimal point replaces
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(NumericKeypadComponent)
 };
