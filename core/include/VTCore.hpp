@@ -143,12 +143,19 @@ public:
 
 	/// @brief Finds the input field the VT frames first on a data mask, when nothing has focus (ISO 11783-6 4.6.17)
 	/// @details The first enabled Input Boolean, String, Number or List in the mask's child order, searched depth
-	/// first through Containers and Object Pointers. Hidden Containers, Buttons, Keys and lists with no item are skipped.
+	/// first through Containers, Object Pointers and the shown item of Output Lists. Hidden Containers, Buttons, Keys
+	/// and lists with no item are skipped.
 	/// The frame is only a hint: the working set isn't sent Select Input Object.
 	/// @param[in] workingSet The working set the mask belongs to
 	/// @param[in] maskID The data mask
 	/// @returns The input field, or NULL_OBJECT_ID if there is none or the object isn't a data mask
 	static std::uint16_t find_first_input(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, std::uint16_t maskID);
+
+	/// @brief Gets the index of the item an Output List shows, which can be past the end of the list
+	/// @param[in] list The list to read. A Number Variable reference overrides its value.
+	/// @param[in] workingSet The working set that owns the list
+	/// @returns The index of the item to show
+	static std::uint32_t get_output_list_index(const isobus::OutputList &list, const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet);
 
 	/// @brief Returns the folder that holds one folder of stored object pools per client
 	/// @returns The iso_data folder

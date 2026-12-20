@@ -15,7 +15,6 @@
 #include "InputStringFilter.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
 #include "NumberComponent.hpp"
-#include "OutputListComponent.hpp"
 #include "StringDrawingComponent.hpp"
 #include "TouchInputListMenu.hpp"
 #include "VTCore.hpp"
@@ -1241,7 +1240,7 @@ std::shared_ptr<isobus::VTObject> DataMaskRenderAreaComponent::getClickedChildRe
 
 			// The other items of an Output List aren't on screen, so they can't be pressed
 			if ((isobus::VirtualTerminalObjectType::OutputList == type) &&
-			    (i != OutputListComponent::get_selected_index(*std::static_pointer_cast<isobus::OutputList>(object), parentWorkingSet)))
+			    (i != VTCore::get_output_list_index(*std::static_pointer_cast<isobus::OutputList>(object), parentWorkingSet)))
 			{
 				continue;
 			}

@@ -829,6 +829,19 @@ std::uint16_t VTCore::find_first_input(const std::shared_ptr<isobus::VirtualTerm
 		}
 		break;
 
+		case isobus::VirtualTerminalObjectType::OutputList:
+		{
+			// Only the shown item can be tapped
+			const auto list = std::static_pointer_cast<isobus::OutputList>(object);
+			const std::uint32_t index = get_output_list_index(*list, workingSet);
+
+			if (index < list->get_number_children())
+			{
+				retVal = find_first_input(workingSet, list->get_child_id(static_cast<std::uint16_t>(index)), visited);
+			}
+		}
+		break;
+
 		default:
 			break; // Buttons already look tappable, and other objects hold no input fields
 	}
@@ -844,6 +857,18 @@ std::uint16_t VTCore::find_first_child_input(const std::shared_ptr<isobus::Virtu
 		retVal = find_first_input(workingSet, object->get_child_id(i), visited);
 	}
 	return retVal;
+}
+
+std::uint32_t VTCore::get_output_list_index(const isobus::OutputList &list, const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
+{
+	std::uint32_t selectedIndex = list.get_value();
+	auto variable = workingSet->get_object_by_id(list.get_variable_reference());
+
+	if ((nullptr != variable) && (isobus::VirtualTerminalObjectType::NumberVariable == variable->get_object_type()))
+	{
+		selectedIndex = std::static_pointer_cast<isobus::NumberVariable>(variable)->get_value();
+	}
+	return selectedIndex;
 }
 
 bool VTCore::has_selectable_item(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, const std::shared_ptr<isobus::VTObject> &list)
