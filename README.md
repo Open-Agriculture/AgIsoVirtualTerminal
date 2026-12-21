@@ -59,7 +59,7 @@ We are always adding new features.
 
 ## Download
 
-If you don't want to compile the software yourself or contribute code to this project, the [releases page](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/releases) has Windows installers, macOS .dmg files, an Ubuntu .deb package, a Fedora .rpm package, and a Linux AppImage which you can use to easily run this software. The .deb is for x86-64 Ubuntu 22.04 and newer. The AppImage runs on most other distros, make it executable with `chmod +x` and run it. The macOS .dmg needs macOS 11 (Big Sur) or newer, on Apple Silicon or Intel. There is also an experimental Android .apk for 64-bit ARM devices with Android 7 or newer.
+If you don't want to compile the software yourself or contribute code to this project, the [releases page](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/releases) has Windows installers, macOS .dmg files, an Ubuntu .deb package, and a Linux AppImage which you can use to easily run this software. The .deb is for x86-64 Ubuntu 22.04 and newer. The AppImage runs on Fedora and most other x86-64 distros, make it executable with `chmod +x` and run it. The macOS .dmg needs macOS 11 (Big Sur) or newer, on Apple Silicon or Intel. There is also an experimental Android .apk for 64-bit ARM devices with Android 7 or newer.
 
 The application checks GitHub for newer releases on launch, so you'll know when there is a new one.
 

@@ -24,10 +24,6 @@ jobs:
         run: |
           name="AgIsoVT-${TAG}"
           mv "Ubuntu deb package"/*.deb "$name-Ubuntu.deb"
-          for rpm in Fedora*/*.rpm; do
-            version="${rpm#Fedora }"
-            mv "$rpm" "$name-Fedora-${version%% *}.rpm"
-          done
           mv "Linux AppImage"/*.AppImage "$name-Linux-x86_64.AppImage"
           mv "Windows Installer"/*.exe "$name-Windows.exe"
           mv "OSX dmg package"/*.dmg "$name-macOS.dmg"
@@ -37,7 +33,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" *.exe *.dmg *.deb *.rpm *.AppImage --clobber
+        run: gh release upload "$TAG" *.exe *.dmg *.deb *.AppImage --clobber
       - name: Sign And Attach Android APK
         shell: bash
         env:
