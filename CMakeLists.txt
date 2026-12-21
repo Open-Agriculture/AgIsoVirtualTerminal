@@ -50,6 +50,7 @@ endif()
 # Over WiFi, so on every platform; the only one on a phone or tablet, which has
 # no CAN port
 list(APPEND CAN_DRIVER "ProemionCANlink")
+list(APPEND CAN_DRIVER "AX141150")
 
 if(AGISOVT_BUILD_TESTS)
   list(APPEND CAN_DRIVER "VirtualCAN")
@@ -177,7 +178,10 @@ target_sources(
 if(ANDROID)
   # JUCE's Java side (com.rmsl.juce.Java) loads the app as libjuce_jni.so
   set_target_properties(AgISOVirtualTerminal PROPERTIES OUTPUT_NAME juce_jni)
-  target_sources(AgISOVirtualTerminal PRIVATE src/PhoneLayoutComponent.cpp)
+  target_sources(AgISOVirtualTerminal PRIVATE src/PhoneLayoutComponent.cpp
+                                              src/AX141150Driver.cpp)
+  target_compile_definitions(AgISOVirtualTerminal
+                             PRIVATE JUCE_CORE_INCLUDE_JNI_HELPERS=1)
 endif()
 
 target_include_directories(AgISOVirtualTerminal

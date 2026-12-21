@@ -102,10 +102,13 @@ public:
 	static constexpr std::uint32_t CANSUB_DRIVER_INDEX = 6; ///< Where the CANsub driver is in the Windows CAN driver list
 #ifdef JUCE_WINDOWS
 	static constexpr std::uint32_t CANLINK_DRIVER_INDEX = 7; ///< Where the Proemion CANlink driver is in the CAN driver list
+	static constexpr std::uint32_t AX141150_DRIVER_INDEX = 8; ///< Where the Axiomatic AX141150 driver is in the CAN driver list
 #elif JUCE_ANDROID
 	static constexpr std::uint32_t CANLINK_DRIVER_INDEX = 0; ///< Where the Proemion CANlink driver is in the CAN driver list
+	static constexpr std::uint32_t AX141150_DRIVER_INDEX = 1; ///< Where the Axiomatic AX141150 driver is in the CAN driver list
 #else
 	static constexpr std::uint32_t CANLINK_DRIVER_INDEX = 1; ///< Where the Proemion CANlink driver is in the CAN driver list
+	static constexpr std::uint32_t AX141150_DRIVER_INDEX = 2; ///< Where the Axiomatic AX141150 driver is in the CAN driver list
 #endif
 	static constexpr std::uint32_t NO_DRIVER_INDEX = 0xFFFFFFFF; ///< No driver
 
@@ -123,7 +126,7 @@ public:
 	std::uint32_t get_saved_can_adapter_driver() const;
 
 	/// @brief Remembers the CAN adapter the user picked, and points the driver at it if it can't be pointed later
-	/// @details PCAN and candleLight take their adapter in the constructor, so their entry in the CAN driver list is
+	/// @details PCAN, candleLight and the AX141150 take their adapter in the constructor, so their entry in the CAN driver list is
 	/// replaced, see make_driver_for_adapter(). The CAN interface must be stopped.
 	/// @param[in] driverIndex The index of the driver in the CAN driver list
 	/// @param[in] adapter The picked adapter, or one that isn't set to use the driver's default
@@ -297,8 +300,15 @@ private:
 	/// @returns True if the CANlink answered
 	static bool check_canlink(const std::string &address);
 
-	/// @brief Gives up reconnecting, as if the user pressed Stop
+	/// @brief Gives up connecting or reconnecting, as if the user pressed Stop
 	void stop_reconnecting();
+
+	/// @brief Returns if the CAN interface is to be started once the adapter is connected
+	/// @returns `true` while connecting or reconnecting
+	bool is_waiting_for_adapter() const;
+
+	/// @brief Notes how a reconnect attempt ended, and when, for the next one
+	void finish_reconnect_attempt();
 
 	/// @brief Stops the CAN interface, keeps the configured frame handlers and resets the started state
 	void stop_can_interface();
@@ -315,9 +325,10 @@ private:
 	/// @brief Looks up the picked CAN adapter in a fresh listing and points the driver in use at it
 	/// @details Kvaser renumbers its channels, so it's pointed at the adapter's current channel, or with no adapter
 	/// picked, at the first connected Kvaser device. A CANsub is pointed at the picked channel, or with none picked,
-	/// at the first channel found. If the picked adapter can't be confirmed, nothing is opened.
+	/// at the first channel found. The AX141150 opens no serial port without a picked adapter, because a Bluetooth
+	/// serial port can belong to any device. If the picked adapter can't be confirmed, nothing is opened.
 	/// @param[out] reason Why the adapter can't be used, if it can't
-	/// @returns `false` if the picked adapter, or for Kvaser and CANsub any device, isn't connected, otherwise `true`
+	/// @returns `false` if the picked adapter, or for Kvaser and CANsub any device, isn't connected, or the AX141150 has no picked adapter, otherwise `true`
 	bool select_saved_can_adapter(std::string &reason);
 
 	/// @brief Reads the saved adapter of a driver from the hardware settings, if one was saved
@@ -331,7 +342,7 @@ private:
 	static void point_cansub_driver(isobus::CANsubPlugin &driver, const std::string &name);
 #endif
 
-	/// @brief Replaces a driver that takes its adapter in the constructor (PCAN, candleLight) with one for an adapter
+	/// @brief Replaces a driver that takes its adapter in the constructor (PCAN, candleLight, AX141150) with one for an adapter
 	/// @details The new driver is assigned to channel 0 if the old one was, so the selected driver is still found in
 	/// the CAN driver list when saving and in the dialog. SocketCAN is renamed instead, and other drivers are left alone.
 	/// The CAN interface must be stopped.
@@ -339,9 +350,23 @@ private:
 	/// @param[in] name The `name` of the adapter in the driver's listing, or empty for the driver's default
 	void make_driver_for_adapter(std::uint32_t driverIndex, const std::string &name);
 
-	/// @brief Starts the CAN interface, and stops it again if a channel could not be opened
+	/// @brief Starts the CAN interface, and stops it again if a channel could not be opened. On Android the AX141150 is
+	/// connected in the background first.
 	/// @param[in] retry Whether to keep trying when a channel could not be opened, instead of showing an alert
 	void start_can_interface(bool retry = false);
+
+	/// @brief Opens the channels, and stops the CAN interface again if one could not be opened
+	/// @param[in] retry Whether to keep trying when a channel could not be opened, instead of showing an alert
+	void open_can_interface(bool retry);
+
+#if JUCE_ANDROID
+	/// @brief Starts the CAN interface on a driver that finished connecting, unless Stop was pressed meanwhile
+	/// @param[in] driver The driver, or nullptr if it is gone
+	void on_can_driver_connected(const std::shared_ptr<isobus::CANHardwarePlugin> &driver);
+#endif
+
+	/// @brief Cancels connecting in the background, if that is going on
+	void cancel_connecting();
 
 	void clear_iso_data();
 
@@ -396,7 +421,8 @@ private:
 	bool autostart = false;
 	bool hasStartBeenCalled = false;
 	bool isReconnecting = false; ///< The adapter was lost and the CAN interface is started again when it is back
-	bool canReconnecting = false; ///< isReconnecting as the status indicator last showed it
+	std::shared_ptr<isobus::CANHardwarePlugin> connectingDriver; ///< The driver that is connecting in the background, or nullptr
+	bool canReconnecting = false; ///< is_waiting_for_adapter() as the status indicator last showed it
 	std::uint32_t reconnectAttemptTimestamp_ms = 0;
 	std::future<bool> canlinkCheck; ///< The check started by is_canlink_reachable(). Declared after the logger, which it writes to until it is done. Closing the app waits for it, which can take a few seconds.
 	juce::Component::SafePointer<ServerMainComponent> wakeTarget{ this }; // Made before the CAN thread starts, as JUCE sets up a weak reference holder without a lock

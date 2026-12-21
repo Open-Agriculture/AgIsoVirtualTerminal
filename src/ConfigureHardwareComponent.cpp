@@ -29,6 +29,9 @@
 #ifdef ISOBUS_PROEMIONCANLINK_AVAILABLE
 #include "isobus/hardware_integration/proemion_canlink_interface.hpp"
 #endif
+#ifdef ISOBUS_AX141150_AVAILABLE
+#include "AX141150Driver.hpp"
+#endif
 
 ConfigureHardwareComponent::ConfigureHardwareComponent(ConfigureHardwareWindow &parent, std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> &canDrivers) :
   parentWindow(parent),
@@ -152,6 +155,12 @@ bool ConfigureHardwareComponent::can_list_adapters(std::uint32_t driverIndex)
 		return true;
 	}
 #endif
+#ifdef ISOBUS_AX141150_AVAILABLE
+	if (ServerMainComponent::AX141150_DRIVER_INDEX == driverIndex)
+	{
+		return true;
+	}
+#endif
 	(void)driverIndex;
 	return false;
 }
@@ -187,6 +196,12 @@ std::vector<isobus::CANDeviceInfo> ConfigureHardwareComponent::list_adapters(std
 		return isobus::SocketCANInterface::get_available_devices();
 	}
 #endif
+#ifdef ISOBUS_AX141150_AVAILABLE
+	if (ServerMainComponent::AX141150_DRIVER_INDEX == driverIndex)
+	{
+		return AX141150Driver::get_available_devices();
+	}
+#endif
 	(void)driverIndex;
 	return {};
 }
@@ -209,6 +224,9 @@ StringArray ConfigureHardwareComponent::driver_names()
 #endif
 #ifdef ISOBUS_PROEMIONCANLINK_AVAILABLE
 	names.add("Proemion CANlink (WiFi)");
+#endif
+#ifdef ISOBUS_AX141150_AVAILABLE
+	names.add("Axiomatic AX141150 (Bluetooth)");
 #endif
 	return names;
 }
@@ -252,17 +270,20 @@ String ConfigureHardwareComponent::supported_drivers()
 #ifdef ISOBUS_PROEMIONCANLINK_AVAILABLE
 	drivers.add("Proemion CANlink");
 #endif
+#ifdef ISOBUS_AX141150_AVAILABLE
+	drivers.add("Axiomatic AX141150");
+#endif
 	return drivers.joinIntoString(", ");
 }
 
 String ConfigureHardwareComponent::adapter_label(const isobus::CANDeviceInfo &device) const
 {
 #ifdef JUCE_LINUX
-	// Interfaces of the same model would read the same
-	const String text(can_interface_text(device.name, device.description));
+	const bool byInterface = true; // Interfaces of the same model would read the same
 #else
-	const String text(can_adapter_text(device));
+	const bool byInterface = (ServerMainComponent::AX141150_DRIVER_INDEX == listedDriverIndex); // Shown by port, like COM5 (CAN2BT)
 #endif
+	const String text(byInterface ? can_interface_text(device.name, device.description) : can_adapter_text(device));
 
 	if (can_adapter_needs_serial(listedAdapters, device))
 	{
@@ -364,8 +385,11 @@ void ConfigureHardwareComponent::update_adapter_list()
 			defaultName = std::to_string(PCAN_USBBUS1);
 		}
 #elif JUCE_LINUX
-		// The interface typed in before interfaces were listed, or "can0"
-		defaultName = std::static_pointer_cast<isobus::SocketCANInterface>(parentCANDrivers.at(driverIndex))->get_device_name();
+		if (ServerMainComponent::SOCKETCAN_DRIVER_INDEX == driverIndex)
+		{
+			// The interface typed in before interfaces were listed, or "can0"
+			defaultName = std::static_pointer_cast<isobus::SocketCANInterface>(parentCANDrivers.at(driverIndex))->get_device_name();
+		}
 #endif
 		for (std::size_t i = 0; i < listedAdapters.size(); i++)
 		{
@@ -409,9 +433,20 @@ void ConfigureHardwareComponent::update_adapter_list()
 
 	if (listedAdapters.empty())
 	{
-		adapterNote.setText(TRANS("No adapters listed for this driver. Check the cable and that the vendor's driver is installed, then press Refresh. This build supports: {drivers}.")
-		                      .replace("{drivers}", supported_drivers()),
-		                    dontSendNotification);
+		if (ServerMainComponent::AX141150_DRIVER_INDEX == driverIndex)
+		{
+#if JUCE_ANDROID
+			adapterNote.setText(TRANS("No paired Bluetooth devices found. Pair the AX141150 in the Android Bluetooth settings and allow this app to use nearby devices, then press Refresh."), dontSendNotification);
+#else
+			adapterNote.setText(TRANS("No Bluetooth serial port found. Pair the AX141150 with this computer, then press Refresh."), dontSendNotification);
+#endif
+		}
+		else
+		{
+			adapterNote.setText(TRANS("No adapters listed for this driver. Check the cable and that the vendor's driver is installed, then press Refresh. This build supports: {drivers}.")
+			                      .replace("{drivers}", supported_drivers()),
+			                    dontSendNotification);
+		}
 		adapterNote.setVisible(true);
 	}
 	repaint();
