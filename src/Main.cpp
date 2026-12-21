@@ -84,20 +84,13 @@ AgISOVirtualTerminalApplication::MainWindow::MainWindow(juce::String name,
 #endif
 		}
 	}
-	else
-	{
-		if (0 == vtNumberCmdLineArg)
-		{
-			// no command line argument provided -> use the saved setting
-			serverNAME.set_function_instance(settings.vt_number() - 1);
-			vtNumber = settings.vt_number();
-		}
-	}
 
-	if (0 != vtNumberCmdLineArg)
+	// Without --vt-number, the saved number, which is 1 on the first launch
+	if (0 == vtNumberCmdLineArg)
 	{
-		serverNAME.set_function_instance(vtNumberCmdLineArg - 1);
+		vtNumber = settings.vt_number();
 	}
+	serverNAME.set_function_instance(vtNumber - 1);
 
 	serverNAME.set_arbitrary_address_capable(true);
 	serverNAME.set_function_code(static_cast<std::uint8_t>(isobus::NAME::Function::VirtualTerminal));
