@@ -16,6 +16,9 @@
 #ifdef ISOBUS_CANSUB_AVAILABLE
 #include "isobus/hardware_integration/cansub_plugin.hpp"
 #endif
+#ifdef ISOBUS_AX141150_AVAILABLE
+#include "AX141150Driver.hpp"
+#endif
 
 #include "AckSettingsWindow.hpp"
 #include "AlarmMaskAudio.h"
@@ -169,6 +172,7 @@ ServerMainComponent::ServerMainComponent(
 
 ServerMainComponent::~ServerMainComponent()
 {
+	cancel_connecting();
 	setApplicationCommandManagerToWatch(nullptr);
 }
 
@@ -345,11 +349,13 @@ void ServerMainComponent::timerCallback()
 		try_reconnect();
 	}
 
-	if ((isAdapterConnected != canAdapterConnected) || (isInterfaceRunning != canInterfaceRunning) || (isReconnecting != canReconnecting))
+	const bool isWaitingForAdapter = is_waiting_for_adapter();
+
+	if ((isAdapterConnected != canAdapterConnected) || (isInterfaceRunning != canInterfaceRunning) || (isWaitingForAdapter != canReconnecting))
 	{
 		canAdapterConnected = isAdapterConnected;
 		canInterfaceRunning = isInterfaceRunning;
-		canReconnecting = isReconnecting;
+		canReconnecting = isWaitingForAdapter;
 		repaint(getWidth() - CAN_STATUS_INDICATOR_WIDTH, 0, CAN_STATUS_INDICATOR_WIDTH, juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight());
 	}
 
@@ -586,13 +592,13 @@ void ServerMainComponent::getCommandInfo(juce::CommandID commandID, ApplicationC
 
 		case CommandIDs::ConfigureCANHardware:
 		{
-			result.setInfo(TRANS("Configure CAN Hardware"), TRANS("Selects which CAN hardware to connect to"), "Configure", (hasStartBeenCalled || isReconnecting) ? ApplicationCommandInfo::CommandFlags::isDisabled : 0);
+			result.setInfo(TRANS("Configure CAN Hardware"), TRANS("Selects which CAN hardware to connect to"), "Configure", (hasStartBeenCalled || is_waiting_for_adapter()) ? ApplicationCommandInfo::CommandFlags::isDisabled : 0);
 		}
 		break;
 
 		case CommandIDs::StartStop:
 		{
-			result.setInfo(TRANS("Start/Stop"), TRANS("Starts or stops the CAN interface"), "Control", (hasStartBeenCalled || isReconnecting) ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
+			result.setInfo(TRANS("Start/Stop"), TRANS("Starts or stops the CAN interface"), "Control", (hasStartBeenCalled || is_waiting_for_adapter()) ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
 		}
 		break;
 
@@ -926,7 +932,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 
 		case static_cast<int>(CommandIDs::StartStop):
 		{
-			if (isReconnecting)
+			if (is_waiting_for_adapter())
 			{
 				stop_reconnecting();
 			}
@@ -1484,7 +1490,7 @@ void ServerMainComponent::start_reconnecting()
 
 void ServerMainComponent::try_reconnect()
 {
-	if (!isobus::SystemTiming::time_expired_ms(reconnectAttemptTimestamp_ms, RECONNECT_INTERVAL_MS))
+	if ((nullptr != connectingDriver) || (!isobus::SystemTiming::time_expired_ms(reconnectAttemptTimestamp_ms, RECONNECT_INTERVAL_MS)))
 	{
 		return;
 	}
@@ -1496,15 +1502,9 @@ void ServerMainComponent::try_reconnect()
 	}
 	start_can_interface();
 
-	if (hasStartBeenCalled)
+	if (nullptr == connectingDriver)
 	{
-		isReconnecting = false;
-		isobus::CANStackLogger::info("The CAN adapter is back, the CAN interface restarted");
-		mCommandManager.commandStatusChanged();
-	}
-	else
-	{
-		screen.dataMaskRenderer.set_has_started(true);
+		finish_reconnect_attempt();
 	}
 }
 
@@ -1560,9 +1560,33 @@ bool ServerMainComponent::check_canlink(const std::string &address)
 
 void ServerMainComponent::stop_reconnecting()
 {
-	isobus::CANStackLogger::info("Stopped reconnecting the CAN interface");
+	isobus::CANStackLogger::info("Stopped waiting for the CAN adapter");
+	cancel_connecting();
 	isReconnecting = false;
 	screen.dataMaskRenderer.set_has_started(false);
+}
+
+bool ServerMainComponent::is_waiting_for_adapter() const
+{
+	return isReconnecting || (nullptr != connectingDriver);
+}
+
+void ServerMainComponent::finish_reconnect_attempt()
+{
+	// Counted from the end, because on desktops opening a Bluetooth converter that is off blocks this thread for longer
+	// than the interval, which would leave the app no time to react to Stop
+	reconnectAttemptTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+
+	if (hasStartBeenCalled)
+	{
+		isReconnecting = false;
+		isobus::CANStackLogger::info("The CAN adapter is back, the CAN interface restarted");
+		mCommandManager.commandStatusChanged();
+	}
+	else
+	{
+		screen.dataMaskRenderer.set_has_started(true);
+	}
 }
 
 void ServerMainComponent::show_can_alert(const String &title, const std::string &reason)
@@ -1595,6 +1619,27 @@ void ServerMainComponent::start_can_interface(bool retry)
 		return;
 	}
 
+#if JUCE_ANDROID
+	const auto bluetoothDriver = std::dynamic_pointer_cast<AX141150Driver>(isobus::CANHardwareInterface::get_assigned_can_channel_frame_handler(0));
+
+	if (nullptr != bluetoothDriver)
+	{
+		connectingDriver = bluetoothDriver;
+		screen.dataMaskRenderer.set_has_started(true); // No "press Start" hint while connecting
+		bluetoothDriver->connect([safeThis = juce::Component::SafePointer<ServerMainComponent>(this), driver = std::weak_ptr<AX141150Driver>(bluetoothDriver)]() {
+			if (nullptr != safeThis)
+			{
+				safeThis->on_can_driver_connected(driver.lock());
+			}
+		});
+		return;
+	}
+#endif
+	open_can_interface(retry);
+}
+
+void ServerMainComponent::open_can_interface(bool retry)
+{
 	// CANHardwareInterface::stop() removes every listener, so they are added again on each start
 	isobus::CANHardwareInterface::get_periodic_update_event_dispatcher().add_listener([this]() {
 		diagnosticProtocol->update();
@@ -1613,6 +1658,35 @@ void ServerMainComponent::start_can_interface(bool retry)
 	{
 		stop_can_interface_with_alert(NEEDS_TRANS("Could not start the CAN interface"));
 	}
+}
+
+#if JUCE_ANDROID
+void ServerMainComponent::on_can_driver_connected(const std::shared_ptr<isobus::CANHardwarePlugin> &driver)
+{
+	if ((nullptr == driver) || (connectingDriver != driver))
+	{
+		return;
+	}
+	connectingDriver = nullptr;
+	open_can_interface(false);
+
+	if (isReconnecting)
+	{
+		finish_reconnect_attempt();
+	}
+	mCommandManager.commandStatusChanged();
+}
+#endif
+
+void ServerMainComponent::cancel_connecting()
+{
+#if JUCE_ANDROID
+	if (nullptr != connectingDriver)
+	{
+		std::static_pointer_cast<AX141150Driver>(connectingDriver)->cancel_connect();
+		connectingDriver = nullptr;
+	}
+#endif
 }
 
 const SavedCANAdapter &ServerMainComponent::get_saved_can_adapter() const
@@ -1689,6 +1763,13 @@ void ServerMainComponent::make_driver_for_adapter(std::uint32_t driverIndex, con
 			isobus::CANStackLogger::warn("Ignoring the candleLight adapter name " + name + ", which can't be read");
 		}
 		newDriver = std::make_shared<isobus::CandleLightWindowsPlugin>(deviceIndex, 250000, channel);
+	}
+#endif
+
+#ifdef ISOBUS_AX141150_AVAILABLE
+	if (AX141150_DRIVER_INDEX == driverIndex)
+	{
+		newDriver = std::make_shared<AX141150Driver>(name);
 	}
 #endif
 
@@ -1792,6 +1873,22 @@ bool ServerMainComponent::select_saved_can_adapter(std::string &reason)
 		}
 	}
 #endif
+#ifdef ISOBUS_AX141150_AVAILABLE
+	const bool isAX141150 = (nullptr != std::dynamic_pointer_cast<isobus::AX141150Plugin>(driver));
+
+	if (isAX141150)
+	{
+		if (!hasSavedAdapter)
+		{
+			// A Bluetooth serial port can belong to any device, so none is opened by guess
+			reason = TRANS("Select an adapter").toStdString();
+			return false;
+		}
+		// Windows can give a converter that is paired again another COM port, so it is looked up again
+		devices = AX141150Driver::get_available_devices();
+		isListed = true;
+	}
+#endif
 #ifdef JUCE_WINDOWS
 	if ((!isListed) && hasSavedAdapter && (nullptr != std::dynamic_pointer_cast<isobus::PCANBasicWindowsPlugin>(driver)))
 	{
@@ -1850,6 +1947,12 @@ bool ServerMainComponent::select_saved_can_adapter(std::string &reason)
 #endif
 #ifdef ISOBUS_WINDOWSCANDLELIGHT_AVAILABLE
 			if (isCandleLight)
+			{
+				make_driver_for_adapter(driverIndex, match.name);
+			}
+#endif
+#ifdef ISOBUS_AX141150_AVAILABLE
+			if (isAX141150)
 			{
 				make_driver_for_adapter(driverIndex, match.name);
 			}
