@@ -32,8 +32,7 @@ bool Settings::load_settings()
 
 	if (lCanLoadSettings)
 	{
-		String lFilePath = (ServerMainComponent::getAppDataDir() + File::getSeparatorString() + "vt_settings.xml");
-		File settingsFile = File(lFilePath);
+		const File settingsFile = get_settings_file();
 
 		if (settingsFile.existsAsFile())
 		{
@@ -73,6 +72,11 @@ std::shared_ptr<ValueTree> Settings::settingsValueTree()
 	return m_settings;
 }
 
+File Settings::get_settings_file()
+{
+	return File(ServerMainComponent::getAppDataDir()).getChildFile("vt_settings.xml");
+}
+
 bool Settings::ensure_serial_number()
 {
 	auto identification = m_settings->getOrCreateChildWithName("Identification", nullptr);
@@ -84,7 +88,7 @@ bool Settings::ensure_serial_number()
 	}
 
 	identification.setProperty("SerialNumber", Uuid().toString().toUpperCase(), nullptr);
-	return m_settings->createXml()->writeTo(File(ServerMainComponent::getAppDataDir()).getChildFile("vt_settings.xml"));
+	return m_settings->createXml()->writeTo(get_settings_file());
 }
 
 std::uint32_t Settings::identity_number() const

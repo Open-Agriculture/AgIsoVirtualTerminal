@@ -21,6 +21,9 @@ public:
 	bool load_settings();
 	std::shared_ptr<ValueTree> settingsValueTree();
 
+	/// @brief Returns the file the settings are saved in
+	static File get_settings_file();
+
 	/// @brief Generates and saves a serial number if the loaded settings have none
 	/// @returns true if the serial number is in the settings file, so the next start has the same one
 	bool ensure_serial_number();

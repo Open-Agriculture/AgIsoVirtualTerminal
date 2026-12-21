@@ -22,6 +22,7 @@
 #include "IndentedToggleButton.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
 #include "Main.hpp"
+#include "Settings.hpp"
 
 #include "UILanguage.hpp"
 
@@ -2323,8 +2324,7 @@ void ServerMainComponent::save_settings()
 
 	if (lCanSaveSettings)
 	{
-		String lFilePath = (getAppDataDir() + File::getSeparatorString() + "vt_settings.xml");
-		File settingsFile = File(lFilePath);
+		const File settingsFile = Settings::get_settings_file();
 		ValueTree settings("Settings");
 		ValueTree languageCommandSettings("LanguageCommand");
 		ValueTree compatibilitySettings("Compatibility");
