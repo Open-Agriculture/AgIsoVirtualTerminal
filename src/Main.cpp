@@ -96,6 +96,11 @@ AgISOVirtualTerminalApplication::MainWindow::MainWindow(juce::String name,
 	serverNAME.set_arbitrary_address_capable(true);
 	serverNAME.set_function_code(static_cast<std::uint8_t>(isobus::NAME::Function::VirtualTerminal));
 	serverNAME.set_industry_group(2);
+	if (settings.ensure_serial_number())
+	{
+		// Left at 0 otherwise, because the NAME has to stay the same after a restart
+		serverNAME.set_identity_number(settings.identity_number());
+	}
 	serverNAME.set_manufacturer_code(1407);
 	serverInternalControlFunction = isobus::CANNetworkManager::CANNetwork.create_internal_control_function(serverNAME, 0, 0x26);
 	// JUCE 9 turned this off by default, which makes Windows treat a held touch as a right click

@@ -52,6 +52,10 @@ public:
 	/// @returns dataMaskSize, or 480 when it is 0
 	std::uint16_t get_data_mask_area_size() const;
 
+	/// @brief Returns the Universal Terminal generation that matches the reported VT version
+	/// @returns 1 for VT version 2 or older, 2 for versions 3 to 5, 3 for version 6
+	std::uint8_t get_universal_terminal_generation() const;
+
 	isobus::VirtualTerminalBase::VTVersion version = isobus::VirtualTerminalBase::VTVersion::Version5; ///< The VT version to report
 	std::uint16_t dataMaskSize = 480; ///< 0 when the menu field is left empty; see get_data_mask_area_size()
 	SoftKeyMaskDimensions softKeys; ///< The soft key layout and key sizes

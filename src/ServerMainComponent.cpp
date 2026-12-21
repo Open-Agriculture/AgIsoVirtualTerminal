@@ -22,6 +22,7 @@
 #include "IndentedToggleButton.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
 #include "Main.hpp"
+#include "Settings.hpp"
 
 #include "UILanguage.hpp"
 
@@ -93,12 +94,6 @@ ServerMainComponent::ServerMainComponent(
 	timeServingInterface = std::make_unique<isobus::TimeDateInterface>(serverControlFunction, timerCallback);
 	timeServingInterface->initialize();
 
-	const bool isNewSerialNumber = ecuSerialNumber.isEmpty();
-	if (isNewSerialNumber)
-	{
-		ecuSerialNumber = Uuid().toString().toUpperCase();
-	}
-
 	diagnosticProtocol = std::make_unique<isobus::DiagnosticProtocol>(serverControlFunction);
 	configure_diagnostic_protocol();
 	diagnosticProtocol->initialize();
@@ -151,11 +146,6 @@ ServerMainComponent::ServerMainComponent(
 	if (checkForUpdatesOnStartup && !hasRecentUpdateCheck)
 	{
 		check_for_update(false);
-	}
-
-	if (isNewSerialNumber)
-	{
-		save_settings();
 	}
 
 	// Last, because the CAN threads call into this object as soon as they run
@@ -1290,6 +1280,7 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 		{
 			auto version = mParent.popupMenu->getComboBoxComponent("Version")->getSelectedItemIndex() + 2;
 			mParent.vtSettings.version = get_version_from_setting(version);
+			mParent.report_universal_terminal_generation();
 			mParent.apply_soft_key_layout(mParent.vtSettings.softKeys.columnCount, mParent.vtSettings.softKeys.rowCount);
 
 			mParent.save_settings();
@@ -1882,7 +1873,6 @@ bool ServerMainComponent::select_saved_can_adapter(std::string &reason)
 void ServerMainComponent::configure_diagnostic_protocol()
 {
 	using ECUIdentificationFields = isobus::DiagnosticProtocol::ECUIdentificationFields;
-	using Functionalities = isobus::ControlFunctionFunctionalities::Functionalities;
 
 	diagnosticProtocol->set_product_identification_code(ecuSerialNumber.toStdString()); // Unique together with the brand, see ISO 11783-12 A.14
 	diagnosticProtocol->set_product_identification_brand("Open-Agriculture");
@@ -1898,20 +1888,15 @@ void ServerMainComponent::configure_diagnostic_protocol()
 	diagnosticProtocol->set_ecu_id_field(ECUIdentificationFields::ManufacturerName, "Open-Agriculture");
 	diagnosticProtocol->set_ecu_id_field(ECUIdentificationFields::HardwareID, ecuHardwareId.toStdString());
 
-	// UT 1 is VT version 2, UT 2 is VT version 3 to 5, UT 3 is VT version 6
-	std::uint8_t generation = 2;
-	if (VTVersion::Version2OrOlder == vtSettings.version)
-	{
-		generation = 1;
-	}
-	else if (VTVersion::Version6 == vtSettings.version)
-	{
-		generation = 3;
-	}
+	report_universal_terminal_generation();
+	diagnosticProtocol->ControlFunctionFunctionalitiesMessageInterface.set_minimum_control_function_option_state(isobus::ControlFunctionFunctionalities::MinimumControlFunctionOptions::SupportOfHeartbeatProducer, true);
+}
 
-	auto &functionalities = diagnosticProtocol->ControlFunctionFunctionalitiesMessageInterface;
-	functionalities.set_functionality_is_supported(Functionalities::UniversalTerminalServer, generation, true);
-	functionalities.set_minimum_control_function_option_state(isobus::ControlFunctionFunctionalities::MinimumControlFunctionOptions::SupportOfHeartbeatProducer, true);
+void ServerMainComponent::report_universal_terminal_generation()
+{
+	using Functionalities = isobus::ControlFunctionFunctionalities::Functionalities;
+
+	diagnosticProtocol->ControlFunctionFunctionalitiesMessageInterface.set_functionality_is_supported(Functionalities::UniversalTerminalServer, vtSettings.get_universal_terminal_generation(), true);
 }
 
 void ServerMainComponent::on_repaint_event(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
@@ -2362,8 +2347,7 @@ void ServerMainComponent::save_settings()
 
 	if (lCanSaveSettings)
 	{
-		String lFilePath = (getAppDataDir() + File::getSeparatorString() + "vt_settings.xml");
-		File settingsFile = File(lFilePath);
+		const File settingsFile = Settings::get_settings_file();
 		ValueTree settings("Settings");
 		ValueTree languageCommandSettings("LanguageCommand");
 		ValueTree compatibilitySettings("Compatibility");
