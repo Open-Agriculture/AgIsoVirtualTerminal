@@ -141,6 +141,22 @@ public:
 	/// @returns The settings, which the window may change
 	VTSettings &get_settings();
 
+	/// @brief Finds the input field the VT frames first on a data mask, when nothing has focus (ISO 11783-6 4.6.17)
+	/// @details The first enabled Input Boolean, String, Number or List in the mask's child order, searched depth
+	/// first through Containers, Object Pointers and the shown item of Output Lists. Hidden Containers, Buttons, Keys
+	/// and lists with no item are skipped.
+	/// The frame is only a hint: the working set isn't sent Select Input Object.
+	/// @param[in] workingSet The working set the mask belongs to
+	/// @param[in] maskID The data mask
+	/// @returns The input field, or NULL_OBJECT_ID if there is none or the object isn't a data mask
+	static std::uint16_t find_first_input(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, std::uint16_t maskID);
+
+	/// @brief Gets the index of the item an Output List shows, which can be past the end of the list
+	/// @param[in] list The list to read. A Number Variable reference overrides its value.
+	/// @param[in] workingSet The working set that owns the list
+	/// @returns The index of the item to show
+	static std::uint32_t get_output_list_index(const isobus::OutputList &list, const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet);
+
 	/// @brief Returns the folder that holds one folder of stored object pools per client
 	/// @returns The iso_data folder
 	const std::filesystem::path &get_iso_data_directory() const;
@@ -262,6 +278,26 @@ private:
 	/// @param[in] objectID The selected object, or NULL_OBJECT_ID to remove the focus
 	/// @param[in] openForInput True when the object has to be opened for input
 	void on_focus_object_callback(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> affectedWorkingSet, std::uint16_t objectID, bool openForInput);
+
+	/// @brief Searches an object and what it shows for the first enabled input field
+	/// @param[in] workingSet The working set the object belongs to
+	/// @param[in] objectID The object to search
+	/// @param[in,out] visited The objects already searched, so a pool that loops ends
+	/// @returns The input field, or NULL_OBJECT_ID if there is none
+	static std::uint16_t find_first_input(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, std::uint16_t objectID, std::set<std::uint16_t> &visited);
+
+	/// @brief Searches the children of an object, in order, for the first enabled input field
+	/// @param[in] workingSet The working set the object belongs to
+	/// @param[in] object The object whose children are searched
+	/// @param[in,out] visited The objects already searched
+	/// @returns The input field, or NULL_OBJECT_ID if there is none
+	static std::uint16_t find_first_child_input(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, const std::shared_ptr<isobus::VTObject> &object, std::set<std::uint16_t> &visited);
+
+	/// @brief Checks if an Input List has an item to pick, as a NULL item is not listed
+	/// @param[in] workingSet The working set the list belongs to
+	/// @param[in] list The Input List
+	/// @returns true if an item is not NULL, otherwise false
+	static bool has_selectable_item(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, const std::shared_ptr<isobus::VTObject> &list);
 
 	/// @brief Checks if the window has an editor for an input the working set opens
 	/// @param[in] workingSet The working set that sent Select Input Object
