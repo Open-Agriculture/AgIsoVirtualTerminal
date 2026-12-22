@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- candleLight / gs_usb adapters, the IDs in CandleLightUsb.java -->
+  <usb-device vendor-id="7504" product-id="24687"/> <!-- 1D50:606F candleLight, CANable, FYSETC UCAN -->
+  <usb-device vendor-id="4617" product-id="8995"/> <!-- 1209:2323 candleLight (pid.codes) -->
+  <usb-device vendor-id="7378" product-id="24687"/> <!-- 1CD2:606F CES CANext FD -->
+  <usb-device vendor-id="5840" product-id="4280"/> <!-- 16D0:10B8 ABE CANdebugger FD -->
+  <usb-device vendor-id="5840" product-id="3888"/> <!-- 16D0:0F30 Xylanta SAINT3 -->
+  <usb-device vendor-id="4617" product-id="51713"/> <!-- 1209:CA01 CANnectivity -->
+</resources>

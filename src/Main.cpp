@@ -14,6 +14,9 @@
 #if JUCE_ANDROID
 #include "PhoneLayoutComponent.hpp"
 #endif
+#ifdef ISOBUS_ANDROIDCANDLELIGHT_AVAILABLE
+#include "AndroidCandleLightDriver.hpp"
+#endif
 
 AgISOVirtualTerminalApplication::MainWindow::MainWindow(juce::String name,
                                                         ASCIILogFile &canLog,
@@ -58,6 +61,9 @@ AgISOVirtualTerminalApplication::MainWindow::MainWindow(juce::String name,
 #endif
 #ifdef ISOBUS_AX141150_AVAILABLE
 	canDrivers.push_back(std::make_shared<AX141150Driver>("")); // Given its port when an adapter is picked
+#endif
+#ifdef ISOBUS_ANDROIDCANDLELIGHT_AVAILABLE
+	canDrivers.push_back(std::make_shared<AndroidCandleLightDriver>());
 #endif
 
 	jassert(!canDrivers.empty()); // You need some kind of CAN interface to run this program!

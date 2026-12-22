@@ -104,6 +104,7 @@
     "No active DTCs": "No active DTCs",
     "No adapters listed for this driver. Check the cable and that the vendor's driver is installed, then press Refresh. This build supports: {drivers}.": "No adapters listed for this driver. Check the cable and that the vendor's driver is installed, then press Refresh. This build supports: {drivers}.",
     "No paired Bluetooth devices found. Pair the AX141150 in the Android Bluetooth settings and allow this app to use nearby devices, then press Refresh.": "No paired Bluetooth devices found. Pair the AX141150 in the Android Bluetooth settings and allow this app to use nearby devices, then press Refresh.",
+    "No {adapter} adapter, or no permission to use it yet. Allow it when asked, or plug it in again to be asked again.": "No {adapter} adapter, or no permission to use it yet. Allow it when asked, or plug it in again to be asked again.",
     "Not Now": "Not Now",
     "Number of Physical Soft Key columns (min 1)": "Number of Physical Soft Key columns (min 1)",
     "Number of Physical Soft Key rows (min 1)": "Number of Physical Soft Key rows (min 1)",

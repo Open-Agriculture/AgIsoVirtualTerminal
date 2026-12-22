@@ -69,6 +69,7 @@ The application checks GitHub for newer releases on launch, so you'll know when 
    - Windows: PEAK PCAN-USB, InnoMaker USB2CAN, TouCAN, SysTec, candleLight / gs_usb, Kvaser (needs the [Kvaser driver](https://www.kvaser.com/download/), which installs CANlib), and CSS Electronics [CANsub](https://www.csselectronics.com/products/can-fd-usb-interface-ethernet-cansub-2) (USB or Ethernet)
    - Linux: any SocketCAN interface
    - macOS: PEAK PCAN-USB, which needs the PCBUSB library (see [Troubleshooting](#troubleshooting))
+   - Android: a candleLight / gs_usb adapter over USB, and the Axiomatic AX141150 over Bluetooth. The adapter needs candleLight firmware; ones that come with slcan, like the CANable 2.0, aren't found. A USB-C adapter connects with a USB-C cable; to charge the phone meanwhile, use a USB-C OTG adapter that passes charging through. Plugging the adapter in opens the VT; pick it with "Always", and from then on it opens without asking and gets the USB permission with it.
    - All of them: a Proemion CANlink, reached over WiFi
 2. Pick your driver in "Configure > Configure CAN Hardware". On Windows, for PEAK PCAN, candleLight, Kvaser and CANsub, also pick the adapter from the list (Refresh lists one plugged in later). The VT finds that adapter again at every Start, and stays stopped with an alert when it isn't connected. Kvaser also lists its virtual channels, for testing without hardware. With no adapter picked, the VT opens the first Kvaser device, or the first CANsub channel, it finds. On Linux, pick the interface there, shown with its driver like `can0 (mcp251x)`. A USB adapter is found again at Start even when it comes back as another interface, like `can1` as `can3`. The VT doesn't bring the interface up, so do that first, for example with `sudo ip link set can0 up type can bitrate 250000`. For a Proemion CANlink, enter its IP address there, with `:port` if it isn't the default 30000.
 3. Start the VT with "Control > Start/Stop". Tick "Control > Auto-Start VT on launch" to have it start by itself next time.
@@ -170,7 +171,7 @@ The program ends up under `build/AgISOVirtualTerminal_artefacts/`.
 
 ### Building for Android
 
-Android support is experimental. The app runs on 64-bit ARM devices with Android 7 or newer, and connects to the CAN bus through a Proemion CANlink over Wi-Fi. Enter its address in "Configure > Configure CAN Hardware".
+Android support is experimental. The app runs on 64-bit ARM devices with Android 7 or newer, and connects to the CAN bus through a Proemion CANlink over Wi-Fi, a candleLight adapter over USB or an Axiomatic AX141150 over Bluetooth. Pick it in "Configure > Configure CAN Hardware".
 
 You'll need JDK 17 and the Android SDK with its CMake 3.31.6 package. Set `JAVA_HOME` and `ANDROID_HOME` to them, then run:
 
