@@ -3,10 +3,17 @@
 ** @author     Gunics Balazs
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
-#define JUCE_CORE_INCLUDE_JNI_HELPERS 1
 #include "AndroidCandleLightDriver.hpp"
 
 #include "JuceHeader.h"
+
+// JUCE looks these up on the Java main thread at startup, as other native threads can't find the app's classes
+#define JNI_CLASS_MEMBERS(METHOD, STATICMETHOD, FIELD, STATICFIELD, CALLBACK) \
+	STATICMETHOD(open, "open", "(Landroid/content/Context;)I")                  \
+	STATICMETHOD(close, "close", "()V")
+
+DECLARE_JNI_CLASS(CandleLightUsb, "org/openagriculture/agisovt/CandleLightUsb")
+#undef JNI_CLASS_MEMBERS
 
 AndroidCandleLightDriver::~AndroidCandleLightDriver()
 {
@@ -29,7 +36,7 @@ void AndroidCandleLightDriver::close()
 	{
 		adapter->close();
 		adapter.reset();
-		call_usb_helper("close", "()I");
+		juce::getEnv()->CallStaticVoidMethod(CandleLightUsb, CandleLightUsb.close);
 	}
 }
 
@@ -38,10 +45,10 @@ void AndroidCandleLightDriver::open()
 	close();
 	lastError.clear();
 
-	const int fileDescriptor = call_usb_helper("open", "(Landroid/content/Context;)I");
+	const int fileDescriptor = juce::getEnv()->CallStaticIntMethod(CandleLightUsb, CandleLightUsb.open, juce::getAppContext().get());
 	if (fileDescriptor < 0)
 	{
-		lastError = TRANS("No {adapter} adapter, or its USB permission is pending. Allow it, then start again.").replace("{adapter}", "candleLight").toStdString();
+		lastError = TRANS("No {adapter} adapter, or no permission to use it yet. Allow it when asked, or plug it in again to be asked again.").replace("{adapter}", "candleLight").toStdString();
 		return;
 	}
 
@@ -67,33 +74,4 @@ bool AndroidCandleLightDriver::write_frame(const isobus::CANMessageFrame &canFra
 std::string AndroidCandleLightDriver::get_last_error() const
 {
 	return (nullptr != adapter) ? adapter->get_last_error() : lastError;
-}
-
-int AndroidCandleLightDriver::call_usb_helper(const char *method, const char *signature)
-{
-	// The app's class loader, so this works from any thread
-	JNIEnv *env = juce::getEnv();
-	const auto context = juce::getAppContext();
-	const juce::LocalRef<jclass> contextClass(env->GetObjectClass(context.get()));
-	const juce::LocalRef<jobject> loader(env->CallObjectMethod(context.get(), env->GetMethodID(contextClass.get(), "getClassLoader", "()Ljava/lang/ClassLoader;")));
-	const juce::LocalRef<jclass> loaderClass(env->GetObjectClass(loader.get()));
-	const juce::LocalRef<jstring> className(env->NewStringUTF("org.openagriculture.agisovt.CandleLightUsb"));
-	const juce::LocalRef<jclass> usbClass(static_cast<jclass>(env->CallObjectMethod(loader.get(), env->GetMethodID(loaderClass.get(), "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;"), className.get())));
-
-	int result = -1;
-	if ((!env->ExceptionCheck()) && (nullptr != usbClass.get()))
-	{
-		const jmethodID methodId = env->GetStaticMethodID(usbClass.get(), method, signature);
-		const bool takesContext = (')' != signature[1]);
-		if (nullptr != methodId)
-		{
-			result = takesContext ? env->CallStaticIntMethod(usbClass.get(), methodId, context.get()) : env->CallStaticIntMethod(usbClass.get(), methodId);
-		}
-	}
-	if (env->ExceptionCheck())
-	{
-		env->ExceptionClear();
-		result = -1;
-	}
-	return result;
 }

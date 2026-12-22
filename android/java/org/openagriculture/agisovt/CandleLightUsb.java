@@ -12,10 +12,12 @@ import android.os.Build;
 /** Opens a candleLight adapter for the native CAN driver, which only gets its file descriptor. */
 public final class CandleLightUsb {
     private static final int VENDOR_ID = 0x1D50;
+    private static final int PRODUCT_ID = 0x606F;
     private static final String ACTION_PERMISSION = "org.openagriculture.agisovt.USB_PERMISSION";
 
     private static UsbDeviceConnection connection;
     private static UsbInterface claimedInterface;
+    private static int askedDeviceId = -1; // A replugged adapter gets a new ID
 
     private CandleLightUsb() {}
 
@@ -29,6 +31,10 @@ public final class CandleLightUsb {
             return -1;
         }
         if (!manager.hasPermission(device)) {
+            if (device.getDeviceId() == askedDeviceId) {
+                return -1; // Asked once per plug-in, as the VT retries every few seconds
+            }
+            askedDeviceId = device.getDeviceId();
             Intent intent = new Intent(ACTION_PERMISSION).setPackage(context.getPackageName());
             int flags = (Build.VERSION.SDK_INT >= 31) ? PendingIntent.FLAG_MUTABLE : 0;
             manager.requestPermission(device, PendingIntent.getBroadcast(context, 0, intent, flags));
@@ -50,20 +56,19 @@ public final class CandleLightUsb {
         return opened.getFileDescriptor();
     }
 
-    /** Closes the adapter, after the native driver; returns 0 so native code calls it like open(). */
-    public static synchronized int close() {
+    /** Closes the adapter, after the native driver. */
+    public static synchronized void close() {
         if (connection != null) {
             connection.releaseInterface(claimedInterface);
             connection.close();
             connection = null;
             claimedInterface = null;
         }
-        return 0;
     }
 
     private static UsbDevice findAdapter(UsbManager manager) {
         for (UsbDevice device : manager.getDeviceList().values()) {
-            if ((device.getVendorId() == VENDOR_ID) && (device.getInterfaceCount() > 0)) {
+            if ((device.getVendorId() == VENDOR_ID) && (device.getProductId() == PRODUCT_ID) && (device.getInterfaceCount() > 0)) {
                 return device;
             }
         }

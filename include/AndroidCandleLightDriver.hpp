@@ -50,12 +50,6 @@ public:
 	std::string get_last_error() const override;
 
 private:
-	/// @brief Calls a static method of the Java CandleLightUsb class
-	/// @param[in] method The method's name
-	/// @param[in] signature The method's JNI signature
-	/// @returns The method's int result, or -1 if it couldn't be called
-	static int call_usb_helper(const char *method, const char *signature);
-
 	static constexpr std::uint32_t BITRATE = 250000; ///< ISOBUS
 
 	std::unique_ptr<isobus::AndroidCandleLightPlugin> adapter; ///< Set while open
