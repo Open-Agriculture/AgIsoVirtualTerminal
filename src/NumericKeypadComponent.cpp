@@ -9,9 +9,19 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <iomanip>
+#include <sstream>
 
 const Colour NumericKeypadComponent::CONFIRM_KEY_COLOUR(0xff2e7d32);
 const Colour NumericKeypadComponent::CANCEL_KEY_COLOUR(0xffc62828);
+
+// Without decimals, String(value, 0) writes 1234567 as "1.23457e+06"
+static String to_text(double value, std::uint8_t decimals)
+{
+	std::ostringstream text;
+	text << std::setprecision(15) << value;
+	return (0 == decimals) ? String(text.str()) : String(value, static_cast<int>(decimals));
+}
 
 NumericKeypadComponent::NumericKeypadComponent(double initialValue,
                                                double minimumValue,
@@ -25,7 +35,7 @@ NumericKeypadComponent::NumericKeypadComponent(double initialValue,
   decimals(numberOfDecimals),
   separator(decimalSeparator)
 {
-	entry = String(NumberComponent::round_to_decimals(initialValue, decimals, truncate), static_cast<int>(decimals));
+	entry = to_text(NumberComponent::round_to_decimals(initialValue, decimals, truncate), decimals);
 
 	entryLabel.setJustificationType(Justification::centredRight);
 	entryLabel.setFont(Font(FontOptions(32.0f, Font::bold).withMetricsKind(TypefaceMetricsKind::legacy)));
@@ -34,8 +44,8 @@ NumericKeypadComponent::NumericKeypadComponent(double initialValue,
 	rangeLabel.setJustificationType(Justification::centredRight);
 	rangeLabel.setFont(Font(FontOptions(13.0f).withMetricsKind(TypefaceMetricsKind::legacy)));
 	rangeLabel.setText(TRANS("Range {minimum} to {maximum}")
-	                     .replace("{minimum}", String(minimum, static_cast<int>(decimals)).replaceCharacter('.', separator))
-	                     .replace("{maximum}", String(maximum, static_cast<int>(decimals)).replaceCharacter('.', separator)),
+	                     .replace("{minimum}", to_text(minimum, decimals).replaceCharacter('.', separator))
+	                     .replace("{maximum}", to_text(maximum, decimals).replaceCharacter('.', separator)),
 	                   dontSendNotification);
 	addAndMakeVisible(rangeLabel);
 
