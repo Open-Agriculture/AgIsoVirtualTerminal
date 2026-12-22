@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include "AppImages.h"
 #include "ButtonComponent.hpp"
 #include "FocusFrame.hpp"
@@ -174,7 +173,8 @@ static std::vector<std::uint16_t> get_input_list_item_ids(const isobus::InputLis
 // Drop down item IDs are the list index + 1, 0 when the value matches no item
 static int get_input_list_selected_item_id(const std::shared_ptr<isobus::InputList> &list, const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
 {
-	std::uint32_t selectedIndex = std::numeric_limits<std::uint32_t>::max();
+	// Without its variable, the list keeps the value itself
+	std::uint32_t selectedIndex = list->get_value();
 
 	if (list->get_variable_reference() != isobus::NULL_OBJECT_ID)
 	{
@@ -184,10 +184,6 @@ static int get_input_list_selected_item_id(const std::shared_ptr<isobus::InputLi
 		{
 			selectedIndex = std::static_pointer_cast<isobus::NumberVariable>(referencedVariable)->get_value();
 		}
-	}
-	else
-	{
-		selectedIndex = list->get_value();
 	}
 	return (selectedIndex < list->get_number_children()) ? static_cast<int>(selectedIndex) + 1 : 0;
 }
