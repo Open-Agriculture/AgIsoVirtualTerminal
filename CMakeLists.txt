@@ -147,7 +147,6 @@ set(AGISOVT_RENDER_SOURCES
     "src/NumericKeypadComponent.cpp"
     "src/TouchInputListMenu.cpp"
     "src/AppImages.cpp"
-    "src/StringEncodingConversions.cpp"
     "src/InputListComponent.cpp"
     "src/OutputListComponent.cpp"
     "src/FocusFrame.cpp"
