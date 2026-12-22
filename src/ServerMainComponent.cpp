@@ -2090,7 +2090,8 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 			}
 			if (!child.getProperty("HardwareID").isVoid())
 			{
-				ecuHardwareId = child.getProperty("HardwareID").toString().removeCharacters("*#");
+				// ISO 11783-12 A.13 reserves "#", but the AEF database registers IDs as "<number>#<model>"
+				ecuHardwareId = child.getProperty("HardwareID").toString().removeCharacters("*");
 			}
 		}
 		else if (Identifier("Compatibility") == child.getType())
