@@ -392,7 +392,7 @@ void DataMaskRenderAreaComponent::close_replaced_input_dialog(std::shared_ptr<is
 		openInput = openInputObject;
 	}
 
-	// A pool update ends data input only when it replaced the focused object
+	// A pool update ends data input only when it replaced the focused object (ISO 11783-6 Table 5)
 	if ((nullptr != openInput) && (openInput != workingSet->get_object_by_id(openInput->get_id())))
 	{
 		close_input_dialogs();
@@ -455,7 +455,7 @@ void DataMaskRenderAreaComponent::follow_open_input_list()
 {
 	if ((nullptr != inputListMenu) && (nullptr != inputListObject) && (nullptr != parentWorkingSet))
 	{
-		// Change List Item keeps data input open, so the drop down is built again with the new rows.
+		// Change List Item keeps data input open (ISO 11783-6 Table 5), so the drop down is built again with the new rows.
 		// A confirm or cancel already pressed still ends the input through its own callback.
 		if ((get_input_list_item_ids(*inputListObject) != inputListItemIDs) && inputListMenu->close_without_result())
 		{

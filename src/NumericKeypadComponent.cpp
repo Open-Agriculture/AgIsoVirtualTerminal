@@ -15,14 +15,6 @@
 const Colour NumericKeypadComponent::CONFIRM_KEY_COLOUR(0xff2e7d32);
 const Colour NumericKeypadComponent::CANCEL_KEY_COLOUR(0xffc62828);
 
-// Without decimals, String(value, 0) writes 1234567 as "1.23457e+06"
-static String to_text(double value, std::uint8_t decimals)
-{
-	std::ostringstream text;
-	text << std::setprecision(15) << value;
-	return (0 == decimals) ? String(text.str()) : String(value, static_cast<int>(decimals));
-}
-
 NumericKeypadComponent::NumericKeypadComponent(double initialValue,
                                                double minimumValue,
                                                double maximumValue,
@@ -107,6 +99,14 @@ TextButton *NumericKeypadComponent::add_key(const String &text, std::function<vo
 	addAndMakeVisible(key);
 	keys.add(key);
 	return key;
+}
+
+String NumericKeypadComponent::to_text(double value, std::uint8_t decimals)
+{
+	// Without decimals, String(value, 0) writes 1234567 as "1.23457e+06"
+	std::ostringstream text;
+	text << std::setprecision(15) << value;
+	return (0 == decimals) ? String(text.str()) : String(value, static_cast<int>(decimals));
 }
 
 void NumericKeypadComponent::append(juce::juce_wchar character)

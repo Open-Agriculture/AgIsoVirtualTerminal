@@ -107,7 +107,7 @@ void NumberComponent::paintNumber(Graphics &g, bool enabled)
 				zeroCount--;
 			}
 		}
-		// Not drawText, which drops glyphs that don't fit instead of clipping them
+		// Not drawText, which drops glyphs that don't fit; ISO 11783-6 4.6.19.2 clips overflow by pixel
 		GlyphArrangement glyphs;
 		glyphs.addLineOfText(numberFont, text, 0.0f, 0.0f);
 		glyphs.justifyGlyphs(0, glyphs.getNumGlyphs(), 0.0f, 0.0f, static_cast<float>(sourceNumber->get_width()), static_cast<float>(sourceNumber->get_height()), convert_justification(sourceNumber->get_horizontal_justification(), sourceNumber->get_vertical_justification()));

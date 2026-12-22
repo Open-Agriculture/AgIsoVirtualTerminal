@@ -95,6 +95,12 @@ private:
 	/// @returns A pointer to the created button
 	TextButton *add_key(const String &text, std::function<void()> action);
 
+	/// @brief Writes a value the way the entry and the range show it
+	/// @param[in] value The value to write
+	/// @param[in] decimals The number of decimals to write
+	/// @returns The text, with '.' as the decimal separator
+	static String to_text(double value, std::uint8_t decimals);
+
 	static constexpr int KEY_SIZE = 60; ///< Key size in pixels. Keeps the dialog under the 430 px JUCE allows on an 800 x 480 screen
 	static constexpr int KEY_GAP = 6; ///< Space between the keys
 	static constexpr int DISPLAY_HEIGHT = 72; ///< Height of the entry and range readout
