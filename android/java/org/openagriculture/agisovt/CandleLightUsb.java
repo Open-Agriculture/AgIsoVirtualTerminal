@@ -24,7 +24,7 @@ public final class CandleLightUsb {
 
     private static UsbDeviceConnection connection;
     private static UsbInterface claimedInterface;
-    private static int askedDeviceId = -1; // A replugged adapter gets a new ID
+    private static int askedDeviceId = -1; // Forgotten while unplugged, as Android reuses IDs
 
     private CandleLightUsb() {}
 
@@ -35,6 +35,7 @@ public final class CandleLightUsb {
         UsbDevice device = findAdapter(manager);
 
         if (device == null) {
+            askedDeviceId = -1;
             return -1;
         }
         if (!manager.hasPermission(device)) {
