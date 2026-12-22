@@ -10,10 +10,9 @@ Tick the boxes as you go and close this issue when the release is out.
 
 ## Before the release
 - [ ] Merge the open Weblate translations PR
-- [ ] `python tools/translations/extract_strings.py --check` passes on `main`
 - [ ] The AgIsoStack++ pin in `cmake/FindCAN_Stack.cmake` is the wanted commit on its `main`, not a PR branch or a fork
 - [ ] Bump `VERSION` in `CMakeLists.txt` in its own PR (the Android version is taken from it)
-- [ ] CI is green on `main`: Windows, macOS, Ubuntu, the deb checks, Android and vt-render
+- [ ] CI is green on `main`: Windows, macOS, Ubuntu, the deb checks, Android, vt-render, and the style and translation strings checks
 - [ ] Bench-test the `main` build on real hardware: the CAN adapters at hand, a few working sets, and the Android app
 
 ## Release
