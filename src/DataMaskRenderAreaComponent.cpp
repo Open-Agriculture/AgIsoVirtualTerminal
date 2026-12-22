@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include "AppImages.h"
 #include "ButtonComponent.hpp"
 #include "FocusFrame.hpp"
@@ -174,7 +173,8 @@ static std::vector<std::uint16_t> get_input_list_item_ids(const isobus::InputLis
 // Drop down item IDs are the list index + 1, 0 when the value matches no item
 static int get_input_list_selected_item_id(const std::shared_ptr<isobus::InputList> &list, const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
 {
-	std::uint32_t selectedIndex = std::numeric_limits<std::uint32_t>::max();
+	// Without its variable, the list keeps the value itself
+	std::uint32_t selectedIndex = list->get_value();
 
 	if (list->get_variable_reference() != isobus::NULL_OBJECT_ID)
 	{
@@ -184,10 +184,6 @@ static int get_input_list_selected_item_id(const std::shared_ptr<isobus::InputLi
 		{
 			selectedIndex = std::static_pointer_cast<isobus::NumberVariable>(referencedVariable)->get_value();
 		}
-	}
-	else
-	{
-		selectedIndex = list->get_value();
 	}
 	return (selectedIndex < list->get_number_children()) ? static_cast<int>(selectedIndex) + 1 : 0;
 }
@@ -540,7 +536,8 @@ void DataMaskRenderAreaComponent::end_input_list(const std::shared_ptr<isobus::I
 		}
 	}
 
-	if ((1 == result) && !closedByVT && (0 != selectedId) && ((isobus::NULL_OBJECT_ID == list->get_variable_reference()) || (nullptr != variable)))
+	// Without its variable, the list keeps the value itself, like an Input Number does
+	if ((1 == result) && !closedByVT && (0 != selectedId))
 	{
 		const std::uint32_t oldValue = (nullptr != variable) ? variable->get_value() : list->get_value();
 		const std::uint32_t newValue = static_cast<std::uint32_t>(selectedId - 1);
@@ -647,7 +644,6 @@ void DataMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 
 	if (nullptr != parentWorkingSet)
 	{
-		// Do a top down search to see if they clicked on some interactable object
 		auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(parentWorkingSet->get_working_set_object());
 
 		if (nullptr != workingSetObject)
@@ -734,7 +730,6 @@ void DataMaskRenderAreaComponent::mouseDrag(const MouseEvent &event)
 	}
 }
 
-// Used to calculate button release events
 void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 {
 	const auto releasedButtonID = pressedButtonID;
@@ -743,7 +738,6 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 
 	if ((!pressCancelled) && (nullptr != parentWorkingSet))
 	{
-		// Do a top down search to see if they clicked on some interactable object
 		auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(parentWorkingSet->get_working_set_object());
 
 		if (nullptr != workingSetObject)
@@ -916,13 +910,12 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 					}
 				}
 
-				// A keypad rather than a slider, because an exact value cannot be hit by
-				// dragging a finger, especially over the ranges an input number can have
 				const double scale = NumberComponent::get_decimal_scale(clickedNumber->get_scale());
 				inputNumberKeypad.reset(new NumericKeypadComponent((static_cast<double>(currentRawValue) + clickedNumber->get_offset()) * scale,
 				                                                   (static_cast<double>(clickedNumber->get_minimum_value()) + clickedNumber->get_offset()) * scale,
 				                                                   (static_cast<double>(clickedNumber->get_maximum_value()) + clickedNumber->get_offset()) * scale,
 				                                                   clickedNumber->get_number_of_decimals(),
+				                                                   clickedNumber->get_option(isobus::NumberVTObject::Options::Truncate),
 				                                                   (isobus::LanguageCommandInterface::DecimalSymbols::Comma == ownerServer.get_language_command_interface().get_commanded_decimal_symbol()) ? ',' : '.'));
 
 				inputNumberListener.set_target(clickedNumber);
@@ -939,10 +932,7 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 					std::uint16_t varNumID = 0xFFFF;
 					if ((1 == result) && !closedByVT)
 					{
-						// Back from what the operator sees to what the object stores.
-						// Rounded rather than truncated, and clamped, so the value can
-						// never land outside what the object said it accepts. Skipped if nothing
-						// was typed, or the keypad's rounding to the object's decimals is written back.
+						// Skipped if nothing was typed, or the keypad's rounding to the object's decimals would be written back
 						if ((nullptr != inputNumberKeypad) && inputNumberKeypad->is_edited() && (0 != clickedNumber->get_scale()))
 						{
 							const double rawValue = (inputNumberKeypad->get_value() / NumberComponent::get_decimal_scale(clickedNumber->get_scale())) - clickedNumber->get_offset();
@@ -1054,17 +1044,16 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 					}
 				}
 
-				std::shared_ptr<isobus::InputAttributes> inputAttributes;
 				auto attributes = clickedString->get_object_by_id(clickedString->get_input_attributes(), parentWorkingSet->get_object_tree());
-
-				if ((nullptr != attributes) && (isobus::VirtualTerminalObjectType::InputAttributes == attributes->get_object_type()))
-				{
-					inputAttributes = std::static_pointer_cast<isobus::InputAttributes>(attributes);
-				}
+				auto font = clickedString->get_object_by_id(clickedString->get_font_attributes(), parentWorkingSet->get_object_tree());
+				const bool hasFont = (nullptr != font) && (isobus::VirtualTerminalObjectType::FontAttributes == font->get_object_type());
+				const SourceEncoding encoding = hasFont ? StringDrawingComponent::get_encoding(std::static_pointer_cast<isobus::FontAttributes>(font)->get_type()) : SourceEncoding::ISO8859_1;
 
 				// Without the padding, so there is room to type. It is added back on OK.
-				const String currentValue = hasStringVariable ? stringVariable->get_value() : clickedString->get_value();
-				auto filter = new InputStringFilter(currentValue.length(), inputAttributes);
+				const std::string rawValue = hasStringVariable ? stringVariable->get_value() : clickedString->get_value();
+				const bool isWideString = (rawValue.size() >= 2) && (0xFF == static_cast<std::uint8_t>(rawValue[0])) && (0xFE == static_cast<std::uint8_t>(rawValue[1]));
+				const String currentValue = rawValue;
+				auto filter = new InputStringFilter(currentValue.length(), attributes, isWideString, encoding);
 				inputStringModal.reset(new AlertWindow(TRANS("Input String"), TRANS("Enter a value for this input string, then press OK.") + "\n" + filter->get_description(), MessageBoxIconType::QuestionIcon));
 				inputStringModal->addTextEditor("Input String", currentValue.trimEnd());
 				inputStringModal->getTextEditor("Input String")->setInputFilter(filter, true);

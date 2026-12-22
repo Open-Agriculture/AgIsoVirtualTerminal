@@ -10,6 +10,7 @@
   <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
   <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
   <uses-feature android:name="android.hardware.bluetooth" android:required="false"/>
+  <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
   <application android:label="AgISOVirtualTerminal" android:icon="@drawable/ic_launcher" android:name="com.rmsl.juce.JuceApp" android:hardwareAccelerated="false">
     <activity android:name=".VTActivity" android:exported="true" android:launchMode="singleTask"
               android:hardwareAccelerated="true"
@@ -18,6 +19,10 @@
         <action android:name="android.intent.action.MAIN"/>
         <category android:name="android.intent.category.LAUNCHER"/>
       </intent-filter>
+      <intent-filter>
+        <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"/>
+      </intent-filter>
+      <meta-data android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" android:resource="@xml/device_filter"/>
     </activity>
     <service android:name=".VTService" android:exported="false" android:foregroundServiceType="connectedDevice"/>
   </application>
