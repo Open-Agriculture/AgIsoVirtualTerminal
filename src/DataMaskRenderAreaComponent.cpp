@@ -15,7 +15,6 @@
 #include "InputStringFilter.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
 #include "NumberComponent.hpp"
-#include "OutputListComponent.hpp"
 #include "StringDrawingComponent.hpp"
 #include "TouchInputListMenu.hpp"
 #include "VTCore.hpp"
@@ -297,6 +296,14 @@ void DataMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobus::
 		}
 	}
 	const bool maskChanged = maskReplaced || (previousWorkingSet != parentWorkingSet) || (previousActiveMaskID != activeMaskID);
+
+	// Found again on every rebuild, as a command can disable or hide the field
+	if (maskChanged)
+	{
+		firstInputDismissed = false;
+	}
+	const bool frameFirstInput = ownerServer.get_settings().frameFirstInput && !firstInputDismissed && (nullptr != parentWorkingSet);
+	firstInputID = frameFirstInput ? VTCore::find_first_input(parentWorkingSet, activeMaskID) : isobus::NULL_OBJECT_ID;
 
 	// Every repaint comes through here, so only a new mask or working set ends the edit
 	if (maskChanged)
@@ -622,7 +629,15 @@ void DataMaskRenderAreaComponent::paintOverChildren(Graphics &g)
 	{
 		auto activeMask = parentWorkingSet->get_object_by_id(activeMaskID);
 		auto vtColour = parentWorkingSet->get_colour((nullptr != activeMask) ? activeMask->get_background_color() : 0);
-		FocusFrame::paint(g, *this, parentWorkingSet->get_object_focus(), Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
+		const std::uint16_t focus = parentWorkingSet->get_object_focus();
+
+		// Any real focus, from a tap or the working set, ends the first input's frame on this mask
+		if (isobus::NULL_OBJECT_ID != focus)
+		{
+			firstInputDismissed = true;
+			firstInputID = isobus::NULL_OBJECT_ID;
+		}
+		FocusFrame::paint(g, *this, (isobus::NULL_OBJECT_ID != focus) ? focus : firstInputID, Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
 	}
 }
 
@@ -1225,7 +1240,7 @@ std::shared_ptr<isobus::VTObject> DataMaskRenderAreaComponent::getClickedChildRe
 
 			// The other items of an Output List aren't on screen, so they can't be pressed
 			if ((isobus::VirtualTerminalObjectType::OutputList == type) &&
-			    (i != OutputListComponent::get_selected_index(*std::static_pointer_cast<isobus::OutputList>(object), parentWorkingSet)))
+			    (i != VTCore::get_output_list_index(*std::static_pointer_cast<isobus::OutputList>(object), parentWorkingSet)))
 			{
 				continue;
 			}

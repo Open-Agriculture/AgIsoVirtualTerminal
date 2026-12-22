@@ -7,6 +7,9 @@
 
 #include "Main.hpp"
 #include "Settings.hpp"
+#ifdef ISOBUS_AX141150_AVAILABLE
+#include "AX141150Driver.hpp"
+#endif
 
 #if JUCE_ANDROID
 #include "PhoneLayoutComponent.hpp"
@@ -53,6 +56,9 @@ AgISOVirtualTerminalApplication::MainWindow::MainWindow(juce::String name,
 #ifdef ISOBUS_PROEMIONCANLINK_AVAILABLE
 	canDrivers.push_back(std::make_shared<isobus::ProemionCANLinkInterface>("")); // Its address is set in Configure CAN Hardware
 #endif
+#ifdef ISOBUS_AX141150_AVAILABLE
+	canDrivers.push_back(std::make_shared<AX141150Driver>("")); // Given its port when an adapter is picked
+#endif
 
 	jassert(!canDrivers.empty()); // You need some kind of CAN interface to run this program!
 	isobus::CANHardwareInterface::set_number_of_can_channels(1);
@@ -78,24 +84,22 @@ AgISOVirtualTerminalApplication::MainWindow::MainWindow(juce::String name,
 #endif
 		}
 	}
-	else
-	{
-		if (0 == vtNumberCmdLineArg)
-		{
-			// no command line argument provided -> use the saved setting
-			serverNAME.set_function_instance(settings.vt_number() - 1);
-			vtNumber = settings.vt_number();
-		}
-	}
 
-	if (0 != vtNumberCmdLineArg)
+	// Without --vt-number, the saved number, which is 1 on the first launch
+	if (0 == vtNumberCmdLineArg)
 	{
-		serverNAME.set_function_instance(vtNumberCmdLineArg - 1);
+		vtNumber = settings.vt_number();
 	}
+	serverNAME.set_function_instance(vtNumber - 1);
 
 	serverNAME.set_arbitrary_address_capable(true);
 	serverNAME.set_function_code(static_cast<std::uint8_t>(isobus::NAME::Function::VirtualTerminal));
 	serverNAME.set_industry_group(2);
+	if (settings.ensure_serial_number())
+	{
+		// Left at 0 otherwise, because the NAME has to stay the same after a restart
+		serverNAME.set_identity_number(settings.identity_number());
+	}
 	serverNAME.set_manufacturer_code(1407);
 	serverInternalControlFunction = isobus::CANNetworkManager::CANNetwork.create_internal_control_function(serverNAME, 0, 0x26);
 	// JUCE 9 turned this off by default, which makes Windows treat a held touch as a right click

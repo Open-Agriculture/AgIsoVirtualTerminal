@@ -16,12 +16,16 @@
 #ifdef ISOBUS_CANSUB_AVAILABLE
 #include "isobus/hardware_integration/cansub_plugin.hpp"
 #endif
+#ifdef ISOBUS_AX141150_AVAILABLE
+#include "AX141150Driver.hpp"
+#endif
 
 #include "AckSettingsWindow.hpp"
 #include "AlarmMaskAudio.h"
 #include "IndentedToggleButton.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
 #include "Main.hpp"
+#include "Settings.hpp"
 
 #include "UILanguage.hpp"
 
@@ -93,12 +97,6 @@ ServerMainComponent::ServerMainComponent(
 	timeServingInterface = std::make_unique<isobus::TimeDateInterface>(serverControlFunction, timerCallback);
 	timeServingInterface->initialize();
 
-	const bool isNewSerialNumber = ecuSerialNumber.isEmpty();
-	if (isNewSerialNumber)
-	{
-		ecuSerialNumber = Uuid().toString().toUpperCase();
-	}
-
 	diagnosticProtocol = std::make_unique<isobus::DiagnosticProtocol>(serverControlFunction);
 	configure_diagnostic_protocol();
 	diagnosticProtocol->initialize();
@@ -153,11 +151,6 @@ ServerMainComponent::ServerMainComponent(
 		check_for_update(false);
 	}
 
-	if (isNewSerialNumber)
-	{
-		save_settings();
-	}
-
 	// Last, because the CAN threads call into this object as soon as they run
 	if (autostart)
 	{
@@ -169,6 +162,7 @@ ServerMainComponent::ServerMainComponent(
 
 ServerMainComponent::~ServerMainComponent()
 {
+	cancel_connecting();
 	setApplicationCommandManagerToWatch(nullptr);
 }
 
@@ -345,11 +339,13 @@ void ServerMainComponent::timerCallback()
 		try_reconnect();
 	}
 
-	if ((isAdapterConnected != canAdapterConnected) || (isInterfaceRunning != canInterfaceRunning) || (isReconnecting != canReconnecting))
+	const bool isWaitingForAdapter = is_waiting_for_adapter();
+
+	if ((isAdapterConnected != canAdapterConnected) || (isInterfaceRunning != canInterfaceRunning) || (isWaitingForAdapter != canReconnecting))
 	{
 		canAdapterConnected = isAdapterConnected;
 		canInterfaceRunning = isInterfaceRunning;
-		canReconnecting = isReconnecting;
+		canReconnecting = isWaitingForAdapter;
 		repaint(getWidth() - CAN_STATUS_INDICATOR_WIDTH, 0, CAN_STATUS_INDICATOR_WIDTH, juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight());
 	}
 
@@ -516,6 +512,7 @@ void ServerMainComponent::getAllCommands(juce::Array<juce::CommandID> &allComman
 	allCommands.add(static_cast<int>(CommandIDs::RestoreOnAlarm));
 	allCommands.add(static_cast<int>(CommandIDs::FitMasksToWindow));
 	allCommands.add(static_cast<int>(CommandIDs::ScalePoolsToDataMask));
+	allCommands.add(static_cast<int>(CommandIDs::FrameFirstInput));
 	allCommands.add(static_cast<int>(CommandIDs::ConfigureCANHardware));
 }
 
@@ -585,13 +582,13 @@ void ServerMainComponent::getCommandInfo(juce::CommandID commandID, ApplicationC
 
 		case CommandIDs::ConfigureCANHardware:
 		{
-			result.setInfo(TRANS("Configure CAN Hardware"), TRANS("Selects which CAN hardware to connect to"), "Configure", (hasStartBeenCalled || isReconnecting) ? ApplicationCommandInfo::CommandFlags::isDisabled : 0);
+			result.setInfo(TRANS("Configure CAN Hardware"), TRANS("Selects which CAN hardware to connect to"), "Configure", (hasStartBeenCalled || is_waiting_for_adapter()) ? ApplicationCommandInfo::CommandFlags::isDisabled : 0);
 		}
 		break;
 
 		case CommandIDs::StartStop:
 		{
-			result.setInfo(TRANS("Start/Stop"), TRANS("Starts or stops the CAN interface"), "Control", (hasStartBeenCalled || isReconnecting) ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
+			result.setInfo(TRANS("Start/Stop"), TRANS("Starts or stops the CAN interface"), "Control", (hasStartBeenCalled || is_waiting_for_adapter()) ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
 		}
 		break;
 
@@ -640,6 +637,12 @@ void ServerMainComponent::getCommandInfo(juce::CommandID commandID, ApplicationC
 		case CommandIDs::ScalePoolsToDataMask:
 		{
 			result.setInfo(TRANS("Scale pools to data mask size"), TRANS("Scales object pools drawn for another data mask size to the configured one, which can also enlarge a pool that leaves space on purpose"), "Control", vtSettings.scalePoolsToDataMask ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
+		}
+		break;
+
+		case CommandIDs::FrameFirstInput:
+		{
+			result.setInfo(TRANS("Frame the first input field"), TRANS("Frames the first input field of a shown mask until something has focus, for pools that draw their input fields like plain text"), "Control", vtSettings.frameFirstInput ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
 		}
 		break;
 
@@ -919,7 +922,7 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 
 		case static_cast<int>(CommandIDs::StartStop):
 		{
-			if (isReconnecting)
+			if (is_waiting_for_adapter())
 			{
 				stop_reconnecting();
 			}
@@ -1016,6 +1019,16 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 		}
 		break;
 
+		case static_cast<int>(CommandIDs::FrameFirstInput):
+		{
+			vtSettings.frameFirstInput = !vtSettings.frameFirstInput;
+			screen.dataMaskRenderer.on_change_active_mask(core.get_active_working_set());
+			mCommandManager.commandStatusChanged();
+			save_settings();
+			retVal = true;
+		}
+		break;
+
 		default:
 			break;
 	}
@@ -1044,6 +1057,7 @@ PopupMenu ServerMainComponent::getMenuForIndex(int index, const juce::String &)
 #endif
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::FitMasksToWindow));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::ScalePoolsToDataMask));
+			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::FrameFirstInput));
 		}
 		break;
 
@@ -1272,6 +1286,7 @@ void ServerMainComponent::LanguageCommandConfigClosed::operator()(int result) co
 		{
 			auto version = mParent.popupMenu->getComboBoxComponent("Version")->getSelectedItemIndex() + 2;
 			mParent.vtSettings.version = get_version_from_setting(version);
+			mParent.report_universal_terminal_generation();
 			mParent.apply_soft_key_layout(mParent.vtSettings.softKeys.columnCount, mParent.vtSettings.softKeys.rowCount);
 
 			mParent.save_settings();
@@ -1466,7 +1481,7 @@ void ServerMainComponent::start_reconnecting()
 
 void ServerMainComponent::try_reconnect()
 {
-	if (!isobus::SystemTiming::time_expired_ms(reconnectAttemptTimestamp_ms, RECONNECT_INTERVAL_MS))
+	if ((nullptr != connectingDriver) || (!isobus::SystemTiming::time_expired_ms(reconnectAttemptTimestamp_ms, RECONNECT_INTERVAL_MS)))
 	{
 		return;
 	}
@@ -1478,15 +1493,9 @@ void ServerMainComponent::try_reconnect()
 	}
 	start_can_interface();
 
-	if (hasStartBeenCalled)
+	if (nullptr == connectingDriver)
 	{
-		isReconnecting = false;
-		isobus::CANStackLogger::info("The CAN adapter is back, the CAN interface restarted");
-		mCommandManager.commandStatusChanged();
-	}
-	else
-	{
-		screen.dataMaskRenderer.set_has_started(true);
+		finish_reconnect_attempt();
 	}
 }
 
@@ -1542,9 +1551,33 @@ bool ServerMainComponent::check_canlink(const std::string &address)
 
 void ServerMainComponent::stop_reconnecting()
 {
-	isobus::CANStackLogger::info("Stopped reconnecting the CAN interface");
+	isobus::CANStackLogger::info("Stopped waiting for the CAN adapter");
+	cancel_connecting();
 	isReconnecting = false;
 	screen.dataMaskRenderer.set_has_started(false);
+}
+
+bool ServerMainComponent::is_waiting_for_adapter() const
+{
+	return isReconnecting || (nullptr != connectingDriver);
+}
+
+void ServerMainComponent::finish_reconnect_attempt()
+{
+	// Counted from the end, because on desktops opening a Bluetooth converter that is off blocks this thread for longer
+	// than the interval, which would leave the app no time to react to Stop
+	reconnectAttemptTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+
+	if (hasStartBeenCalled)
+	{
+		isReconnecting = false;
+		isobus::CANStackLogger::info("The CAN adapter is back, the CAN interface restarted");
+		mCommandManager.commandStatusChanged();
+	}
+	else
+	{
+		screen.dataMaskRenderer.set_has_started(true);
+	}
 }
 
 void ServerMainComponent::show_can_alert(const String &title, const std::string &reason)
@@ -1577,6 +1610,27 @@ void ServerMainComponent::start_can_interface(bool retry)
 		return;
 	}
 
+#if JUCE_ANDROID
+	const auto bluetoothDriver = std::dynamic_pointer_cast<AX141150Driver>(isobus::CANHardwareInterface::get_assigned_can_channel_frame_handler(0));
+
+	if (nullptr != bluetoothDriver)
+	{
+		connectingDriver = bluetoothDriver;
+		screen.dataMaskRenderer.set_has_started(true); // No "press Start" hint while connecting
+		bluetoothDriver->connect([safeThis = juce::Component::SafePointer<ServerMainComponent>(this), driver = std::weak_ptr<AX141150Driver>(bluetoothDriver)]() {
+			if (nullptr != safeThis)
+			{
+				safeThis->on_can_driver_connected(driver.lock());
+			}
+		});
+		return;
+	}
+#endif
+	open_can_interface(retry);
+}
+
+void ServerMainComponent::open_can_interface(bool retry)
+{
 	// CANHardwareInterface::stop() removes every listener, so they are added again on each start
 	isobus::CANHardwareInterface::get_periodic_update_event_dispatcher().add_listener([this]() {
 		diagnosticProtocol->update();
@@ -1595,6 +1649,35 @@ void ServerMainComponent::start_can_interface(bool retry)
 	{
 		stop_can_interface_with_alert(NEEDS_TRANS("Could not start the CAN interface"));
 	}
+}
+
+#if JUCE_ANDROID
+void ServerMainComponent::on_can_driver_connected(const std::shared_ptr<isobus::CANHardwarePlugin> &driver)
+{
+	if ((nullptr == driver) || (connectingDriver != driver))
+	{
+		return;
+	}
+	connectingDriver = nullptr;
+	open_can_interface(false);
+
+	if (isReconnecting)
+	{
+		finish_reconnect_attempt();
+	}
+	mCommandManager.commandStatusChanged();
+}
+#endif
+
+void ServerMainComponent::cancel_connecting()
+{
+#if JUCE_ANDROID
+	if (nullptr != connectingDriver)
+	{
+		std::static_pointer_cast<AX141150Driver>(connectingDriver)->cancel_connect();
+		connectingDriver = nullptr;
+	}
+#endif
 }
 
 const SavedCANAdapter &ServerMainComponent::get_saved_can_adapter() const
@@ -1671,6 +1754,13 @@ void ServerMainComponent::make_driver_for_adapter(std::uint32_t driverIndex, con
 			isobus::CANStackLogger::warn("Ignoring the candleLight adapter name " + name + ", which can't be read");
 		}
 		newDriver = std::make_shared<isobus::CandleLightWindowsPlugin>(deviceIndex, 250000, channel);
+	}
+#endif
+
+#ifdef ISOBUS_AX141150_AVAILABLE
+	if (AX141150_DRIVER_INDEX == driverIndex)
+	{
+		newDriver = std::make_shared<AX141150Driver>(name);
 	}
 #endif
 
@@ -1774,6 +1864,22 @@ bool ServerMainComponent::select_saved_can_adapter(std::string &reason)
 		}
 	}
 #endif
+#ifdef ISOBUS_AX141150_AVAILABLE
+	const bool isAX141150 = (nullptr != std::dynamic_pointer_cast<isobus::AX141150Plugin>(driver));
+
+	if (isAX141150)
+	{
+		if (!hasSavedAdapter)
+		{
+			// A Bluetooth serial port can belong to any device, so none is opened by guess
+			reason = TRANS("Select an adapter").toStdString();
+			return false;
+		}
+		// Windows can give a converter that is paired again another COM port, so it is looked up again
+		devices = AX141150Driver::get_available_devices();
+		isListed = true;
+	}
+#endif
 #ifdef JUCE_WINDOWS
 	if ((!isListed) && hasSavedAdapter && (nullptr != std::dynamic_pointer_cast<isobus::PCANBasicWindowsPlugin>(driver)))
 	{
@@ -1836,6 +1942,12 @@ bool ServerMainComponent::select_saved_can_adapter(std::string &reason)
 				make_driver_for_adapter(driverIndex, match.name);
 			}
 #endif
+#ifdef ISOBUS_AX141150_AVAILABLE
+			if (isAX141150)
+			{
+				make_driver_for_adapter(driverIndex, match.name);
+			}
+#endif
 #ifdef JUCE_LINUX
 			if (nullptr != socketCANDriver)
 			{
@@ -1864,7 +1976,6 @@ bool ServerMainComponent::select_saved_can_adapter(std::string &reason)
 void ServerMainComponent::configure_diagnostic_protocol()
 {
 	using ECUIdentificationFields = isobus::DiagnosticProtocol::ECUIdentificationFields;
-	using Functionalities = isobus::ControlFunctionFunctionalities::Functionalities;
 
 	diagnosticProtocol->set_product_identification_code(ecuSerialNumber.toStdString()); // Unique together with the brand, see ISO 11783-12 A.14
 	diagnosticProtocol->set_product_identification_brand("Open-Agriculture");
@@ -1880,20 +1991,15 @@ void ServerMainComponent::configure_diagnostic_protocol()
 	diagnosticProtocol->set_ecu_id_field(ECUIdentificationFields::ManufacturerName, "Open-Agriculture");
 	diagnosticProtocol->set_ecu_id_field(ECUIdentificationFields::HardwareID, ecuHardwareId.toStdString());
 
-	// UT 1 is VT version 2, UT 2 is VT version 3 to 5, UT 3 is VT version 6
-	std::uint8_t generation = 2;
-	if (VTVersion::Version2OrOlder == vtSettings.version)
-	{
-		generation = 1;
-	}
-	else if (VTVersion::Version6 == vtSettings.version)
-	{
-		generation = 3;
-	}
+	report_universal_terminal_generation();
+	diagnosticProtocol->ControlFunctionFunctionalitiesMessageInterface.set_minimum_control_function_option_state(isobus::ControlFunctionFunctionalities::MinimumControlFunctionOptions::SupportOfHeartbeatProducer, true);
+}
 
-	auto &functionalities = diagnosticProtocol->ControlFunctionFunctionalitiesMessageInterface;
-	functionalities.set_functionality_is_supported(Functionalities::UniversalTerminalServer, generation, true);
-	functionalities.set_minimum_control_function_option_state(isobus::ControlFunctionFunctionalities::MinimumControlFunctionOptions::SupportOfHeartbeatProducer, true);
+void ServerMainComponent::report_universal_terminal_generation()
+{
+	using Functionalities = isobus::ControlFunctionFunctionalities::Functionalities;
+
+	diagnosticProtocol->ControlFunctionFunctionalitiesMessageInterface.set_functionality_is_supported(Functionalities::UniversalTerminalServer, vtSettings.get_universal_terminal_generation(), true);
 }
 
 void ServerMainComponent::on_repaint_event(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
@@ -2144,6 +2250,11 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 				vtSettings.scalePoolsToDataMask = static_cast<bool>(static_cast<int>(child.getProperty("ScalePoolsToDataMask")));
 			}
 
+			if (!child.getProperty("FrameFirstInput").isVoid())
+			{
+				vtSettings.frameFirstInput = static_cast<bool>(static_cast<int>(child.getProperty("FrameFirstInput")));
+			}
+
 			if (!child.getProperty("RestoreOnAlarm").isVoid())
 			{
 				restoreOnAlarm = static_cast<bool>(static_cast<int>(child.getProperty("RestoreOnAlarm")));
@@ -2339,8 +2450,7 @@ void ServerMainComponent::save_settings()
 
 	if (lCanSaveSettings)
 	{
-		String lFilePath = (getAppDataDir() + File::getSeparatorString() + "vt_settings.xml");
-		File settingsFile = File(lFilePath);
+		const File settingsFile = Settings::get_settings_file();
 		ValueTree settings("Settings");
 		ValueTree languageCommandSettings("LanguageCommand");
 		ValueTree compatibilitySettings("Compatibility");
@@ -2421,6 +2531,7 @@ void ServerMainComponent::save_settings()
 		}
 		controlSettings.setProperty("FitMasksToWindow", fitMasksToWindow, nullptr);
 		controlSettings.setProperty("ScalePoolsToDataMask", vtSettings.scalePoolsToDataMask, nullptr);
+		controlSettings.setProperty("FrameFirstInput", vtSettings.frameFirstInput, nullptr);
 		controlSettings.setProperty("AlarmAckKey", alarmAckKeyCode, nullptr);
 		controlSettings.setProperty("ShowAckButton", showAckButton, nullptr);
 		controlSettings.setProperty("CheckForUpdates", checkForUpdatesOnStartup, nullptr);
