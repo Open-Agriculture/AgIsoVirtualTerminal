@@ -50,10 +50,14 @@ public:
 	std::string get_last_error() const override;
 
 private:
+	/// @brief Logs the attached USB devices when they changed, to find the IDs of adapters not matched yet
+	void log_usb_devices();
+
 	static constexpr std::uint32_t BITRATE = 250000; ///< ISOBUS
 
 	std::unique_ptr<isobus::AndroidCandleLightPlugin> adapter; ///< Set while open
 	std::string lastError; ///< Why opening failed
+	std::string loggedUsbDevices; ///< Last list logged, so a retry doesn't log it again
 };
 
 #endif // ANDROID_CANDLELIGHT_DRIVER_HPP

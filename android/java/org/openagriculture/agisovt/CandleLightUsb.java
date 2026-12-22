@@ -11,8 +11,15 @@ import android.os.Build;
 
 /** Opens a candleLight adapter for the native CAN driver, which only gets its file descriptor. */
 public final class CandleLightUsb {
-    private static final int VENDOR_ID = 0x1D50;
-    private static final int PRODUCT_ID = 0x606F;
+    // Vendor and product IDs the Linux gs_usb driver takes; keep device_filter.xml the same
+    private static final int[][] ADAPTER_IDS = {
+        { 0x1D50, 0x606F }, // candleLight, CANable, FYSETC UCAN
+        { 0x1209, 0x2323 }, // candleLight (pid.codes)
+        { 0x1CD2, 0x606F }, // CES CANext FD
+        { 0x16D0, 0x10B8 }, // ABE CANdebugger FD
+        { 0x16D0, 0x0F30 }, // Xylanta SAINT3
+        { 0x1209, 0xCA01 }, // CANnectivity
+    };
     private static final String ACTION_PERMISSION = "org.openagriculture.agisovt.USB_PERMISSION";
 
     private static UsbDeviceConnection connection;
@@ -66,12 +73,37 @@ public final class CandleLightUsb {
         }
     }
 
+    /** Lists the attached USB devices as VID:PID, to find the IDs of adapters not matched yet. */
+    public static synchronized String listDevices(Context context) {
+        UsbManager manager = (UsbManager) context.getSystemService(Context.USB_SERVICE);
+        StringBuilder list = new StringBuilder();
+        for (UsbDevice device : manager.getDeviceList().values()) {
+            if (list.length() > 0) {
+                list.append(", ");
+            }
+            list.append(String.format("%04X:%04X", device.getVendorId(), device.getProductId()));
+            if (device.getProductName() != null) {
+                list.append(" (").append(device.getProductName()).append(')');
+            }
+        }
+        return list.toString();
+    }
+
     private static UsbDevice findAdapter(UsbManager manager) {
         for (UsbDevice device : manager.getDeviceList().values()) {
-            if ((device.getVendorId() == VENDOR_ID) && (device.getProductId() == PRODUCT_ID) && (device.getInterfaceCount() > 0)) {
+            if (isAdapter(device) && (device.getInterfaceCount() > 0)) {
                 return device;
             }
         }
         return null;
+    }
+
+    private static boolean isAdapter(UsbDevice device) {
+        for (int[] id : ADAPTER_IDS) {
+            if ((device.getVendorId() == id[0]) && (device.getProductId() == id[1])) {
+                return true;
+            }
+        }
+        return false;
     }
 }
