@@ -146,7 +146,7 @@
     "You can use this setting to change the version of the ISO11783-6 standard that this server will claim to support in its status messages.": "Med den här inställningen kan du ändra vilken version av standarden ISO11783-6 som servern uppger att den stöder i statusmeddelanden.",
     "Brings the VT window back to the front when an alarm mask is shown": "Flyttar fram VT-fönstret när en larmmask visas",
     "Collapse": "Fäll ihop",
-    "Hides the VT behind a small button, which brings it back when tapped": "Döljer VT bakom en liten knapp som visar fönstret igen när du trycker på den.",
+    "Hides the VT behind a small button, which brings it back when tapped": "Döljer VT bakom en liten knapp som visar fönstret igen när du trycker på den",
     "Restore on alarm": "Återställ vid larm",
     "Adapter": "Adapter",
     "First connected Kvaser device": "Första anslutna Kvaser-enheten",
