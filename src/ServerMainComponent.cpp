@@ -388,6 +388,7 @@ void ServerMainComponent::timerCallback()
 		}
 	}
 	workingSetsToRedraw.clear();
+	screen.release_lost_presses();
 	core.repeat_held_buttons();
 
 	if (core.update_object_pool_transfers())

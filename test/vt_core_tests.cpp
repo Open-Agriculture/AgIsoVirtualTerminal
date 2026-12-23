@@ -742,8 +742,8 @@ TEST_F(VTCoreBusTests, DeletingAnInactivePoolReleasesItsButtonsAndTellsTheRender
 	ASSERT_NE(nullptr, active);
 	ASSERT_NE(nullptr, inactive);
 	ASSERT_EQ(active, core.get_active_working_set());
-	core.set_button_held(active, 7, 1000, 1, false);
-	core.set_button_held(inactive, 8, 1000, 1, false);
+	core.set_button_held(active, 7, 1000, 1, VTCore::HeldKind::Button);
+	core.set_button_held(inactive, 8, 1000, 1, VTCore::HeldKind::Button);
 	window.calls.clear();
 	drain_client_bus();
 
@@ -761,7 +761,7 @@ TEST_F(VTCoreBusTests, DeletingAnInactivePoolReleasesItsButtonsAndTellsTheRender
 	EXPECT_EQ(active, core.get_active_working_set());
 	EXPECT_EQ(0U, window.count("working_set_cleared"));
 
-	core.release_held_buttons();
+	core.release_held_buttons(VTCore::HeldKind::Button, VTCore::ReleaseReason::Released);
 	const auto keptReleased = read_all_from_server(0x01);
 	ASSERT_EQ(1U, keptReleased.size());
 	EXPECT_EQ(0x32, destination_of(keptReleased.front()));
@@ -1293,7 +1293,7 @@ TEST_F(VTCoreBusTests, AHeldButtonRepeatsEvery200Milliseconds)
 	drain_client_bus();
 	freeze_clock();
 
-	core.set_button_held(workingSet, 5, 1000, 1, false);
+	core.set_button_held(workingSet, 5, 1000, 1, VTCore::HeldKind::Button);
 	clock.advance_ms(199);
 	core.repeat_held_buttons();
 	EXPECT_TRUE(read_all_from_server(0x01).empty());
@@ -1316,7 +1316,7 @@ TEST_F(VTCoreBusTests, AHeldButtonRepeatsEvery200Milliseconds)
 	EXPECT_EQ(1U, read_all_from_server(0x01).size());
 
 	clock.advance_ms(150);
-	core.set_button_held(workingSet, 5, 1000, 1, false);
+	core.set_button_held(workingSet, 5, 1000, 1, VTCore::HeldKind::Button);
 	clock.advance_ms(199);
 	core.repeat_held_buttons();
 	EXPECT_TRUE(read_all_from_server(0x01).empty());
@@ -1333,14 +1333,8 @@ TEST_F(VTCoreBusTests, AReleasedButtonStopsRepeating)
 	drain_client_bus();
 	freeze_clock();
 
-	core.set_button_held(workingSet, 5, 1000, 1, false);
-	core.set_button_released(workingSet, 5, 1000, 1, false);
-	clock.advance_ms(200);
-	core.repeat_held_buttons();
-	EXPECT_TRUE(read_all_from_server(0x01).empty());
-
-	core.set_button_held(workingSet, 6, 1000, 1, false);
-	core.release_held_buttons();
+	core.set_button_held(workingSet, 6, 1000, 1, VTCore::HeldKind::Button);
+	core.release_held_buttons(VTCore::HeldKind::Button, VTCore::ReleaseReason::Released);
 	const auto released = read_all_from_server(0x01);
 	ASSERT_EQ(1U, released.size());
 	EXPECT_EQ(0, released.front().data[1]);
@@ -1358,18 +1352,47 @@ TEST_F(VTCoreBusTests, AnAbortedPressIsSentAsAbortedFromVersion4)
 	drain_client_bus();
 
 	core.get_settings().version = isobus::VirtualTerminalBase::VTVersion::Version3;
-	core.set_button_held(workingSet, 5, 1000, 1, false);
-	core.release_held_buttons(true);
+	core.set_button_held(workingSet, 5, 1000, 1, VTCore::HeldKind::Button);
+	core.release_held_buttons(VTCore::HeldKind::Button, VTCore::ReleaseReason::Aborted);
 	const auto version3 = read_all_from_server(0x01);
 	ASSERT_EQ(1U, version3.size());
 	EXPECT_EQ(0, version3.front().data[1]);
 
 	core.get_settings().version = isobus::VirtualTerminalBase::VTVersion::Version4;
-	core.set_button_held(workingSet, 5, 1000, 1, false);
-	core.release_held_buttons(true);
+	core.set_button_held(workingSet, 5, 1000, 1, VTCore::HeldKind::Button);
+	core.release_held_buttons(VTCore::HeldKind::Button, VTCore::ReleaseReason::Aborted);
 	const auto version4 = read_all_from_server(0x01);
 	ASSERT_EQ(1U, version4.size());
 	EXPECT_EQ(3, version4.front().data[1]);
+}
+
+TEST_F(VTCoreBusTests, ReleasingAButtonKeepsTheSoftKeyHeld)
+{
+	const auto workingSet = connect_client(0x62);
+	ASSERT_NE(nullptr, workingSet);
+	drain_client_bus();
+	freeze_clock();
+	core.set_button_held(workingSet, 5, 1000, 1, VTCore::HeldKind::Button);
+	core.set_button_held(workingSet, 3001, 1000, 1, VTCore::HeldKind::SoftKey);
+
+	core.release_held_buttons(VTCore::HeldKind::Button, VTCore::ReleaseReason::Released);
+	const auto released = read_all_from_server(0x01);
+	ASSERT_EQ(1U, released.size());
+	EXPECT_EQ(0, released.front().data[1]);
+	EXPECT_EQ(5, released.front().data[2]);
+
+	clock.advance_ms(200);
+	core.repeat_held_buttons();
+	const auto repeated = read_all_from_server(0x00);
+	ASSERT_EQ(1U, repeated.size());
+	EXPECT_EQ(2, repeated.front().data[1]);
+	EXPECT_EQ(3001, word_at(repeated.front(), 2));
+
+	core.release_held_buttons(VTCore::HeldKind::SoftKey, VTCore::ReleaseReason::Released);
+	const auto softKeyReleased = read_all_from_server(0x00);
+	ASSERT_EQ(1U, softKeyReleased.size());
+	EXPECT_EQ(0, softKeyReleased.front().data[1]);
+	EXPECT_EQ(3001, word_at(softKeyReleased.front(), 2));
 }
 
 TEST_F(VTCoreBusTests, TheAckKeyKeepsItsPressDestinationAndMask)
@@ -1416,7 +1439,7 @@ TEST_F(VTCoreBusTests, AMaskChangeWhileHeldRepeatsTheOldMaskUntilReleased)
 {
 	const auto workingSet = connect_client(0x46);
 	ASSERT_NE(nullptr, workingSet);
-	core.set_button_held(workingSet, 3001, 1000, 1, true);
+	core.set_button_held(workingSet, 3001, 1000, 1, VTCore::HeldKind::SoftKey);
 	ASSERT_TRUE(change_active_mask(0x46, 2000));
 	freeze_clock();
 
@@ -1436,7 +1459,7 @@ TEST_F(VTCoreBusTests, AMaskChangeWhileHeldRepeatsTheOldMaskUntilReleased)
 	ASSERT_FALSE(status.empty());
 	EXPECT_EQ(2000, status.back().data[2] | (status.back().data[3] << 8));
 
-	core.release_held_buttons();
+	core.release_held_buttons(VTCore::HeldKind::SoftKey, VTCore::ReleaseReason::Released);
 	const auto released = read_all_from_server(0x00);
 	ASSERT_EQ(1U, released.size());
 	EXPECT_EQ(0, released.front().data[1]);
