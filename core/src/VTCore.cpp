@@ -93,12 +93,13 @@ std::uint8_t VTCore::get_supported_font_styles_bitfield() const
 	return 0xFF;
 }
 
-void VTCore::suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> /*workingSet*/,
-                                 std::uint8_t /*errorCodes*/,
+void VTCore::suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet,
+                                 std::uint8_t errorCodes,
                                  std::uint16_t /*parentIDOfFaultingObject*/,
-                                 std::uint16_t /*faultingObjectID*/,
+                                 std::uint16_t faultingObjectID,
                                  std::uint8_t /*objectPoolErrorCodes*/)
 {
+	window.show_operator_notice(workingSet, VTCoreWindow::OperatorNotice::ObjectPoolRejected, errorCodes, faultingObjectID);
 }
 
 isobus::VirtualTerminalBase::SupportedWideCharsErrorCode VTCore::get_supported_wide_chars(std::uint8_t codePlane,
@@ -211,6 +212,11 @@ bool VTCore::delete_object_pool(isobus::NAME)
 
 void VTCore::handle_unexpected_working_set_shutdown(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, UnexpectedShutdownReason)
 {
+	// Without a pool, such as after Delete Object Pool, the shutdown is expected (AEFE 084, AEFE 099)
+	if (nullptr != workingSet->get_working_set_object())
+	{
+		window.show_operator_notice(workingSet, VTCoreWindow::OperatorNotice::ConnectionLost, 0, isobus::NULL_OBJECT_ID);
+	}
 	stop_presenting_working_set(workingSet);
 }
 
@@ -589,6 +595,8 @@ bool VTCore::update_object_pool_transfers()
 
 	for (const auto &ws : managedWorkingSetList)
 	{
+		check_transfer_progress(ws);
+
 		if ((isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined != ws->get_object_pool_processing_state()) &&
 		    ws->is_object_pool_transfer_in_progress())
 		{
@@ -604,6 +612,36 @@ bool VTCore::update_object_pool_transfers()
 		}
 	}
 	return hasIopLoadInProgress;
+}
+
+void VTCore::check_transfer_progress(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
+{
+	if (isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::None != workingSet->get_object_pool_processing_state())
+	{
+		transferProgress.erase(workingSet);
+		return;
+	}
+
+	// Counts running TP and ETP sessions too, so it can fall back to 0 % when a session breaks
+	const float percentage = workingSet->iop_load_percentage();
+	if ((percentage <= 0.0f) && (0 == transferProgress.count(workingSet)))
+	{
+		return;
+	}
+
+	const auto entry = transferProgress.emplace(workingSet, TransferProgress());
+	auto &progress = entry.first->second;
+	if (entry.second || (percentage != progress.percentage))
+	{
+		progress.percentage = percentage;
+		progress.timestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+		progress.reported = false;
+	}
+	else if ((!progress.reported) && isobus::SystemTiming::time_expired_ms(progress.timestamp_ms, TRANSFER_ABORT_TIMEOUT_MS))
+	{
+		progress.reported = true;
+		window.show_operator_notice(workingSet, VTCoreWindow::OperatorNotice::ObjectPoolTransferAborted, 0, isobus::NULL_OBJECT_ID);
+	}
 }
 
 void VTCore::press_pointing_event(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::shared_ptr<isobus::VTObject> mask, std::uint16_t x, std::uint16_t y)
@@ -1157,6 +1195,7 @@ void VTCore::stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminal
 {
 	rejectedWorkingSets.erase(workingSet);
 	alarmActivationOrder.erase(workingSet);
+	transferProgress.erase(workingSet);
 	if (lastDataMaskWorkingSet == workingSet)
 	{
 		lastDataMaskWorkingSet.reset();

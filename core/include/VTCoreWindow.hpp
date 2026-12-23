@@ -28,6 +28,14 @@ public:
 		std::uint16_t imageId; ///< The saved image number, 0 when none was saved
 	};
 
+	/// @brief What the operator is told about a working set
+	enum class OperatorNotice
+	{
+		ObjectPoolRejected,
+		ObjectPoolTransferAborted,
+		ConnectionLost
+	};
+
 	virtual ~VTCoreWindow() = default;
 
 	/// @brief Asks for VTCore::update() to run soon
@@ -112,6 +120,13 @@ public:
 	/// @brief Runs the work later on the thread that owns the core, and drops it if the window or the core is gone by then
 	/// @param[in] work What to run
 	virtual void post(std::function<void()> work) = 0;
+
+	/// @brief Tells the operator that something went wrong with a working set
+	/// @param[in] workingSet The working set it happened to
+	/// @param[in] notice What happened
+	/// @param[in] errorCodes For a rejected pool, the error codes of its End of Object Pool response
+	/// @param[in] faultingObjectID For a rejected pool, the faulty object, or NULL_OBJECT_ID
+	virtual void show_operator_notice(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, OperatorNotice notice, std::uint8_t errorCodes, std::uint16_t faultingObjectID) = 0;
 };
 
 #endif // VT_CORE_WINDOW_HPP

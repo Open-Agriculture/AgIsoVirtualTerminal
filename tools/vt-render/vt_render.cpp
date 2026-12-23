@@ -150,6 +150,10 @@ public:
 	void post(std::function<void()>) override
 	{
 	}
+
+	void show_operator_notice(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>, OperatorNotice, std::uint8_t, std::uint16_t) override
+	{
+	}
 };
 
 class PoolRenderer

@@ -29,6 +29,7 @@
 #include <filesystem>
 #include <functional>
 #include <future>
+#include <map>
 #include <optional>
 #include <set>
 #include <vector>
@@ -82,6 +83,7 @@ public:
 	void stop_audio_signal() override;
 	void set_audio_signal_volume(std::uint8_t volumePercent) override;
 	void post(std::function<void()> work) override;
+	void show_operator_notice(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, OperatorNotice notice, std::uint8_t errorCodes, std::uint16_t faultingObjectID) override;
 
 	void timerCallback() override;
 	void request_update() override;
@@ -412,6 +414,7 @@ private:
 	std::unique_ptr<isobus::DiagnosticProtocol> diagnosticProtocol;
 	std::unique_ptr<TractorLanguageRequest> tractorLanguageRequest; ///< Only while no language is selected. It stays until the program ends, as the CAN threads may call into it.
 	std::unique_ptr<AlertWindow> popupMenu;
+	std::map<std::uint64_t, juce::Component::SafePointer<AlertWindow>> operatorNoticeBoxes; ///< The last notice of each working set master, by NAME
 	std::unique_ptr<ConfigureHardwareWindow> configureHardwareWindow;
 	std::unique_ptr<DiagnosticsWindow> diagnosticsWindow;
 	std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> &parentCANDrivers;
