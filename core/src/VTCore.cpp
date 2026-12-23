@@ -569,15 +569,16 @@ bool VTCore::update_object_pool_transfers()
 
 void VTCore::check_transfer_progress(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
 {
-	// The percentage counts running TP and ETP sessions too, and is 100 % once the pool is parsed
-	const float percentage = workingSet->iop_load_percentage();
-	const bool isTransferring = (isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::None == workingSet->get_object_pool_processing_state()) &&
-	  (percentage > 0.0f) &&
-	  (percentage < 100.0f);
-
-	if (!isTransferring)
+	if (isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::None != workingSet->get_object_pool_processing_state())
 	{
 		transferProgress.erase(workingSet);
+		return;
+	}
+
+	// Counts running TP and ETP sessions too, so it can fall back to 0 % when a session breaks
+	const float percentage = workingSet->iop_load_percentage();
+	if ((percentage <= 0.0f) && (0 == transferProgress.count(workingSet)))
+	{
 		return;
 	}
 

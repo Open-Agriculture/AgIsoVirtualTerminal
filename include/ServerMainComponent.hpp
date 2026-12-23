@@ -29,6 +29,7 @@
 #include <filesystem>
 #include <functional>
 #include <future>
+#include <map>
 #include <optional>
 #include <set>
 #include <vector>
@@ -409,6 +410,7 @@ private:
 	std::unique_ptr<isobus::DiagnosticProtocol> diagnosticProtocol;
 	std::unique_ptr<TractorLanguageRequest> tractorLanguageRequest; ///< Only while no language is selected. It stays until the program ends, as the CAN threads may call into it.
 	std::unique_ptr<AlertWindow> popupMenu;
+	std::map<std::uint64_t, juce::Component::SafePointer<AlertWindow>> operatorNoticeBoxes; ///< The last notice of each working set master, by NAME
 	std::unique_ptr<ConfigureHardwareWindow> configureHardwareWindow;
 	std::unique_ptr<DiagnosticsWindow> diagnosticsWindow;
 	std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> &parentCANDrivers;

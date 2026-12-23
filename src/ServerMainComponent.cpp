@@ -375,12 +375,18 @@ void ServerMainComponent::show_operator_notice(std::shared_ptr<isobus::VirtualTe
 		break;
 	}
 
-	AlertWindow::showAsync(MessageBoxOptions()
-	                         .withIconType(MessageBoxIconType::WarningIcon)
-	                         .withTitle(TRANS("Working Set"))
-	                         .withMessage(message.replace("{source}", source))
-	                         .withButton(TRANS("OK"), 1),
-	                       nullptr);
+	message = message.replace("{source}", source);
+
+	// By NAME, as a working set that connects again is a new object
+	auto &noticeBox = operatorNoticeBoxes[name.get_full_name()];
+	if ((nullptr != noticeBox) && noticeBox->isCurrentlyModal(false))
+	{
+		noticeBox->setMessage(message);
+		return;
+	}
+	noticeBox = new AlertWindow(TRANS("Working Set"), message, MessageBoxIconType::WarningIcon);
+	noticeBox->addButton(TRANS("OK"), 1, KeyPress(KeyPress::returnKey), KeyPress(KeyPress::escapeKey));
+	noticeBox->enterModalState(true, nullptr, true);
 }
 
 void ServerMainComponent::timerCallback()
