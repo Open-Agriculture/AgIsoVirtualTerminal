@@ -169,5 +169,10 @@
     "First CANsub found": "",
     "{adapter} (virtual)": "",
     "Could not connect to the Bluetooth device. Check that it is on and in range.": "",
-    "{adapter} (not connected)": ""
+    "{adapter} (not connected)": "",
+    "The object pool transfer of {source} stopped before it was complete.": "",
+    "Faulty object: {object}.": "",
+    "The connection to {source} was lost.": "",
+    "The object pool of {source} was rejected, error codes {codes}.": "",
+    "Working Set": ""
 }
