@@ -25,6 +25,20 @@ class VersionStorage;
 class VTCore : public isobus::VirtualTerminalServer
 {
 public:
+	/// @brief Which of the held presses a call is about
+	enum class HeldKind
+	{
+		SoftKey,
+		Button
+	};
+
+	/// @brief Why a held press ends
+	enum class ReleaseReason
+	{
+		Released,
+		Aborted ///< A version 4 or later VT reports it as such
+	};
+
 	/// @brief Creates the server and initializes it. Start CAN only once the window is built, as any received message can call it.
 	/// @param[in] serverControlFunction The control function the server answers as
 	/// @param[in] window The window that presents the working sets, which must outlive the core
@@ -189,20 +203,13 @@ public:
 	/// @param[in] objectID The object ID of the button or soft key
 	/// @param[in] maskObjectID The object ID of the active mask when it was pressed
 	/// @param[in] keyCode The key code of the button or soft key
-	/// @param[in] isSoftKey True if it is a soft key, false if it is a button
-	void set_button_held(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey);
+	/// @param[in] kind Whether it is a soft key or a button
+	void set_button_held(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, HeldKind kind);
 
-	/// @brief Forgets a held button, as the user let go of it. The caller sends the release itself.
-	/// @param[in] workingSet The working set the button belongs to
-	/// @param[in] objectID The object ID of the button or soft key
-	/// @param[in] maskObjectID The object ID of the active mask when it was pressed
-	/// @param[in] keyCode The key code of the button or soft key
-	/// @param[in] isSoftKey True if it is a soft key, false if it is a button
-	void set_button_released(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey);
-
-	/// @brief Sends the release of every held button and forgets them
-	/// @param[in] aborted True if the press was aborted, which a version 4 or later VT reports as such
-	void release_held_buttons(bool aborted = false);
+	/// @brief Sends the release of every held soft key, or of every held button, and forgets them
+	/// @param[in] kind The soft keys or the buttons
+	/// @param[in] reason Whether the press ended normally or was aborted
+	void release_held_buttons(HeldKind kind, ReleaseReason reason);
 
 	/// @brief Sends Still Held for each held button that was last sent 200 ms ago, once an object pool is loaded.
 	/// @details The window's timer calls this, not update(), so a wake never repeats early.
@@ -253,14 +260,14 @@ public:
 private:
 	struct HeldButtonData
 	{
-		HeldButtonData(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey);
+		HeldButtonData(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, HeldKind kind);
 		bool operator==(const HeldButtonData &other) const;
 		std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> associatedWorkingSet;
 		std::uint32_t timestamp_ms;
 		std::uint16_t buttonObjectID;
 		std::uint16_t activeMaskObjectID;
 		std::uint8_t buttonKeyCode;
-		bool isSoftKey;
+		HeldKind kind;
 	};
 
 	/// @brief Called when a client or a macro changes an active mask, defers the display change to after the command

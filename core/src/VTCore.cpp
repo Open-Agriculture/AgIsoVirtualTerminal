@@ -417,9 +417,9 @@ const std::set<std::string> &VTCore::get_loaded_names() const
 	return loadedNames;
 }
 
-void VTCore::set_button_held(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey)
+void VTCore::set_button_held(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, HeldKind kind)
 {
-	const HeldButtonData buttonData(workingSet, objectID, maskObjectID, keyCode, isSoftKey);
+	const HeldButtonData buttonData(workingSet, objectID, maskObjectID, keyCode, kind);
 	bool alreadyHeld = false;
 
 	for (auto &button : heldButtons)
@@ -437,26 +437,13 @@ void VTCore::set_button_held(std::shared_ptr<isobus::VirtualTerminalServerManage
 	}
 }
 
-void VTCore::set_button_released(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey)
+void VTCore::release_held_buttons(HeldKind kind, ReleaseReason reason)
 {
-	const HeldButtonData buttonData(workingSet, objectID, maskObjectID, keyCode, isSoftKey);
+	const auto activationCode = ((ReleaseReason::Aborted == reason) && (settings.version >= VTVersion::Version4)) ? KeyActivationCode::ButtonPressAborted : KeyActivationCode::ButtonUnlatchedOrReleased;
 
-	const auto found = std::find(heldButtons.begin(), heldButtons.end(), buttonData);
-	if (heldButtons.end() != found)
-	{
-		heldButtons.erase(found);
-	}
-}
-
-void VTCore::release_held_buttons(bool aborted)
-{
-	const auto activationCode = (aborted && (settings.version >= VTVersion::Version4)) ? KeyActivationCode::ButtonPressAborted : KeyActivationCode::ButtonUnlatchedOrReleased;
-
-	for (const auto &button : heldButtons)
-	{
-		send_held_button_activation(button, activationCode);
-	}
-	heldButtons.clear();
+	const auto releasedButtons = std::stable_partition(heldButtons.begin(), heldButtons.end(), [kind](const HeldButtonData &button) { return kind != button.kind; });
+	std::for_each(releasedButtons, heldButtons.end(), [this, activationCode](const HeldButtonData &button) { send_held_button_activation(button, activationCode); });
+	heldButtons.erase(releasedButtons, heldButtons.end());
 }
 
 void VTCore::repeat_held_buttons()
@@ -665,13 +652,13 @@ void VTCore::drop_touched_focus(std::shared_ptr<isobus::VirtualTerminalServerMan
 	touchedFocusObjectID = isobus::NULL_OBJECT_ID;
 }
 
-VTCore::HeldButtonData::HeldButtonData(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey) :
+VTCore::HeldButtonData::HeldButtonData(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, HeldKind kind) :
   associatedWorkingSet(workingSet),
   timestamp_ms(isobus::SystemTiming::get_timestamp_ms()),
   buttonObjectID(objectID),
   activeMaskObjectID(maskObjectID),
   buttonKeyCode(keyCode),
-  isSoftKey(isSoftKey)
+  kind(kind)
 {
 }
 
@@ -1162,7 +1149,7 @@ void VTCore::stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminal
 
 bool VTCore::send_held_button_activation(const HeldButtonData &button, KeyActivationCode activationCode)
 {
-	if (button.isSoftKey)
+	if (HeldKind::SoftKey == button.kind)
 	{
 		return send_soft_key_activation_message(activationCode,
 		                                        button.buttonObjectID,

@@ -18,6 +18,9 @@
 
 #include "JuceHeader.h"
 
+#include <map>
+#include <optional>
+#include <utility>
 #include <vector>
 
 class VTCore;
@@ -47,6 +50,9 @@ public:
 
 	// Used to calculate button release events
 	void mouseUp(const MouseEvent &event) override;
+
+	/// @brief Releases the held Button if its touch is gone. JUCE sends no mouseUp for a touch that ends behind a dialog.
+	void release_lost_press();
 
 	bool needsRepaint() const;
 
@@ -85,6 +91,12 @@ private:
 	};
 
 	int to_pool_coordinate(float renderedCoordinate) const;
+
+	/// @brief Returns true if a Button is held by another touch, so this one is ignored (ISO 11783-6 4.6.18)
+	bool is_held_by_other_touch(const MouseEvent &event) const;
+
+	/// @brief Releases the held Button and runs its On Key Release macro
+	void release_press();
 
 	/// @brief On Android, shows an input dialog inside the VT, as other windows don't get the keyboard there
 	/// @param[in] dialog The dialog, before it enters its modal state
@@ -134,10 +146,12 @@ private:
 	int designedMaskSize = 0;
 	std::uint16_t activeMaskID = isobus::NULL_OBJECT_ID;
 	std::uint16_t pressedButtonID = isobus::NULL_OBJECT_ID;
+	std::optional<juce::MouseInputSource> pressedTouch; ///< The touch or mouse that holds pressedButtonID
+	juce::Time pressedTime; ///< When pressedTouch went down, as JUCE reuses a lifted finger's source for the next one
 	std::uint16_t firstInputID = isobus::NULL_OBJECT_ID; ///< The input framed while nothing has focus, with frameFirstInput
 	bool firstInputDismissed = false; ///< Something had focus on this mask, so its first input isn't framed again
 	juce::Point<int> pressedButtonPoint; ///< Where the press landed, in pool coordinates
-	bool pressCancelled = false; ///< This touch's press was released early, so lifting it does nothing
+	std::map<std::pair<juce::MouseInputSource::InputSourceType, int>, std::uint16_t> touchedObjectIDs; ///< The object each touch landed on, by source type and index, as its lift only counts on that one
 	bool needToRepaintActiveArea = false;
 	bool hasStarted = false;
 
