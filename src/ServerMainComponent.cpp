@@ -1429,20 +1429,20 @@ bool ServerMainComponent::timeAndDateCallback(isobus::TimeDateInterface::TimeAnd
 	auto millis = std::chrono::duration_cast<std::chrono::milliseconds>(durationSinceEpoch).count() % 1000;
 
 	std::time_t t = std::chrono::system_clock::to_time_t(now);
-	std::tm localTime = *std::localtime(&t);
+	const std::tm utcTime = *std::gmtime(&t);
 
 	timeAndDate.milliseconds = static_cast<std::uint16_t>((millis / 250) * 250);
-	timeAndDate.seconds = static_cast<std::uint8_t>(localTime.tm_sec);
-	timeAndDate.minutes = static_cast<std::uint8_t>(localTime.tm_min);
-	timeAndDate.hours = static_cast<std::uint8_t>(localTime.tm_hour);
-	timeAndDate.quarterDays = static_cast<std::uint8_t>(localTime.tm_hour / 6);
-	timeAndDate.day = static_cast<std::uint8_t>(localTime.tm_mday);
-	timeAndDate.month = static_cast<std::uint8_t>(localTime.tm_mon + 1);
-	timeAndDate.year = static_cast<std::uint16_t>(localTime.tm_year + 1900);
+	timeAndDate.seconds = static_cast<std::uint8_t>(utcTime.tm_sec);
+	timeAndDate.minutes = static_cast<std::uint8_t>(utcTime.tm_min);
+	timeAndDate.hours = static_cast<std::uint8_t>(utcTime.tm_hour);
+	timeAndDate.quarterDays = static_cast<std::uint8_t>(utcTime.tm_hour / 6);
+	timeAndDate.day = static_cast<std::uint8_t>(utcTime.tm_mday);
+	timeAndDate.month = static_cast<std::uint8_t>(utcTime.tm_mon + 1);
+	timeAndDate.year = static_cast<std::uint16_t>(utcTime.tm_year + 1900);
 
-	std::tm utcTime = *std::gmtime(&t);
-	timeAndDate.localHourOffset = static_cast<std::int8_t>(localTime.tm_hour - utcTime.tm_hour);
-	timeAndDate.localMinuteOffset = static_cast<std::int8_t>(localTime.tm_min - utcTime.tm_min);
+	const int offsetMinutes = juce::Time(static_cast<juce::int64>(t) * 1000).getUTCOffsetSeconds() / 60;
+	timeAndDate.localHourOffset = static_cast<std::int8_t>(offsetMinutes / 60);
+	timeAndDate.localMinuteOffset = static_cast<std::int8_t>(offsetMinutes % 60);
 	return true;
 }
 
