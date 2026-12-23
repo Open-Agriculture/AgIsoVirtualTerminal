@@ -11,8 +11,28 @@
 #include "isobus/utility/system_timing.hpp"
 
 #include <algorithm>
+#include <array>
 #include <fstream>
 #include <iterator>
+
+constexpr std::uint8_t MAX_CODE_PLANE = 16;
+
+// The WideChar minimum character set of VT version 4 and later (ISO 11783-6:2018 Table K.8)
+constexpr std::array<std::array<std::uint16_t, 2>, 15> MINIMUM_WIDE_CHAR_RANGES = { { { 0x0020, 0x007E },
+	                                                                                    { 0x00A0, 0x017E },
+	                                                                                    { 0x02C6, 0x02C7 },
+	                                                                                    { 0x02C9, 0x02C9 },
+	                                                                                    { 0x02D8, 0x02DD },
+	                                                                                    { 0x037E, 0x037E },
+	                                                                                    { 0x0384, 0x038A },
+	                                                                                    { 0x038C, 0x038C },
+	                                                                                    { 0x038E, 0x03A1 },
+	                                                                                    { 0x03A3, 0x03CE },
+	                                                                                    { 0x0401, 0x040C },
+	                                                                                    { 0x040E, 0x044F },
+	                                                                                    { 0x0451, 0x045C },
+	                                                                                    { 0x045E, 0x045F },
+	                                                                                    { 0x20AC, 0x20AC } } };
 
 VTCore::VTCore(std::shared_ptr<isobus::InternalControlFunction> serverControlFunction, VTCoreWindow &window, const std::filesystem::path &appDataDirectory) :
   VirtualTerminalServer(serverControlFunction), window(window), isoDataDirectory(appDataDirectory / "iso_data"), debugIopPath(appDataDirectory / "debug.iop")
@@ -73,21 +93,49 @@ std::uint8_t VTCore::get_supported_font_styles_bitfield() const
 	return 0xFF;
 }
 
-void VTCore::suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> /*workingSet*/,
-                                 std::uint8_t /*errorCodes*/,
+void VTCore::suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet,
+                                 std::uint8_t errorCodes,
                                  std::uint16_t /*parentIDOfFaultingObject*/,
-                                 std::uint16_t /*faultingObjectID*/,
+                                 std::uint16_t faultingObjectID,
                                  std::uint8_t /*objectPoolErrorCodes*/)
 {
+	window.show_operator_notice(workingSet, VTCoreWindow::OperatorNotice::ObjectPoolRejected, errorCodes, faultingObjectID);
 }
 
-isobus::VirtualTerminalBase::SupportedWideCharsErrorCode VTCore::get_supported_wide_chars(std::uint8_t,
-                                                                                          std::uint16_t,
-                                                                                          std::uint16_t,
-                                                                                          std::uint8_t &,
-                                                                                          std::vector<std::uint8_t> &)
+isobus::VirtualTerminalBase::SupportedWideCharsErrorCode VTCore::get_supported_wide_chars(std::uint8_t codePlane,
+                                                                                          std::uint16_t firstWideCharInInquiryRange,
+                                                                                          std::uint16_t lastWideCharInInquiryRange,
+                                                                                          std::uint8_t &numberOfRanges,
+                                                                                          std::vector<std::uint8_t> &wideCharRangeArray)
 {
-	return isobus::VirtualTerminalBase::SupportedWideCharsErrorCode::AnyOtherError;
+	if (codePlane > MAX_CODE_PLANE)
+	{
+		return SupportedWideCharsErrorCode::ErrorInCodePlane;
+	}
+	if (firstWideCharInInquiryRange > lastWideCharInInquiryRange)
+	{
+		return SupportedWideCharsErrorCode::AnyOtherError;
+	}
+
+	numberOfRanges = 0;
+	// Only plane 0 has characters every VT displays
+	if (0 == codePlane)
+	{
+		for (const auto &range : MINIMUM_WIDE_CHAR_RANGES)
+		{
+			const auto first = std::max(range.front(), firstWideCharInInquiryRange);
+			const auto last = std::min(range.back(), lastWideCharInInquiryRange);
+			if (first <= last)
+			{
+				wideCharRangeArray.push_back(static_cast<std::uint8_t>(first & 0xFF));
+				wideCharRangeArray.push_back(static_cast<std::uint8_t>(first >> 8));
+				wideCharRangeArray.push_back(static_cast<std::uint8_t>(last & 0xFF));
+				wideCharRangeArray.push_back(static_cast<std::uint8_t>(last >> 8));
+				numberOfRanges++;
+			}
+		}
+	}
+	return static_cast<SupportedWideCharsErrorCode>(0);
 }
 
 std::vector<std::array<std::uint8_t, 7>> VTCore::get_versions(isobus::NAME clientNAME)
@@ -164,6 +212,11 @@ bool VTCore::delete_object_pool(isobus::NAME)
 
 void VTCore::handle_unexpected_working_set_shutdown(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, UnexpectedShutdownReason)
 {
+	// Without a pool, such as after Delete Object Pool, the shutdown is expected (AEFE 084, AEFE 099)
+	if (nullptr != workingSet->get_working_set_object())
+	{
+		window.show_operator_notice(workingSet, VTCoreWindow::OperatorNotice::ConnectionLost, 0, isobus::NULL_OBJECT_ID);
+	}
 	stop_presenting_working_set(workingSet);
 }
 
@@ -277,6 +330,50 @@ void VTCore::transferred_object_pool_parse_start(std::shared_ptr<isobus::Virtual
 	}
 }
 
+void VTCore::control_audio_signal(std::uint8_t activations,
+                                  std::uint16_t frequencyHz,
+                                  std::uint16_t onTimeMs,
+                                  std::uint16_t offTimeMs,
+                                  std::shared_ptr<isobus::ControlFunction> source)
+{
+	// The command replaces the sender's tone, and an On-time of 0 plays nothing (ISO 11783-6 F.10)
+	const auto master = get_audio_working_set_master(source);
+
+	if ((0 == activations) || (0 == onTimeMs))
+	{
+		if (master == audioSignalOwner)
+		{
+			stop_audio_signal();
+		}
+		return;
+	}
+
+	constexpr std::uint8_t DEFAULT_VOLUME_PERCENT = 100;
+	const auto volume = audioVolumes.find(master);
+
+	audioSignalOwner = master;
+	audioSignalSender = source;
+	audioSignalStart_ms = isobus::SystemTiming::get_timestamp_ms();
+	audioSignalDuration_ms = static_cast<std::uint32_t>(activations) * (static_cast<std::uint32_t>(onTimeMs) + offTimeMs);
+	window.play_audio_signal(activations, frequencyHz, onTimeMs, offTimeMs, (audioVolumes.end() != volume) ? volume->second : DEFAULT_VOLUME_PERCENT);
+}
+
+bool VTCore::get_is_audio_device_busy(std::shared_ptr<isobus::ControlFunction> source) const
+{
+	return window.is_alarm_sound_playing() || (is_audio_signal_playing() && (get_audio_working_set_master(source) != audioSignalOwner));
+}
+
+void VTCore::set_audio_volume(std::uint8_t volumePercent, std::shared_ptr<isobus::ControlFunction> source)
+{
+	const auto master = get_audio_working_set_master(source);
+
+	audioVolumes[master] = volumePercent;
+	if (is_audio_signal_playing() && (master == audioSignalOwner))
+	{
+		window.set_audio_signal_volume(volumePercent);
+	}
+}
+
 std::shared_ptr<isobus::ControlFunction> VTCore::get_client_control_function_for_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) const
 {
 	const auto found = std::find(managedWorkingSetList.begin(), managedWorkingSetList.end(), workingSet);
@@ -373,9 +470,9 @@ const std::set<std::string> &VTCore::get_loaded_names() const
 	return loadedNames;
 }
 
-void VTCore::set_button_held(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey)
+void VTCore::set_button_held(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, HeldKind kind)
 {
-	const HeldButtonData buttonData(workingSet, objectID, maskObjectID, keyCode, isSoftKey);
+	const HeldButtonData buttonData(workingSet, objectID, maskObjectID, keyCode, kind);
 	bool alreadyHeld = false;
 
 	for (auto &button : heldButtons)
@@ -393,26 +490,13 @@ void VTCore::set_button_held(std::shared_ptr<isobus::VirtualTerminalServerManage
 	}
 }
 
-void VTCore::set_button_released(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey)
+void VTCore::release_held_buttons(HeldKind kind, ReleaseReason reason)
 {
-	const HeldButtonData buttonData(workingSet, objectID, maskObjectID, keyCode, isSoftKey);
+	const auto activationCode = ((ReleaseReason::Aborted == reason) && (settings.version >= VTVersion::Version4)) ? KeyActivationCode::ButtonPressAborted : KeyActivationCode::ButtonUnlatchedOrReleased;
 
-	const auto found = std::find(heldButtons.begin(), heldButtons.end(), buttonData);
-	if (heldButtons.end() != found)
-	{
-		heldButtons.erase(found);
-	}
-}
-
-void VTCore::release_held_buttons(bool aborted)
-{
-	const auto activationCode = (aborted && (settings.version >= VTVersion::Version4)) ? KeyActivationCode::ButtonPressAborted : KeyActivationCode::ButtonUnlatchedOrReleased;
-
-	for (const auto &button : heldButtons)
-	{
-		send_held_button_activation(button, activationCode);
-	}
-	heldButtons.clear();
+	const auto releasedButtons = std::stable_partition(heldButtons.begin(), heldButtons.end(), [kind](const HeldButtonData &button) { return kind != button.kind; });
+	std::for_each(releasedButtons, heldButtons.end(), [this, activationCode](const HeldButtonData &button) { send_held_button_activation(button, activationCode); });
+	heldButtons.erase(releasedButtons, heldButtons.end());
 }
 
 void VTCore::repeat_held_buttons()
@@ -511,6 +595,8 @@ bool VTCore::update_object_pool_transfers()
 
 	for (const auto &ws : managedWorkingSetList)
 	{
+		check_transfer_progress(ws);
+
 		if ((isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined != ws->get_object_pool_processing_state()) &&
 		    ws->is_object_pool_transfer_in_progress())
 		{
@@ -526,6 +612,36 @@ bool VTCore::update_object_pool_transfers()
 		}
 	}
 	return hasIopLoadInProgress;
+}
+
+void VTCore::check_transfer_progress(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
+{
+	if (isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::None != workingSet->get_object_pool_processing_state())
+	{
+		transferProgress.erase(workingSet);
+		return;
+	}
+
+	// Counts running TP and ETP sessions too, so it can fall back to 0 % when a session breaks
+	const float percentage = workingSet->iop_load_percentage();
+	if ((percentage <= 0.0f) && (0 == transferProgress.count(workingSet)))
+	{
+		return;
+	}
+
+	const auto entry = transferProgress.emplace(workingSet, TransferProgress());
+	auto &progress = entry.first->second;
+	if (entry.second || (percentage != progress.percentage))
+	{
+		progress.percentage = percentage;
+		progress.timestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+		progress.reported = false;
+	}
+	else if ((!progress.reported) && isobus::SystemTiming::time_expired_ms(progress.timestamp_ms, TRANSFER_ABORT_TIMEOUT_MS))
+	{
+		progress.reported = true;
+		window.show_operator_notice(workingSet, VTCoreWindow::OperatorNotice::ObjectPoolTransferAborted, 0, isobus::NULL_OBJECT_ID);
+	}
 }
 
 void VTCore::press_pointing_event(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::shared_ptr<isobus::VTObject> mask, std::uint16_t x, std::uint16_t y)
@@ -621,13 +737,13 @@ void VTCore::drop_touched_focus(std::shared_ptr<isobus::VirtualTerminalServerMan
 	touchedFocusObjectID = isobus::NULL_OBJECT_ID;
 }
 
-VTCore::HeldButtonData::HeldButtonData(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey) :
+VTCore::HeldButtonData::HeldButtonData(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, HeldKind kind) :
   associatedWorkingSet(workingSet),
   timestamp_ms(isobus::SystemTiming::get_timestamp_ms()),
   buttonObjectID(objectID),
   activeMaskObjectID(maskObjectID),
   buttonKeyCode(keyCode),
-  isSoftKey(isSoftKey)
+  kind(kind)
 {
 }
 
@@ -1035,12 +1151,39 @@ void VTCore::update_alarm_sound()
 	{
 		soundedAlarmMask = displayedAlarmMask;
 
+		const auto signal = (nullptr != soundedAlarmMask) ? std::static_pointer_cast<isobus::AlarmMask>(soundedAlarmMask)->get_signal_priority() : isobus::AlarmMask::AcousticSignal::None;
+
 		if (nullptr != soundedAlarmMask)
 		{
 			window.on_alarm_shown();
 		}
-		window.set_alarm_sound((nullptr != soundedAlarmMask) ? std::static_pointer_cast<isobus::AlarmMask>(soundedAlarmMask)->get_signal_priority() : isobus::AlarmMask::AcousticSignal::None);
+
+		// Only one sound plays at a time, so an audible alarm ends the tone (ISO 11783-6 4.6.14)
+		if ((isobus::AlarmMask::AcousticSignal::None != signal) && is_audio_signal_playing())
+		{
+			send_control_audio_signal_termination(audioSignalSender);
+			stop_audio_signal();
+		}
+		window.set_alarm_sound(signal);
 	}
+}
+
+bool VTCore::is_audio_signal_playing() const
+{
+	return (nullptr != audioSignalOwner) && !isobus::SystemTiming::time_expired_ms(audioSignalStart_ms, audioSignalDuration_ms);
+}
+
+std::shared_ptr<isobus::ControlFunction> VTCore::get_audio_working_set_master(const std::shared_ptr<isobus::ControlFunction> &source) const
+{
+	const auto master = get_working_set_master_of_member(source);
+	return (nullptr != master) ? master : source;
+}
+
+void VTCore::stop_audio_signal()
+{
+	audioSignalOwner.reset();
+	audioSignalSender.reset();
+	window.stop_audio_signal();
 }
 
 void VTCore::report_status()
@@ -1052,6 +1195,7 @@ void VTCore::stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminal
 {
 	rejectedWorkingSets.erase(workingSet);
 	alarmActivationOrder.erase(workingSet);
+	transferProgress.erase(workingSet);
 	if (lastDataMaskWorkingSet == workingSet)
 	{
 		lastDataMaskWorkingSet.reset();
@@ -1064,6 +1208,11 @@ void VTCore::stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminal
 		pointingWorkingSet.reset();
 		pointingMask.reset();
 	}
+	if (workingSet->get_control_function() == audioSignalOwner)
+	{
+		stop_audio_signal();
+	}
+	audioVolumes.erase(workingSet->get_control_function());
 	window.on_working_set_disconnect(workingSet);
 
 	// The stack already cleared activeWorkingSet if this one was active
@@ -1086,7 +1235,7 @@ void VTCore::stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminal
 
 bool VTCore::send_held_button_activation(const HeldButtonData &button, KeyActivationCode activationCode)
 {
-	if (button.isSoftKey)
+	if (HeldKind::SoftKey == button.kind)
 	{
 		return send_soft_key_activation_message(activationCode,
 		                                        button.buttonObjectID,

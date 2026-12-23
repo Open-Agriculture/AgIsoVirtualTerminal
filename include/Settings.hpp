@@ -32,6 +32,17 @@ public:
 	/// @returns The lowest 21 bits of the serial number
 	std::uint32_t identity_number() const;
 
+	/// @brief Returns the address to claim first, the last claimed one if the NAME is unchanged
+	/// @param[in] name The VT's full NAME
+	/// @returns The preferred address
+	std::uint8_t preferred_address(std::uint64_t name) const;
+
+	/// @brief Saves the claimed address and leaves the other saved settings alone
+	/// @param[in] address The claimed address
+	/// @param[in] name The NAME it was claimed with, in hex
+	/// @returns true if the settings file was written
+	static bool save_claimed_address(int address, const String &name);
+
 	int vt_number() const;
 
 private:

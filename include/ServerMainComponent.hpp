@@ -11,6 +11,7 @@
 #define SERVER_MAIN_COMPONENT_HPP
 
 #include "ASCIILogFile.hpp"
+#include "AudioSignalSource.hpp"
 #include "CANAdapterMatch.hpp"
 #include "CollapsedButton.hpp"
 #include "ConfigureHardwareWindow.hpp"
@@ -28,6 +29,7 @@
 #include <filesystem>
 #include <functional>
 #include <future>
+#include <map>
 #include <optional>
 #include <set>
 #include <vector>
@@ -76,7 +78,12 @@ public:
 	void open_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID) override;
 	void set_alarm_sound(isobus::AlarmMask::AcousticSignal signal) override;
 	void on_alarm_shown() override;
+	bool is_alarm_sound_playing() const override;
+	void play_audio_signal(std::uint8_t activations, std::uint16_t frequencyHz, std::uint16_t onTimeMs, std::uint16_t offTimeMs, std::uint8_t volumePercent) override;
+	void stop_audio_signal() override;
+	void set_audio_signal_volume(std::uint8_t volumePercent) override;
 	void post(std::function<void()> work) override;
+	void show_operator_notice(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, OperatorNotice notice, std::uint8_t errorCodes, std::uint16_t faultingObjectID) override;
 
 	void timerCallback() override;
 	void request_update() override;
@@ -267,6 +274,10 @@ private:
 	/// @brief Reports the Universal Terminal generation that matches the VT version
 	void report_universal_terminal_generation();
 
+	/// @brief Saves the claimed address, so the next start claims it first
+	/// @param[in] address The claimed address
+	void remember_claimed_address(std::uint8_t address);
+
 	/// @brief Queues the working set's designator to be rebuilt, and the masks too if it is the active one
 	/// @param[in] workingSet The working set whose objects changed
 	void on_repaint_event(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet);
@@ -395,12 +406,15 @@ private:
 	AudioFormatManager alarmFormatManager;
 	std::unique_ptr<AudioFormatReaderSource> alarmSoundSource;
 	AudioTransportSource alarmTransport; ///< Detached with setSource(nullptr), because stop() sleeps until the audio thread has faded out
-	AudioSourcePlayer alarmPlayer;
+	AudioSignalSource audioSignalSource;
+	MixerAudioSource audioMixer; ///< Mixes the alarm clip and the Control Audio Signal tone
+	AudioSourcePlayer audioPlayer;
 	AudioDeviceManager mAudioDeviceManager;
 	std::unique_ptr<isobus::TimeDateInterface> timeServingInterface;
 	std::unique_ptr<isobus::DiagnosticProtocol> diagnosticProtocol;
 	std::unique_ptr<TractorLanguageRequest> tractorLanguageRequest; ///< Only while no language is selected. It stays until the program ends, as the CAN threads may call into it.
 	std::unique_ptr<AlertWindow> popupMenu;
+	std::map<std::uint64_t, juce::Component::SafePointer<AlertWindow>> operatorNoticeBoxes; ///< The last notice of each working set master, by NAME
 	std::unique_ptr<ConfigureHardwareWindow> configureHardwareWindow;
 	std::unique_ptr<DiagnosticsWindow> diagnosticsWindow;
 	std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> &parentCANDrivers;
@@ -412,6 +426,9 @@ private:
 	juce::String ecuPartNumber = "AgIsoVirtualTerminal";
 	juce::String ecuSerialNumber; ///< Unique per install, see Settings::ensure_serial_number()
 	juce::String ecuHardwareId = "Generic";
+	juce::var claimedAddress; ///< The last claimed address, void if there is none
+	juce::String claimedAddressName; ///< The NAME the address was claimed with, in hex
+	isobus::EventCallbackHandle addressClaimedListener = 0;
 	std::uint8_t vtNumber = 1; // VT number in the range of 1-32
 	std::uint8_t numberOfPoolsToRender = 0;
 	bool needToRepaint = false;
