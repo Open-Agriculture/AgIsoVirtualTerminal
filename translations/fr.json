@@ -91,5 +91,7 @@
     "Select the CAN driver to use": "Sélectionnez le pilote CAN à utiliser",
     "Select the CAN interface to use": "Sélectionnez l’interface CAN à utiliser",
     "{adapter} (several adapters match)": "{adapter} (plusieurs adaptateurs correspondent)",
-    "{adapter} (S/N {serial})": "{adapter} (n° de série {serial})"
+    "{adapter} (S/N {serial})": "{adapter} (n° de série {serial})",
+    "Show active diagnostic trouble codes from devices on the bus": "",
+    "Alarm acknowledge key: press one key...": ""
 }
