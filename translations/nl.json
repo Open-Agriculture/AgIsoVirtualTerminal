@@ -166,5 +166,10 @@
     "No Bluetooth serial port found. Pair the AX141150 with this computer, then press Refresh.": "Geen seriële bluetoothpoort gevonden. Koppel de AX141150 met deze computer en klik op Vernieuwen.",
     "No paired Bluetooth devices found. Pair the AX141150 in the Android Bluetooth settings and allow this app to use nearby devices, then press Refresh.": "Geen gekoppelde bluetoothapparaten gevonden. Koppel de AX141150 in de bluetoothinstellingen van Android en geef deze app toegang tot apparaten in de buurt. Tik daarna op Vernieuwen.",
     "Could not connect to the Bluetooth device. Check that it is on and in range.": "Kan geen verbinding maken met het bluetoothapparaat. Controleer of het is ingeschakeld en binnen bereik is.",
-    "No {adapter} adapter, or no permission to use it yet. Allow it when asked, or plug it in again to be asked again.": ""
+    "No {adapter} adapter, or no permission to use it yet. Allow it when asked, or plug it in again to be asked again.": "",
+    "The object pool transfer of {source} stopped before it was complete.": "",
+    "Faulty object: {object}.": "",
+    "The connection to {source} was lost.": "",
+    "The object pool of {source} was rejected, error codes {codes}.": "",
+    "Working Set": ""
 }

@@ -167,5 +167,10 @@
     "No paired Bluetooth devices found. Pair the AX141150 in the Android Bluetooth settings and allow this app to use nearby devices, then press Refresh.": "",
     "No Bluetooth serial port found. Pair the AX141150 with this computer, then press Refresh.": "",
     "Frame the first input field": "",
-    "Could not connect to the Bluetooth device. Check that it is on and in range.": ""
+    "Could not connect to the Bluetooth device. Check that it is on and in range.": "",
+    "The object pool transfer of {source} stopped before it was complete.": "",
+    "Faulty object: {object}.": "",
+    "The connection to {source} was lost.": "",
+    "The object pool of {source} was rejected, error codes {codes}.": "",
+    "Working Set": ""
 }

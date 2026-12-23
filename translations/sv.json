@@ -171,5 +171,10 @@
     "Frames the first input field of a shown mask until something has focus, for pools that draw their input fields like plain text": "Ramar in det första inmatningsfältet på en visad mask tills något får fokus, för objektpooler där inmatningsfälten ritas som vanlig text",
     "No Bluetooth serial port found. Pair the AX141150 with this computer, then press Refresh.": "Ingen Bluetooth-serieport hittades. Parkoppla AX141150 med datorn och tryck sedan på Uppdatera.",
     "No paired Bluetooth devices found. Pair the AX141150 in the Android Bluetooth settings and allow this app to use nearby devices, then press Refresh.": "Inga parkopplade Bluetooth-enheter hittades. Parkoppla AX141150 i Androids Bluetooth-inställningar och ge appen behörighet att använda enheter i närheten. Tryck sedan på Uppdatera.",
-    "No {adapter} adapter, or no permission to use it yet. Allow it when asked, or plug it in again to be asked again.": "Ingen {adapter}-adapter, eller så saknas ännu behörighet att använda den. Ge tillåtelse när du tillfrågas, eller anslut den på nytt för att få frågan igen."
+    "No {adapter} adapter, or no permission to use it yet. Allow it when asked, or plug it in again to be asked again.": "Ingen {adapter}-adapter, eller så saknas ännu behörighet att använda den. Ge tillåtelse när du tillfrågas, eller anslut den på nytt för att få frågan igen.",
+    "The object pool transfer of {source} stopped before it was complete.": "",
+    "Faulty object: {object}.": "",
+    "The connection to {source} was lost.": "",
+    "The object pool of {source} was rejected, error codes {codes}.": "",
+    "Working Set": ""
 }

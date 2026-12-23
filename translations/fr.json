@@ -169,5 +169,10 @@
     "Clear the entry": "",
     "Could not connect to the Bluetooth device. Check that it is on and in range.": "",
     "Choose a list item": "",
-    "Scales the data and soft key masks to fill the window": ""
+    "Scales the data and soft key masks to fill the window": "",
+    "The object pool transfer of {source} stopped before it was complete.": "",
+    "Faulty object: {object}.": "",
+    "The connection to {source} was lost.": "",
+    "The object pool of {source} was rejected, error codes {codes}.": "",
+    "Working Set": ""
 }
