@@ -25,6 +25,20 @@ class VersionStorage;
 class VTCore : public isobus::VirtualTerminalServer
 {
 public:
+	/// @brief Which of the held presses a call is about
+	enum class HeldKind
+	{
+		SoftKey,
+		Button
+	};
+
+	/// @brief Why a held press ends
+	enum class ReleaseReason
+	{
+		Released,
+		Aborted ///< A version 4 or later VT reports it as such
+	};
+
 	/// @brief Creates the server and initializes it. Start CAN only once the window is built, as any received message can call it.
 	/// @param[in] serverControlFunction The control function the server answers as
 	/// @param[in] window The window that presents the working sets, which must outlive the core
@@ -132,6 +146,19 @@ public:
 	/// @brief Saves the object pool to debug.iop before it is parsed, when the setting asks for it
 	void transferred_object_pool_parse_start(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const override;
 
+	/// @brief Plays the tone, or stops the working set's tone for 0 activations
+	void control_audio_signal(std::uint8_t activations,
+	                          std::uint16_t frequencyHz,
+	                          std::uint16_t onTimeMs,
+	                          std::uint16_t offTimeMs,
+	                          std::shared_ptr<isobus::ControlFunction> source) override;
+
+	/// @brief Busy while the alarm clip or another working set's tone plays, as only one sound plays at a time
+	bool get_is_audio_device_busy(std::shared_ptr<isobus::ControlFunction> source) const override;
+
+	/// @brief Keeps the working set's volume for its next tones, and applies it to its tone that is playing
+	void set_audio_volume(std::uint8_t volumePercent, std::shared_ptr<isobus::ControlFunction> source) override;
+
 	/// @brief Returns the control function of a managed working set
 	/// @param[in] workingSet The working set to look up
 	/// @returns The client's control function, or nullptr if the server does not manage the working set
@@ -176,20 +203,13 @@ public:
 	/// @param[in] objectID The object ID of the button or soft key
 	/// @param[in] maskObjectID The object ID of the active mask when it was pressed
 	/// @param[in] keyCode The key code of the button or soft key
-	/// @param[in] isSoftKey True if it is a soft key, false if it is a button
-	void set_button_held(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey);
+	/// @param[in] kind Whether it is a soft key or a button
+	void set_button_held(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, HeldKind kind);
 
-	/// @brief Forgets a held button, as the user let go of it. The caller sends the release itself.
-	/// @param[in] workingSet The working set the button belongs to
-	/// @param[in] objectID The object ID of the button or soft key
-	/// @param[in] maskObjectID The object ID of the active mask when it was pressed
-	/// @param[in] keyCode The key code of the button or soft key
-	/// @param[in] isSoftKey True if it is a soft key, false if it is a button
-	void set_button_released(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey);
-
-	/// @brief Sends the release of every held button and forgets them
-	/// @param[in] aborted True if the press was aborted, which a version 4 or later VT reports as such
-	void release_held_buttons(bool aborted = false);
+	/// @brief Sends the release of every held soft key, or of every held button, and forgets them
+	/// @param[in] kind The soft keys or the buttons
+	/// @param[in] reason Whether the press ended normally or was aborted
+	void release_held_buttons(HeldKind kind, ReleaseReason reason);
 
 	/// @brief Sends Still Held for each held button that was last sent 200 ms ago, once an object pool is loaded.
 	/// @details The window's timer calls this, not update(), so a wake never repeats early.
@@ -238,16 +258,30 @@ public:
 	void drop_touched_focus(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t reportedObjectID);
 
 private:
+	/// @brief How far an object pool transfer got, and when it last moved
+	struct TransferProgress
+	{
+		float percentage = 0.0f;
+		std::uint32_t timestamp_ms = 0;
+		bool reported = false; ///< The operator was told that it stopped
+	};
+
+	static constexpr std::uint32_t TRANSFER_ABORT_TIMEOUT_MS = 6000; ///< No progress for this long means the transfer stopped
+
+	/// @brief Tells the operator once when an object pool transfer makes no progress for a while
+	/// @param[in] workingSet The working set to check
+	void check_transfer_progress(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet);
+
 	struct HeldButtonData
 	{
-		HeldButtonData(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, bool isSoftKey);
+		HeldButtonData(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, HeldKind kind);
 		bool operator==(const HeldButtonData &other) const;
 		std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> associatedWorkingSet;
 		std::uint32_t timestamp_ms;
 		std::uint16_t buttonObjectID;
 		std::uint16_t activeMaskObjectID;
 		std::uint8_t buttonKeyCode;
-		bool isSoftKey;
+		HeldKind kind;
 	};
 
 	/// @brief Called when a client or a macro changes an active mask, defers the display change to after the command
@@ -321,6 +355,15 @@ private:
 	void escape_open_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
 	void update_alarm_sound();
 
+	/// @brief Returns true until the last Control Audio Signal has played all its activations
+	bool is_audio_signal_playing() const;
+
+	/// @brief Stops the tone and forgets who played it
+	void stop_audio_signal();
+
+	/// @brief Returns the master of a member's working set, as the tone and volume belong to the working set (ISO 11783-6 F.10, F.12)
+	std::shared_ptr<isobus::ControlFunction> get_audio_working_set_master(const std::shared_ptr<isobus::ControlFunction> &source) const;
+
 	/// @brief Sends VT Status now rather than at its next interval
 	void report_status();
 
@@ -360,9 +403,15 @@ private:
 	const std::filesystem::path debugIopPath;
 	std::set<std::string> loadedNames;
 	std::set<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> rejectedWorkingSets; ///< Their last object pool was rejected, so they are never selected automatically
+	std::map<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>, TransferProgress> transferProgress; ///< Running object pool transfers, to tell when one stops
 	std::map<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>, std::pair<std::uint16_t, std::uint32_t>> alarmActivationOrder; ///< Active alarm mask and activation number per working set, for priority ties
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> lastDataMaskWorkingSet;
 	std::shared_ptr<isobus::VTObject> soundedAlarmMask;
+	std::shared_ptr<isobus::ControlFunction> audioSignalOwner; ///< Master of the working set whose tone plays, or nullptr
+	std::shared_ptr<isobus::ControlFunction> audioSignalSender; ///< Sent the tone that plays, gets its termination
+	std::uint32_t audioSignalStart_ms = 0;
+	std::uint32_t audioSignalDuration_ms = 0;
+	std::map<std::shared_ptr<isobus::ControlFunction>, std::uint8_t> audioVolumes; ///< Set Audio Volume per working set, 100 % when missing
 	std::shared_ptr<isobus::ControlFunction> alarmAckKeyWs;
 	std::vector<HeldButtonData> heldButtons;
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> pointingWorkingSet; ///< Set while a Data Mask is touched

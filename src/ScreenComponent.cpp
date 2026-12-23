@@ -101,6 +101,12 @@ void ScreenComponent::on_working_set_disconnect(std::shared_ptr<isobus::VirtualT
 	softKeyMaskRenderer.on_working_set_disconnect(workingSet);
 }
 
+void ScreenComponent::release_lost_presses()
+{
+	dataMaskRenderer.release_lost_press();
+	softKeyMaskRenderer.release_lost_press();
+}
+
 void ScreenComponent::set_ack_button_visible(bool shouldBeVisible)
 {
 	if (!shouldBeVisible && ackButtonPressed)

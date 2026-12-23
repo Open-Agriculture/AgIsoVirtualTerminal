@@ -25,6 +25,7 @@
 #include "IndentedToggleButton.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
 #include "Main.hpp"
+#include "ManufacturerMap.hpp"
 #include "Settings.hpp"
 
 #include "UILanguage.hpp"
@@ -103,11 +104,14 @@ ServerMainComponent::ServerMainComponent(
 
 	core.get_on_repaint_event_dispatcher().add_listener([this](const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) { on_repaint_event(workingSet); });
 	core.get_on_focus_object_event_dispatcher().add_listener([this](const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, std::uint16_t, bool) { on_repaint_event(workingSet); });
+	addressClaimedListener = serverControlFunction->get_address_claimed_event_dispatcher().add_listener([this](const std::uint8_t &address) { post([this, address]() { remember_claimed_address(address); }); });
 
 	alarmFormatManager.registerBasicFormats();
 	mAudioDeviceManager.initialise(0, 1, nullptr, true);
-	alarmPlayer.setSource(&alarmTransport);
-	mAudioDeviceManager.addAudioCallback(&alarmPlayer);
+	audioMixer.addInputSource(&alarmTransport, false);
+	audioMixer.addInputSource(&audioSignalSource, false);
+	audioPlayer.setSource(&audioMixer);
+	mAudioDeviceManager.addAudioCallback(&audioPlayer);
 	addAndMakeVisible(screen);
 	addChildComponent(loggerViewport);
 	addChildComponent(vtNumberComponent);
@@ -162,6 +166,7 @@ ServerMainComponent::ServerMainComponent(
 
 ServerMainComponent::~ServerMainComponent()
 {
+	core.get_internal_control_function()->get_address_claimed_event_dispatcher().remove_listener(addressClaimedListener);
 	cancel_connecting();
 	setApplicationCommandManagerToWatch(nullptr);
 }
@@ -306,6 +311,26 @@ void ServerMainComponent::on_alarm_shown()
 	}
 }
 
+bool ServerMainComponent::is_alarm_sound_playing() const
+{
+	return alarmTransport.isPlaying();
+}
+
+void ServerMainComponent::play_audio_signal(std::uint8_t activations, std::uint16_t frequencyHz, std::uint16_t onTimeMs, std::uint16_t offTimeMs, std::uint8_t volumePercent)
+{
+	audioSignalSource.play(activations, frequencyHz, onTimeMs, offTimeMs, volumePercent);
+}
+
+void ServerMainComponent::stop_audio_signal()
+{
+	audioSignalSource.stop();
+}
+
+void ServerMainComponent::set_audio_signal_volume(std::uint8_t volumePercent)
+{
+	audioSignalSource.set_volume(volumePercent);
+}
+
 void ServerMainComponent::post(std::function<void()> work)
 {
 	juce::MessageManager::callAsync([safeThis = juce::Component::SafePointer<ServerMainComponent>(this), work = std::move(work)]() {
@@ -314,6 +339,56 @@ void ServerMainComponent::post(std::function<void()> work)
 			work();
 		}
 	});
+}
+
+void ServerMainComponent::show_operator_notice(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, OperatorNotice notice, std::uint8_t errorCodes, std::uint16_t faultingObjectID)
+{
+	const auto name = workingSet->get_control_function()->get_NAME();
+	String source = "#" + String(workingSet->get_control_function()->get_address());
+	if (const auto manufacturer = manufacturerMap.find(name.get_manufacturer_code()); manufacturerMap.end() != manufacturer)
+	{
+		source += " " + String(manufacturer->second);
+	}
+
+	String message;
+	switch (notice)
+	{
+		case OperatorNotice::ObjectPoolRejected:
+		{
+			message = TRANS("The object pool of {source} was rejected, error codes {codes}.").replace("{codes}", "0x" + String::toHexString(errorCodes).paddedLeft('0', 2));
+			if (isobus::NULL_OBJECT_ID != faultingObjectID)
+			{
+				message += " " + TRANS("Faulty object: {object}.").replace("{object}", String(faultingObjectID));
+			}
+		}
+		break;
+
+		case OperatorNotice::ObjectPoolTransferAborted:
+		{
+			message = TRANS("The object pool transfer of {source} stopped before it was complete.");
+		}
+		break;
+
+		case OperatorNotice::ConnectionLost:
+		default:
+		{
+			message = TRANS("The connection to {source} was lost.");
+		}
+		break;
+	}
+
+	message = message.replace("{source}", source);
+
+	// By NAME, as a working set that connects again is a new object
+	auto &noticeBox = operatorNoticeBoxes[name.get_full_name()];
+	if ((nullptr != noticeBox) && noticeBox->isCurrentlyModal(false))
+	{
+		noticeBox->setMessage(message);
+		return;
+	}
+	noticeBox = new AlertWindow(TRANS("Working Set"), message, MessageBoxIconType::WarningIcon);
+	noticeBox->addButton(TRANS("OK"), 1, KeyPress(KeyPress::returnKey), KeyPress(KeyPress::escapeKey));
+	noticeBox->enterModalState(true, nullptr, true);
 }
 
 void ServerMainComponent::timerCallback()
@@ -366,6 +441,7 @@ void ServerMainComponent::timerCallback()
 		}
 	}
 	workingSetsToRedraw.clear();
+	screen.release_lost_presses();
 	core.repeat_held_buttons();
 
 	if (core.update_object_pool_transfers())
@@ -1407,20 +1483,20 @@ bool ServerMainComponent::timeAndDateCallback(isobus::TimeDateInterface::TimeAnd
 	auto millis = std::chrono::duration_cast<std::chrono::milliseconds>(durationSinceEpoch).count() % 1000;
 
 	std::time_t t = std::chrono::system_clock::to_time_t(now);
-	std::tm localTime = *std::localtime(&t);
+	const std::tm utcTime = *std::gmtime(&t);
 
 	timeAndDate.milliseconds = static_cast<std::uint16_t>((millis / 250) * 250);
-	timeAndDate.seconds = static_cast<std::uint8_t>(localTime.tm_sec);
-	timeAndDate.minutes = static_cast<std::uint8_t>(localTime.tm_min);
-	timeAndDate.hours = static_cast<std::uint8_t>(localTime.tm_hour);
-	timeAndDate.quarterDays = static_cast<std::uint8_t>(localTime.tm_hour / 6);
-	timeAndDate.day = static_cast<std::uint8_t>(localTime.tm_mday);
-	timeAndDate.month = static_cast<std::uint8_t>(localTime.tm_mon + 1);
-	timeAndDate.year = static_cast<std::uint16_t>(localTime.tm_year + 1900);
+	timeAndDate.seconds = static_cast<std::uint8_t>(utcTime.tm_sec);
+	timeAndDate.minutes = static_cast<std::uint8_t>(utcTime.tm_min);
+	timeAndDate.hours = static_cast<std::uint8_t>(utcTime.tm_hour);
+	timeAndDate.quarterDays = static_cast<std::uint8_t>(utcTime.tm_hour / 6);
+	timeAndDate.day = static_cast<std::uint8_t>(utcTime.tm_mday);
+	timeAndDate.month = static_cast<std::uint8_t>(utcTime.tm_mon + 1);
+	timeAndDate.year = static_cast<std::uint16_t>(utcTime.tm_year + 1900);
 
-	std::tm utcTime = *std::gmtime(&t);
-	timeAndDate.localHourOffset = static_cast<std::int8_t>(localTime.tm_hour - utcTime.tm_hour);
-	timeAndDate.localMinuteOffset = static_cast<std::int8_t>(localTime.tm_min - utcTime.tm_min);
+	const int offsetMinutes = juce::Time(static_cast<juce::int64>(t) * 1000).getUTCOffsetSeconds() / 60;
+	timeAndDate.localHourOffset = static_cast<std::int8_t>(offsetMinutes / 60);
+	timeAndDate.localMinuteOffset = static_cast<std::int8_t>(offsetMinutes % 60);
 	return true;
 }
 
@@ -2002,6 +2078,19 @@ void ServerMainComponent::report_universal_terminal_generation()
 	diagnosticProtocol->ControlFunctionFunctionalitiesMessageInterface.set_functionality_is_supported(Functionalities::UniversalTerminalServer, vtSettings.get_universal_terminal_generation(), true);
 }
 
+void ServerMainComponent::remember_claimed_address(std::uint8_t address)
+{
+	const auto name = String::toHexString(static_cast<juce::int64>(core.get_internal_control_function()->get_NAME().get_full_name()));
+
+	if (claimedAddress.isVoid() || (static_cast<int>(claimedAddress) != address) || (claimedAddressName != name))
+	{
+		claimedAddress = static_cast<int>(address);
+		claimedAddressName = name;
+		// Not save_settings(), which would also save the number given with --vt-number
+		Settings::save_claimed_address(address, name);
+	}
+}
+
 void ServerMainComponent::on_repaint_event(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
 {
 	// A hidden working set's masks are rebuilt from its object tree when it is selected, so only its designator can change on screen
@@ -2090,8 +2179,11 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 			}
 			if (!child.getProperty("HardwareID").isVoid())
 			{
-				ecuHardwareId = child.getProperty("HardwareID").toString().removeCharacters("*#");
+				// ISO 11783-12 A.13 reserves "#", but the AEF database registers IDs as "<number>#<model>"
+				ecuHardwareId = child.getProperty("HardwareID").toString().removeCharacters("*");
 			}
+			claimedAddress = child.getProperty("ClaimedAddress");
+			claimedAddressName = child.getProperty("ClaimedAddressNAME").toString();
 		}
 		else if (Identifier("Compatibility") == child.getType())
 		{
@@ -2540,6 +2632,11 @@ void ServerMainComponent::save_settings()
 		identificationSettings.setProperty("PartNumber", ecuPartNumber, nullptr);
 		identificationSettings.setProperty("SerialNumber", ecuSerialNumber, nullptr);
 		identificationSettings.setProperty("HardwareID", ecuHardwareId, nullptr);
+		if (!claimedAddress.isVoid())
+		{
+			identificationSettings.setProperty("ClaimedAddress", claimedAddress, nullptr);
+			identificationSettings.setProperty("ClaimedAddressNAME", claimedAddressName, nullptr);
+		}
 		if (languageSelected)
 		{
 			settings.appendChild(languageCommandSettings, nullptr);

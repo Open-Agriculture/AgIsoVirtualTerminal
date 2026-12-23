@@ -9,6 +9,7 @@
 #ifndef STRING_ENCODING_CONVERSIONS_HPP
 #define STRING_ENCODING_CONVERSIONS_HPP
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -30,5 +31,14 @@ void convert_string_to_utf_8(SourceEncoding encoding, const std::string &input, 
 /// @param[out] output The byte, if the encoding has the character
 /// @returns true if the encoding has the character, otherwise false
 bool encode_character(SourceEncoding encoding, std::uint32_t codePoint, std::uint8_t &output);
+
+/// @brief Encodes text as the value of a string object
+/// @param[in] text The text in UTF-16. A character an 8-bit encoding doesn't have is left out.
+/// @param[in] encoding The encoding of an 8-bit value
+/// @param[in] isWideString True for a WideString, which starts with its byte order mark
+/// @param[in] length The object's length in bytes. A shorter value is padded with spaces, and a longer one is cut
+/// after the last whole character that fits.
+/// @returns The value
+std::string encode_string(const std::u16string &text, SourceEncoding encoding, bool isWideString, std::size_t length);
 
 #endif // STRING_ENCODING_CONVERSIONS_HPP

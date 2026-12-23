@@ -240,6 +240,25 @@ int DataMaskRenderAreaComponent::to_pool_coordinate(float renderedCoordinate) co
 	return static_cast<int>(std::floor(poolCoordinate));
 }
 
+bool DataMaskRenderAreaComponent::is_held_by_other_touch(const MouseEvent &event) const
+{
+	return (isobus::NULL_OBJECT_ID != pressedButtonID) && (event.source != pressedTouch);
+}
+
+void DataMaskRenderAreaComponent::release_press()
+{
+	const auto releasedButtonID = pressedButtonID;
+	show_button_released(*this, pressedButtonID);
+	pressedButtonID = isobus::NULL_OBJECT_ID;
+	ownerServer.release_held_buttons(VTCore::HeldKind::Button, VTCore::ReleaseReason::Released);
+
+	if (nullptr != parentWorkingSet)
+	{
+		// The pressed Button, not the one under the touch, as a macro can have changed the mask since
+		ownerServer.process_macro(parentWorkingSet->get_object_by_id(releasedButtonID), isobus::EventID::OnKeyRelease, isobus::VirtualTerminalObjectType::Button, parentWorkingSet);
+	}
+}
+
 void DataMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, bool maskReplaced)
 {
 	const auto previousWorkingSet = parentWorkingSet;
@@ -301,10 +320,11 @@ void DataMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobus::
 	const bool frameFirstInput = ownerServer.get_settings().frameFirstInput && !firstInputDismissed && (nullptr != parentWorkingSet);
 	firstInputID = frameFirstInput ? VTCore::find_first_input(parentWorkingSet, activeMaskID) : isobus::NULL_OBJECT_ID;
 
-	// Every repaint comes through here, so only a new mask or working set ends the edit
+	// Every repaint comes through here, so only a new mask or working set ends the edit and the touches
 	if (maskChanged)
 	{
 		close_input_dialogs();
+		touchedObjectIDs.clear();
 	}
 	else
 	{
@@ -319,8 +339,7 @@ void DataMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobus::
 		if (maskChanged || (nullptr == objectUnderPress) || (pressedButtonID != objectUnderPress->get_id()))
 		{
 			pressedButtonID = isobus::NULL_OBJECT_ID;
-			pressCancelled = true;
-			ownerServer.release_held_buttons();
+			ownerServer.release_held_buttons(VTCore::HeldKind::Button, VTCore::ReleaseReason::Released);
 		}
 	}
 	// Rebuilt Buttons start unpressed
@@ -640,7 +659,13 @@ void DataMaskRenderAreaComponent::paintOverChildren(Graphics &g)
 
 void DataMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 {
-	pressCancelled = false;
+	const auto touch = std::make_pair(event.source.getType(), event.source.getIndex());
+	touchedObjectIDs.erase(touch);
+	// Only the left button or a touch presses
+	if ((!event.mods.isLeftButtonDown()) || is_held_by_other_touch(event))
+	{
+		return;
+	}
 
 	if (nullptr != parentWorkingSet)
 	{
@@ -657,6 +682,8 @@ void DataMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 
 			if (nullptr != clickedObject)
 			{
+				touchedObjectIDs[touch] = clickedObject->get_id();
+
 				if (isobus::VirtualTerminalObjectType::Button == clickedObject->get_object_type())
 				{
 					auto clickedButton = std::static_pointer_cast<isobus::Button>(clickedObject);
@@ -678,6 +705,8 @@ void DataMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 						{
 							// Set before the macro, which can change the mask and so clear it
 							pressedButtonID = clickedObject->get_id();
+							pressedTouch = event.source;
+							pressedTime = event.source.getLastMouseDownTime();
 							pressedButtonPoint = { to_pool_coordinate(relativeEvent.mouseDownPosition.x), to_pool_coordinate(relativeEvent.mouseDownPosition.y) };
 						}
 						ownerServer.process_macro(clickedObject, pressed ? isobus::EventID::OnKeyPress : isobus::EventID::OnKeyRelease, isobus::VirtualTerminalObjectType::Button, parentWorkingSet);
@@ -689,7 +718,7 @@ void DataMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 
 						if (false == latchable)
 						{
-							ownerServer.set_button_held(ownerServer.get_active_working_set(), clickedObject->get_id(), activeMask->get_id(), keyCode, false);
+							ownerServer.set_button_held(ownerServer.get_active_working_set(), clickedObject->get_id(), activeMask->get_id(), keyCode, VTCore::HeldKind::Button);
 							show_button_pressed(*this, pressedButtonID, true);
 						}
 					}
@@ -708,7 +737,7 @@ void DataMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 
 void DataMaskRenderAreaComponent::mouseDrag(const MouseEvent &event)
 {
-	if ((isobus::NULL_OBJECT_ID != pressedButtonID) && (nullptr != parentWorkingSet))
+	if ((isobus::NULL_OBJECT_ID != pressedButtonID) && (!is_held_by_other_touch(event)) && (nullptr != parentWorkingSet))
 	{
 		auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(parentWorkingSet->get_working_set_object());
 
@@ -723,8 +752,7 @@ void DataMaskRenderAreaComponent::mouseDrag(const MouseEvent &event)
 			{
 				show_button_pressed(*this, pressedButtonID, false);
 				pressedButtonID = isobus::NULL_OBJECT_ID;
-				pressCancelled = true;
-				ownerServer.release_held_buttons(true);
+				ownerServer.release_held_buttons(VTCore::HeldKind::Button, VTCore::ReleaseReason::Aborted);
 			}
 		}
 	}
@@ -732,11 +760,19 @@ void DataMaskRenderAreaComponent::mouseDrag(const MouseEvent &event)
 
 void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 {
-	const auto releasedButtonID = pressedButtonID;
-	show_button_released(*this, pressedButtonID);
-	pressedButtonID = isobus::NULL_OBJECT_ID;
+	const auto touched = touchedObjectIDs.extract(std::make_pair(event.source.getType(), event.source.getIndex()));
 
-	if ((!pressCancelled) && (nullptr != parentWorkingSet))
+	if (is_held_by_other_touch(event))
+	{
+		// This touch can have started a Pointing Event before the Button was pressed
+		ownerServer.release_pointing_event();
+		return;
+	}
+	if (isobus::NULL_OBJECT_ID != pressedButtonID)
+	{
+		release_press();
+	}
+	else if ((!touched.empty()) && (nullptr != parentWorkingSet))
 	{
 		auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(parentWorkingSet->get_working_set_object());
 
@@ -749,31 +785,11 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 			                                              to_pool_coordinate(relativeEvent.mouseDownPosition.x),
 			                                              to_pool_coordinate(relativeEvent.mouseDownPosition.y));
 
-			if (nullptr != clickedObject)
+			// A command can have put another object under the touch since
+			if ((nullptr != clickedObject) && (touched.mapped() == clickedObject->get_id()))
 			{
 				switch (clickedObject->get_object_type())
 				{
-					case isobus::VirtualTerminalObjectType::Button:
-					{
-						// Latchable and disabled Buttons send nothing on release
-						if (releasedButtonID == clickedObject->get_id())
-						{
-							std::uint8_t keyCode = std::static_pointer_cast<isobus::Button>(clickedObject)->get_key_code();
-							ownerServer.send_button_activation_message(isobus::VirtualTerminalBase::KeyActivationCode::ButtonUnlatchedOrReleased,
-							                                           clickedObject->get_id(),
-							                                           activeMask->get_id(),
-							                                           keyCode,
-							                                           ownerServer.get_active_working_set()->get_control_function());
-							ownerServer.process_macro(clickedObject, isobus::EventID::OnKeyRelease, isobus::VirtualTerminalObjectType::Button, parentWorkingSet);
-							ownerServer.set_button_released(ownerServer.get_active_working_set(),
-							                                clickedObject->get_id(),
-							                                activeMask->get_id(),
-							                                keyCode,
-							                                true);
-						}
-					}
-					break;
-
 					case isobus::VirtualTerminalObjectType::InputList:
 					case isobus::VirtualTerminalObjectType::InputNumber:
 					case isobus::VirtualTerminalObjectType::InputString:
@@ -827,9 +843,16 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 			}
 		}
 	}
-	ownerServer.release_held_buttons();
 	// After the hit test, as the release macro can change the active mask
 	ownerServer.release_pointing_event();
+}
+
+void DataMaskRenderAreaComponent::release_lost_press()
+{
+	if ((isobus::NULL_OBJECT_ID != pressedButtonID) && ((!pressedTouch->isDragging()) || (pressedTouch->getLastMouseDownTime() != pressedTime)))
+	{
+		release_press();
+	}
 }
 
 void DataMaskRenderAreaComponent::open_input_for_working_set(std::uint16_t objectID)
@@ -1047,19 +1070,22 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 				auto attributes = clickedString->get_object_by_id(clickedString->get_input_attributes(), parentWorkingSet->get_object_tree());
 				auto font = clickedString->get_object_by_id(clickedString->get_font_attributes(), parentWorkingSet->get_object_tree());
 				const bool hasFont = (nullptr != font) && (isobus::VirtualTerminalObjectType::FontAttributes == font->get_object_type());
-				const SourceEncoding encoding = hasFont ? StringDrawingComponent::get_encoding(std::static_pointer_cast<isobus::FontAttributes>(font)->get_type()) : SourceEncoding::ISO8859_1;
+				const auto fontType = hasFont ? std::static_pointer_cast<isobus::FontAttributes>(font)->get_type() : isobus::FontAttributes::FontType::ISO8859_1;
+				const SourceEncoding encoding = StringDrawingComponent::get_encoding(fontType);
 
-				// Without the padding, so there is room to type. It is added back on OK.
 				const std::string rawValue = hasStringVariable ? stringVariable->get_value() : clickedString->get_value();
 				const bool isWideString = (rawValue.size() >= 2) && (0xFF == static_cast<std::uint8_t>(rawValue[0])) && (0xFE == static_cast<std::uint8_t>(rawValue[1]));
-				const String currentValue = rawValue;
-				auto filter = new InputStringFilter(currentValue.length(), attributes, isWideString, encoding);
+				// The length in bytes includes the byte order mark
+				const int maximumLength = static_cast<int>(isWideString ? ((rawValue.size() / 2) - 1) : rawValue.size());
+				auto filter = new InputStringFilter(maximumLength, attributes, isWideString, encoding);
 				inputStringModal.reset(new AlertWindow(TRANS("Input String"), TRANS("Enter a value for this input string, then press OK.") + "\n" + filter->get_description(), MessageBoxIconType::QuestionIcon));
-				inputStringModal->addTextEditor("Input String", currentValue.trimEnd());
+				// Without the padding, so there is room to type. It is added back on OK.
+				inputStringModal->addTextEditor("Input String", StringDrawingComponent::decode_string(rawValue, fontType).trimEnd());
 				inputStringModal->getTextEditor("Input String")->setInputFilter(filter, true);
+				const String initialText = inputStringModal->getTextEditor("Input String")->getText();
 				inputStringModal->addButton(TRANS("OK"), 1);
 				inputStringModal->addButton(TRANS("Cancel"), 0);
-				auto resultCallback = [this, clickedString, stringVariable, workingSet = parentWorkingSet](int result) {
+				auto resultCallback = [this, clickedString, stringVariable, initialText, rawValue, encoding, isWideString, workingSet = parentWorkingSet](int result) {
 					const bool closedByVT = !end_open_input();
 
 					if ((0 == result) && !closedByVT)
@@ -1069,33 +1095,31 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 
 					if ((1 == result) && !closedByVT)
 					{
-						String newContent = this->inputStringModal->getTextEditor("Input String")->getText();
+						String newText = this->inputStringModal->getTextEditor("Input String")->getText();
+						std::string newValue = rawValue;
+
+						// Decoding drops what isn't shown, so text that wasn't edited keeps its original bytes
+						if (newText != initialText)
+						{
+							const auto utf16 = newText.toUTF16();
+							newValue = encode_string(std::u16string(utf16.getAddress(), utf16.findTerminatingNull().getAddress()), encoding, isWideString, rawValue.size());
+						}
 						ownerServer.process_macro(clickedString, isobus::EventID::OnEntryOfAValue, isobus::VirtualTerminalObjectType::InputString, workingSet);
+						if (((nullptr != stringVariable) ? stringVariable->get_value() : clickedString->get_value()) != newValue)
+						{
+							ownerServer.process_macro(clickedString, isobus::EventID::OnEntryOfANewValue, isobus::VirtualTerminalObjectType::InputString, workingSet);
+						}
 
 						if (nullptr != stringVariable)
 						{
-							// It seems common practice to pad the string value out to the length in the object pool.
-							while (newContent.length() < stringVariable->get_value().length())
-							{
-								newContent.append(" ", 1);
-							}
-							stringVariable->set_value(newContent.toStdString());
-							ownerServer.send_change_string_value_message(stringVariable->get_id(), newContent.toStdString(), ownerServer.get_client_control_function_for_working_set(workingSet));
+							stringVariable->set_value(newValue);
+							ownerServer.send_change_string_value_message(stringVariable->get_id(), newValue, ownerServer.get_client_control_function_for_working_set(workingSet));
 							ownerServer.process_macro(stringVariable, isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::StringVariable, workingSet);
 						}
 						else
 						{
-							// It seems common practice to pad the string value out to the length in the object pool.
-							while (newContent.length() < clickedString->get_value().length())
-							{
-								newContent.append(" ", 1);
-							}
-							if (clickedString->get_value() != newContent)
-							{
-								ownerServer.process_macro(clickedString, isobus::EventID::OnEntryOfANewValue, isobus::VirtualTerminalObjectType::InputString, workingSet);
-							}
-							clickedString->set_value(newContent.toStdString());
-							ownerServer.send_change_string_value_message(clickedString->get_id(), newContent.toStdString(), ownerServer.get_client_control_function_for_working_set(workingSet));
+							clickedString->set_value(newValue);
+							ownerServer.send_change_string_value_message(clickedString->get_id(), newValue, ownerServer.get_client_control_function_for_working_set(workingSet));
 							ownerServer.process_macro(clickedString, isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::InputString, workingSet);
 						}
 						needToRepaintActiveArea = true;

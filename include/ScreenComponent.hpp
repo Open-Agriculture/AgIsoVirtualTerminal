@@ -65,6 +65,9 @@ public:
 	/// @param[in] workingSet The working set that disconnected
 	void on_working_set_disconnect(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
 
+	/// @brief Releases any held Button or Soft Key whose touch is gone
+	void release_lost_presses();
+
 	/// @brief Shows or hides the alarm ACK button below the working set selector
 	/// @param[in] shouldBeVisible True to show the button
 	void set_ack_button_visible(bool shouldBeVisible);
