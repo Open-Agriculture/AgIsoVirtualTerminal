@@ -168,5 +168,10 @@
     "Frame the first input field": "",
     "No CANsub was found": "",
     "First CANsub found": "",
-    "Could not connect to the Bluetooth device. Check that it is on and in range.": ""
+    "Could not connect to the Bluetooth device. Check that it is on and in range.": "",
+    "The object pool transfer of {source} stopped before it was complete.": "",
+    "Faulty object: {object}.": "",
+    "The connection to {source} was lost.": "",
+    "The object pool of {source} was rejected, error codes {codes}.": "",
+    "Working Set": ""
 }
