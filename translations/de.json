@@ -137,5 +137,6 @@
     "Yes": "Ja",
     "You are running the latest version, {current}.": "Sie verwenden die neueste Version, {current}.",
     "You can use this menu to configure what the server will report to clients in the \"get hardware\" message response, as well as what will be displayed in the data/soft key mask render components of this application. Some of these settings may require you to close and reopen the application to avoid weird discrepancies with connected clients.": "Über dieses Menü können Sie konfigurieren, welche Informationen der Server den Clients in der Antwort auf eine „Hardware abrufen“-Anfrage („get hardware“-Meldung) übermittelt. Zudem lässt sich festlegen, welche Daten in den Anzeige- oder Softkey-Masken-Komponenten dieser Anwendung dargestellt werden. Bei einigen dieser Einstellungen kann es erforderlich sein, die Anwendung zu schließen und erneut zu öffnen, um unerwartete Diskrepanzen bei den verbundenen Clients zu vermeiden.",
-    "You can use this setting to change the version of the ISO11783-6 standard that this server will claim to support in its status messages.": "Mithilfe dieser Einstellung können Sie die Version des Standards ISO11783-6 ändern, deren Unterstützung dieser Server in seinen Statusmeldungen angibt."
+    "You can use this setting to change the version of the ISO11783-6 standard that this server will claim to support in its status messages.": "Mithilfe dieser Einstellung können Sie die Version des Standards ISO11783-6 ändern, deren Unterstützung dieser Server in seinen Statusmeldungen angibt.",
+    "Adapter": ""
 }
