@@ -111,7 +111,7 @@ void DiagnosticsComponent::paint(Graphics &g)
 		{
 			g.drawText(String(std::to_string(dtc.suspectParameterNumber)), SPN_COLUMN_X, line * LINE_HEIGHT, FMI_COLUMN_X - SPN_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
 			g.drawText(String(std::to_string(dtc.failureModeIdentifier)), FMI_COLUMN_X, line * LINE_HEIGHT, COUNT_COLUMN_X - FMI_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
-			g.drawText(String(std::to_string(dtc.occurrenceCount)), COUNT_COLUMN_X, line * LINE_HEIGHT, getWidth() - COUNT_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
+			g.drawText((DiagnosticTroubleCode::OCCURRENCE_COUNT_NOT_AVAILABLE == dtc.occurrenceCount) ? String("-") : String(dtc.occurrenceCount), COUNT_COLUMN_X, line * LINE_HEIGHT, getWidth() - COUNT_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
 			line++;
 		}
 	}
@@ -163,23 +163,7 @@ void DiagnosticsComponent::process_dm1_message(const isobus::CANMessage &message
 		entry.manufacturerName = manufacturerMap.at(source->get_NAME().get_manufacturer_code());
 	}
 
-	for (std::size_t offset = 2; (offset + 4) <= data.size(); offset += 4)
-	{
-		ActiveDTC dtc;
-		dtc.suspectParameterNumber = static_cast<std::uint32_t>(data.at(offset)) |
-		  (static_cast<std::uint32_t>(data.at(offset + 1)) << 8) |
-		  (static_cast<std::uint32_t>((data.at(offset + 2) & 0xE0) >> 5) << 16);
-		dtc.failureModeIdentifier = data.at(offset + 2) & 0x1F;
-		dtc.occurrenceCount = data.at(offset + 3) & 0x7F;
-
-		if (((0 == dtc.suspectParameterNumber) && (0 == dtc.failureModeIdentifier)) ||
-		    ((0x7FFFF == dtc.suspectParameterNumber) && (0x1F == dtc.failureModeIdentifier)))
-		{
-			// A DM1 with no active DTCs carries an all-zero DTC field; 0xFF padding decodes as all-ones
-			continue;
-		}
-		entry.activeDTCs.push_back(dtc);
-	}
+	entry.activeDTCs = parse_trouble_codes(data);
 
 	// DM1 arrives on the CAN thread, and the sources are only touched on the message thread
 	MessageManager::callAsync([safeComponent = SafePointer<DiagnosticsComponent>(component), sourceNAME = source->get_NAME().get_full_name(), entry = std::move(entry)]() mutable {

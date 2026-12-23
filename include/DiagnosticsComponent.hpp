@@ -9,6 +9,8 @@
 //================================================================================================
 #pragma once
 
+#include "DiagnosticTroubleCode.hpp"
+
 #include "isobus/isobus/can_message.hpp"
 
 #include "JuceHeader.h"
@@ -31,14 +33,6 @@ public:
 	static constexpr int WIDTH = 260;
 
 private:
-	/// @brief One decoded DTC from a DM1 message
-	struct ActiveDTC
-	{
-		std::uint32_t suspectParameterNumber;
-		std::uint8_t failureModeIdentifier;
-		std::uint8_t occurrenceCount;
-	};
-
 	/// @brief The diagnostic state most recently reported by one source control function
 	struct SourceEntry
 	{
@@ -47,7 +41,7 @@ private:
 		std::uint8_t lampStatus;
 		std::uint8_t lampFlash;
 		std::uint32_t lastSeenTimestamp;
-		std::vector<ActiveDTC> activeDTCs;
+		std::vector<DiagnosticTroubleCode> activeDTCs;
 	};
 
 	/// @brief Decodes a received DM1 message and updates the DTC list of its source control function
