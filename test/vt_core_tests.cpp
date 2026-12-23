@@ -238,6 +238,13 @@ public:
 		record("on_alarm_shown");
 	}
 
+	void show_operator_notice(WorkingSetPtr workingSet, OperatorNotice notice, std::uint8_t errorCodes, std::uint16_t faultingObjectID) override
+	{
+		record("show_operator_notice", workingSet, static_cast<std::uint32_t>(notice));
+		lastNoticeErrorCodes = errorCodes;
+		lastNoticeFaultingObjectID = faultingObjectID;
+	}
+
 	void post(std::function<void()> work) override
 	{
 		posted.push_back(std::move(work));
@@ -289,6 +296,8 @@ public:
 	std::vector<WorkingSetPtr> drawnWorkingSets; ///< The list the last update_drawn_working_sets call got
 	std::vector<std::function<void()>> posted;
 	std::uint16_t abortedObjectID = isobus::NULL_OBJECT_ID;
+	std::uint8_t lastNoticeErrorCodes = 0;
+	std::uint16_t lastNoticeFaultingObjectID = isobus::NULL_OBJECT_ID;
 	bool alarmSoundPlaying = false; ///< Until the test ends the clip, as a real one would
 	std::atomic<std::uint32_t> updateRequests{ 0 }; ///< The only call that comes from the CAN thread
 
@@ -691,6 +700,17 @@ protected:
 		const auto found = std::find_if(window.drawnWorkingSets.begin(), window.drawnWorkingSets.end(), [address](const WorkingSetPtr &workingSet) { return address == workingSet->get_control_function()->get_address(); });
 
 		return (parsedSuccessfully && (window.drawnWorkingSets.end() != found)) ? *found : nullptr;
+	}
+
+	// Sends Get Memory for the whole pool, then the first transferredSize bytes of it in one Object Pool Transfer
+	bool start_pool_transfer(std::uint8_t address, const Bytes &pool, std::size_t transferredSize)
+	{
+		const auto size = static_cast<std::uint32_t>(pool.size());
+		Bytes transfer = { 0x11 };
+
+		send(address, { 0xC0, 0xFF, static_cast<std::uint8_t>(size), static_cast<std::uint8_t>(size >> 8), static_cast<std::uint8_t>(size >> 16), static_cast<std::uint8_t>(size >> 24), 0xFF, 0xFF });
+		transfer.insert(transfer.end(), pool.begin(), pool.begin() + static_cast<std::ptrdiff_t>(transferredSize));
+		return send_over_tp(address, transfer);
 	}
 
 	isobus::VirtualCANPlugin clientBus;
@@ -1784,4 +1804,67 @@ TEST_F(VTCoreLanguageTests, AWorkingSetWithoutAnObjectPoolHasNoLanguages)
 	ASSERT_NE(nullptr, connect_client(0x59, pool_with_languages("it")));
 
 	EXPECT_EQ((std::set<std::string>{ "it" }), core.get_working_set_languages());
+}
+
+TEST_F(VTCoreBusTests, ARejectedPoolTellsTheOperatorWhy)
+{
+	// Data Mask 1000 gets an object type that doesn't exist
+	Bytes faultyPool = TEST_POOL;
+	faultyPool[12] = 0x7F;
+	ASSERT_TRUE(start_client(0x5A));
+	ASSERT_TRUE(start_pool_transfer(0x5A, faultyPool, faultyPool.size()));
+
+	send(0x5A, { 0x12, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([&] { return 1U == window.count("show_operator_notice"); }));
+
+	EXPECT_EQ(static_cast<std::uint32_t>(VTCoreWindow::OperatorNotice::ObjectPoolRejected), window.values_of("show_operator_notice").front());
+	EXPECT_EQ(0x01, window.lastNoticeErrorCodes);
+	EXPECT_EQ(1000, window.lastNoticeFaultingObjectID);
+}
+
+TEST_F(VTCoreBusTests, ALostWorkingSetTellsTheOperator)
+{
+	const auto workingSet = connect_client(0x5B);
+	ASSERT_NE(nullptr, workingSet);
+	freeze_clock();
+
+	clock.advance_ms(3100);
+	ASSERT_TRUE(pump_until([&] { return 1U == window.count("on_working_set_disconnect", workingSet); }));
+
+	EXPECT_EQ(1U, window.count("show_operator_notice", workingSet));
+	EXPECT_EQ(static_cast<std::uint32_t>(VTCoreWindow::OperatorNotice::ConnectionLost), window.values_of("show_operator_notice").front());
+}
+
+TEST_F(VTCoreBusTests, AWorkingSetLostAfterDeletingItsPoolIsNoNotice)
+{
+	const auto workingSet = connect_client(0x5C);
+	ASSERT_NE(nullptr, workingSet);
+	send(0x5C, { 0xB2, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([&] { return 1U == window.count("on_working_set_disconnect", workingSet); }));
+	freeze_clock();
+
+	clock.advance_ms(3100);
+	ASSERT_TRUE(pump_until([&] { return 2U == window.count("on_working_set_disconnect", workingSet); }));
+
+	EXPECT_EQ(0U, window.count("show_operator_notice"));
+}
+
+TEST_F(VTCoreBusTests, AStoppedPoolTransferTellsTheOperatorOnce)
+{
+	ASSERT_TRUE(start_client(0x5D));
+	ASSERT_TRUE(start_pool_transfer(0x5D, TEST_POOL, 20));
+	freeze_clock();
+	core.update_object_pool_transfers();
+
+	clock.advance_ms(5900);
+	core.update_object_pool_transfers();
+	EXPECT_EQ(0U, window.count("show_operator_notice"));
+
+	clock.advance_ms(200);
+	core.update_object_pool_transfers();
+	clock.advance_ms(10000);
+	core.update_object_pool_transfers();
+
+	EXPECT_EQ(1U, window.count("show_operator_notice"));
+	EXPECT_EQ(static_cast<std::uint32_t>(VTCoreWindow::OperatorNotice::ObjectPoolTransferAborted), window.values_of("show_operator_notice").front());
 }

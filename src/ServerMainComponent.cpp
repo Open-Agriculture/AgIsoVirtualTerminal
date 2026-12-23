@@ -25,6 +25,7 @@
 #include "IndentedToggleButton.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
 #include "Main.hpp"
+#include "ManufacturerMap.hpp"
 #include "Settings.hpp"
 
 #include "UILanguage.hpp"
@@ -336,6 +337,50 @@ void ServerMainComponent::post(std::function<void()> work)
 			work();
 		}
 	});
+}
+
+void ServerMainComponent::show_operator_notice(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, OperatorNotice notice, std::uint8_t errorCodes, std::uint16_t faultingObjectID)
+{
+	const auto name = workingSet->get_control_function()->get_NAME();
+	String source = "#" + String(workingSet->get_control_function()->get_address());
+	if (const auto manufacturer = manufacturerMap.find(name.get_manufacturer_code()); manufacturerMap.end() != manufacturer)
+	{
+		source += " " + String(manufacturer->second);
+	}
+
+	String message;
+	switch (notice)
+	{
+		case OperatorNotice::ObjectPoolRejected:
+		{
+			message = TRANS("The object pool of {source} was rejected, error codes {codes}.").replace("{codes}", "0x" + String::toHexString(errorCodes).paddedLeft('0', 2));
+			if (isobus::NULL_OBJECT_ID != faultingObjectID)
+			{
+				message += " " + TRANS("Faulty object: {object}.").replace("{object}", String(faultingObjectID));
+			}
+		}
+		break;
+
+		case OperatorNotice::ObjectPoolTransferAborted:
+		{
+			message = TRANS("The object pool transfer of {source} stopped before it was complete.");
+		}
+		break;
+
+		case OperatorNotice::ConnectionLost:
+		default:
+		{
+			message = TRANS("The connection to {source} was lost.");
+		}
+		break;
+	}
+
+	AlertWindow::showAsync(MessageBoxOptions()
+	                         .withIconType(MessageBoxIconType::WarningIcon)
+	                         .withTitle(TRANS("Working Set"))
+	                         .withMessage(message.replace("{source}", source))
+	                         .withButton(TRANS("OK"), 1),
+	                       nullptr);
 }
 
 void ServerMainComponent::timerCallback()

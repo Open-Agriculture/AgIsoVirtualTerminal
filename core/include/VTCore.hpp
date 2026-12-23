@@ -258,6 +258,20 @@ public:
 	void drop_touched_focus(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t reportedObjectID);
 
 private:
+	/// @brief How far an object pool transfer got, and when it last moved
+	struct TransferProgress
+	{
+		float percentage = 0.0f;
+		std::uint32_t timestamp_ms = 0;
+		bool reported = false; ///< The operator was told that it stopped
+	};
+
+	static constexpr std::uint32_t TRANSFER_ABORT_TIMEOUT_MS = 6000; ///< No progress for this long means the transfer stopped
+
+	/// @brief Tells the operator once when an object pool transfer makes no progress for a while
+	/// @param[in] workingSet The working set to check
+	void check_transfer_progress(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet);
+
 	struct HeldButtonData
 	{
 		HeldButtonData(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID, std::uint16_t maskObjectID, std::uint8_t keyCode, HeldKind kind);
@@ -389,6 +403,7 @@ private:
 	const std::filesystem::path debugIopPath;
 	std::set<std::string> loadedNames;
 	std::set<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> rejectedWorkingSets; ///< Their last object pool was rejected, so they are never selected automatically
+	std::map<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>, TransferProgress> transferProgress; ///< Running object pool transfers, to tell when one stops
 	std::map<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>, std::pair<std::uint16_t, std::uint32_t>> alarmActivationOrder; ///< Active alarm mask and activation number per working set, for priority ties
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> lastDataMaskWorkingSet;
 	std::shared_ptr<isobus::VTObject> soundedAlarmMask;

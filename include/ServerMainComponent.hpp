@@ -82,6 +82,7 @@ public:
 	void stop_audio_signal() override;
 	void set_audio_signal_volume(std::uint8_t volumePercent) override;
 	void post(std::function<void()> work) override;
+	void show_operator_notice(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, OperatorNotice notice, std::uint8_t errorCodes, std::uint16_t faultingObjectID) override;
 
 	void timerCallback() override;
 	void request_update() override;
