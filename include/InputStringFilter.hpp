@@ -20,9 +20,9 @@ class InputStringFilter : public juce::TextEditor::InputFilter
 {
 public:
 	/// @brief Constructor
-	/// @details Input Attributes check an 8-bit string, and Extended Input Attributes a WideString (ISO 11783-6
-	/// B.14.5, B.14.6). Any other combination checks only the length.
-	/// @param[in] maximumLength The most characters the value can hold
+	/// @details Input Attributes check an 8-bit string, and Extended Input Attributes a WideString. Any other combination
+	/// checks only the length, and that an 8-bit string's encoding has the character.
+	/// @param[in] maximumLength The most characters the value can hold, in UTF-16 units for a WideString
 	/// @param[in] attributes The object the Input String's Input Attributes reference points to, or nullptr
 	/// @param[in] isWideString True if the value is a WideString
 	/// @param[in] encoding The encoding of an 8-bit value, from its font
@@ -36,7 +36,7 @@ public:
 
 	/// @brief Returns if a character may be entered
 	/// @param[in] character The character
-	/// @returns True if the Input Attributes or Extended Input Attributes allow it
+	/// @returns True if the value's encoding has it and the Input Attributes or Extended Input Attributes allow it
 	bool is_allowed(juce::juce_wchar character) const;
 
 	/// @brief Returns the limits as text for the user
@@ -44,8 +44,12 @@ public:
 	juce::String get_description() const;
 
 private:
+	/// @brief Returns the length in UTF-16 units, which for 8-bit text is also its length in bytes
+	static int count_utf16_units(const juce::String &text);
+
 	const int maximumLength;
 	const SourceEncoding encoding;
+	const bool isWideString;
 	std::shared_ptr<isobus::InputAttributes> inputAttributes; ///< Set only for an 8-bit value
 	std::shared_ptr<isobus::ExtendedInputAttributes> extendedInputAttributes; ///< Set only for a WideString
 	juce::String validationCharacters; ///< The Input Attributes' characters, as they are shown
