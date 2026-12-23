@@ -2035,7 +2035,8 @@ void ServerMainComponent::remember_claimed_address(std::uint8_t address)
 	{
 		claimedAddress = static_cast<int>(address);
 		claimedAddressName = name;
-		save_settings();
+		// Not save_settings(), which would also save the number given with --vt-number
+		Settings::save_claimed_address(address, name);
 	}
 }
 

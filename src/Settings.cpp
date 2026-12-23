@@ -116,6 +116,23 @@ std::uint8_t Settings::preferred_address(std::uint64_t name) const
 	return DEFAULT_ADDRESS;
 }
 
+bool Settings::save_claimed_address(int address, const String &name)
+{
+	// Read again, as the settings may have been saved since the start
+	const auto xml = XmlDocument::parse(get_settings_file());
+
+	if (nullptr == xml)
+	{
+		return false;
+	}
+
+	auto settings = ValueTree::fromXml(*xml);
+	auto identification = settings.getOrCreateChildWithName("Identification", nullptr);
+	identification.setProperty("ClaimedAddress", address, nullptr);
+	identification.setProperty("ClaimedAddressNAME", name, nullptr);
+	return settings.createXml()->writeTo(get_settings_file());
+}
+
 int Settings::vt_number() const
 {
 	return m_vtNumber;
