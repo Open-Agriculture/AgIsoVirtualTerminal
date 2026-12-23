@@ -97,6 +97,25 @@ std::uint32_t Settings::identity_number() const
 	return static_cast<std::uint32_t>(serialNumber.getHexValue32()) & 0x1FFFFF;
 }
 
+std::uint8_t Settings::preferred_address(std::uint64_t name) const
+{
+	constexpr int DEFAULT_ADDRESS = 0x26;
+	constexpr int MAX_ADDRESS = 0xFD;
+	const auto identification = m_settings->getChildWithName("Identification");
+	const auto claimedAddress = identification.getProperty("ClaimedAddress");
+	const auto claimedName = identification.getProperty("ClaimedAddressNAME").toString();
+
+	// A claimed address is the initial one at the next power-up (ISO 11783-5:2019 4.5.1)
+	if ((!claimedAddress.isVoid()) &&
+	    (static_cast<int>(claimedAddress) >= 0) &&
+	    (static_cast<int>(claimedAddress) <= MAX_ADDRESS) &&
+	    (static_cast<std::uint64_t>(claimedName.getHexValue64()) == name))
+	{
+		return static_cast<std::uint8_t>(static_cast<int>(claimedAddress));
+	}
+	return DEFAULT_ADDRESS;
+}
+
 int Settings::vt_number() const
 {
 	return m_vtNumber;

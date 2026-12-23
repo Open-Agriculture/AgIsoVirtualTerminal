@@ -103,6 +103,7 @@ ServerMainComponent::ServerMainComponent(
 
 	core.get_on_repaint_event_dispatcher().add_listener([this](const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) { on_repaint_event(workingSet); });
 	core.get_on_focus_object_event_dispatcher().add_listener([this](const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, std::uint16_t, bool) { on_repaint_event(workingSet); });
+	addressClaimedListener = serverControlFunction->get_address_claimed_event_dispatcher().add_listener([this](const std::uint8_t &address) { post([this, address]() { remember_claimed_address(address); }); });
 
 	alarmFormatManager.registerBasicFormats();
 	mAudioDeviceManager.initialise(0, 1, nullptr, true);
@@ -164,6 +165,7 @@ ServerMainComponent::ServerMainComponent(
 
 ServerMainComponent::~ServerMainComponent()
 {
+	core.get_internal_control_function()->get_address_claimed_event_dispatcher().remove_listener(addressClaimedListener);
 	cancel_connecting();
 	setApplicationCommandManagerToWatch(nullptr);
 }
@@ -2025,6 +2027,18 @@ void ServerMainComponent::report_universal_terminal_generation()
 	diagnosticProtocol->ControlFunctionFunctionalitiesMessageInterface.set_functionality_is_supported(Functionalities::UniversalTerminalServer, vtSettings.get_universal_terminal_generation(), true);
 }
 
+void ServerMainComponent::remember_claimed_address(std::uint8_t address)
+{
+	const auto name = String::toHexString(static_cast<juce::int64>(core.get_internal_control_function()->get_NAME().get_full_name()));
+
+	if (claimedAddress.isVoid() || (static_cast<int>(claimedAddress) != address) || (claimedAddressName != name))
+	{
+		claimedAddress = static_cast<int>(address);
+		claimedAddressName = name;
+		save_settings();
+	}
+}
+
 void ServerMainComponent::on_repaint_event(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
 {
 	// A hidden working set's masks are rebuilt from its object tree when it is selected, so only its designator can change on screen
@@ -2116,6 +2130,8 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 				// ISO 11783-12 A.13 reserves "#", but the AEF database registers IDs as "<number>#<model>"
 				ecuHardwareId = child.getProperty("HardwareID").toString().removeCharacters("*");
 			}
+			claimedAddress = child.getProperty("ClaimedAddress");
+			claimedAddressName = child.getProperty("ClaimedAddressNAME").toString();
 		}
 		else if (Identifier("Compatibility") == child.getType())
 		{
@@ -2564,6 +2580,11 @@ void ServerMainComponent::save_settings()
 		identificationSettings.setProperty("PartNumber", ecuPartNumber, nullptr);
 		identificationSettings.setProperty("SerialNumber", ecuSerialNumber, nullptr);
 		identificationSettings.setProperty("HardwareID", ecuHardwareId, nullptr);
+		if (!claimedAddress.isVoid())
+		{
+			identificationSettings.setProperty("ClaimedAddress", claimedAddress, nullptr);
+			identificationSettings.setProperty("ClaimedAddressNAME", claimedAddressName, nullptr);
+		}
 		if (languageSelected)
 		{
 			settings.appendChild(languageCommandSettings, nullptr);

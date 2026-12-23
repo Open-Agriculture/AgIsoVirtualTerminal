@@ -32,6 +32,11 @@ public:
 	/// @returns The lowest 21 bits of the serial number
 	std::uint32_t identity_number() const;
 
+	/// @brief Returns the address to claim first, the last claimed one if the NAME is unchanged
+	/// @param[in] name The VT's full NAME
+	/// @returns The preferred address
+	std::uint8_t preferred_address(std::uint64_t name) const;
+
 	int vt_number() const;
 
 private:
