@@ -1070,19 +1070,22 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 				auto attributes = clickedString->get_object_by_id(clickedString->get_input_attributes(), parentWorkingSet->get_object_tree());
 				auto font = clickedString->get_object_by_id(clickedString->get_font_attributes(), parentWorkingSet->get_object_tree());
 				const bool hasFont = (nullptr != font) && (isobus::VirtualTerminalObjectType::FontAttributes == font->get_object_type());
-				const SourceEncoding encoding = hasFont ? StringDrawingComponent::get_encoding(std::static_pointer_cast<isobus::FontAttributes>(font)->get_type()) : SourceEncoding::ISO8859_1;
+				const auto fontType = hasFont ? std::static_pointer_cast<isobus::FontAttributes>(font)->get_type() : isobus::FontAttributes::FontType::ISO8859_1;
+				const SourceEncoding encoding = StringDrawingComponent::get_encoding(fontType);
 
-				// Without the padding, so there is room to type. It is added back on OK.
 				const std::string rawValue = hasStringVariable ? stringVariable->get_value() : clickedString->get_value();
 				const bool isWideString = (rawValue.size() >= 2) && (0xFF == static_cast<std::uint8_t>(rawValue[0])) && (0xFE == static_cast<std::uint8_t>(rawValue[1]));
-				const String currentValue = rawValue;
-				auto filter = new InputStringFilter(currentValue.length(), attributes, isWideString, encoding);
+				// The length in bytes includes the byte order mark
+				const int maximumLength = static_cast<int>(isWideString ? ((rawValue.size() / 2) - 1) : rawValue.size());
+				auto filter = new InputStringFilter(maximumLength, attributes, isWideString, encoding);
 				inputStringModal.reset(new AlertWindow(TRANS("Input String"), TRANS("Enter a value for this input string, then press OK.") + "\n" + filter->get_description(), MessageBoxIconType::QuestionIcon));
-				inputStringModal->addTextEditor("Input String", currentValue.trimEnd());
+				// Without the padding, so there is room to type. It is added back on OK.
+				inputStringModal->addTextEditor("Input String", StringDrawingComponent::decode_string(rawValue, fontType).trimEnd());
 				inputStringModal->getTextEditor("Input String")->setInputFilter(filter, true);
+				const String initialText = inputStringModal->getTextEditor("Input String")->getText();
 				inputStringModal->addButton(TRANS("OK"), 1);
 				inputStringModal->addButton(TRANS("Cancel"), 0);
-				auto resultCallback = [this, clickedString, stringVariable, workingSet = parentWorkingSet](int result) {
+				auto resultCallback = [this, clickedString, stringVariable, initialText, rawValue, encoding, isWideString, workingSet = parentWorkingSet](int result) {
 					const bool closedByVT = !end_open_input();
 
 					if ((0 == result) && !closedByVT)
@@ -1092,33 +1095,31 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 
 					if ((1 == result) && !closedByVT)
 					{
-						String newContent = this->inputStringModal->getTextEditor("Input String")->getText();
+						String newText = this->inputStringModal->getTextEditor("Input String")->getText();
+						std::string newValue = rawValue;
+
+						// Decoding drops what isn't shown, so text that wasn't edited keeps its original bytes
+						if (newText != initialText)
+						{
+							const auto utf16 = newText.toUTF16();
+							newValue = encode_string(std::u16string(utf16.getAddress(), utf16.findTerminatingNull().getAddress()), encoding, isWideString, rawValue.size());
+						}
 						ownerServer.process_macro(clickedString, isobus::EventID::OnEntryOfAValue, isobus::VirtualTerminalObjectType::InputString, workingSet);
+						if (((nullptr != stringVariable) ? stringVariable->get_value() : clickedString->get_value()) != newValue)
+						{
+							ownerServer.process_macro(clickedString, isobus::EventID::OnEntryOfANewValue, isobus::VirtualTerminalObjectType::InputString, workingSet);
+						}
 
 						if (nullptr != stringVariable)
 						{
-							// It seems common practice to pad the string value out to the length in the object pool.
-							while (newContent.length() < stringVariable->get_value().length())
-							{
-								newContent.append(" ", 1);
-							}
-							stringVariable->set_value(newContent.toStdString());
-							ownerServer.send_change_string_value_message(stringVariable->get_id(), newContent.toStdString(), ownerServer.get_client_control_function_for_working_set(workingSet));
+							stringVariable->set_value(newValue);
+							ownerServer.send_change_string_value_message(stringVariable->get_id(), newValue, ownerServer.get_client_control_function_for_working_set(workingSet));
 							ownerServer.process_macro(stringVariable, isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::StringVariable, workingSet);
 						}
 						else
 						{
-							// It seems common practice to pad the string value out to the length in the object pool.
-							while (newContent.length() < clickedString->get_value().length())
-							{
-								newContent.append(" ", 1);
-							}
-							if (clickedString->get_value() != newContent)
-							{
-								ownerServer.process_macro(clickedString, isobus::EventID::OnEntryOfANewValue, isobus::VirtualTerminalObjectType::InputString, workingSet);
-							}
-							clickedString->set_value(newContent.toStdString());
-							ownerServer.send_change_string_value_message(clickedString->get_id(), newContent.toStdString(), ownerServer.get_client_control_function_for_working_set(workingSet));
+							clickedString->set_value(newValue);
+							ownerServer.send_change_string_value_message(clickedString->get_id(), newValue, ownerServer.get_client_control_function_for_working_set(workingSet));
 							ownerServer.process_macro(clickedString, isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::InputString, workingSet);
 						}
 						needToRepaintActiveArea = true;

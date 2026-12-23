@@ -5,11 +5,10 @@
 *******************************************************************************/
 #include "InputStringFilter.hpp"
 
-#include <algorithm>
-
 InputStringFilter::InputStringFilter(int maximumLength, std::shared_ptr<isobus::VTObject> attributes, bool isWideString, SourceEncoding encoding) :
   maximumLength(maximumLength),
-  encoding(encoding)
+  encoding(encoding),
+  isWideString(isWideString)
 {
 	const auto type = (nullptr != attributes) ? attributes->get_object_type() : isobus::VirtualTerminalObjectType::ObjectPointer;
 
@@ -31,28 +30,39 @@ InputStringFilter::InputStringFilter(int maximumLength, std::shared_ptr<isobus::
 juce::String InputStringFilter::filterNewText(juce::TextEditor &editor, const juce::String &newInput)
 {
 	juce::String allowed;
+	int room = maximumLength - (count_utf16_units(editor.getText()) - count_utf16_units(editor.getHighlightedText()));
 
 	for (const auto character : newInput)
 	{
 		if (is_allowed(character))
 		{
+			room -= count_utf16_units(juce::String::charToString(character));
+
+			if (room < 0)
+			{
+				break;
+			}
 			allowed += character;
 		}
 	}
 
-	const int room = maximumLength - (editor.getTotalNumChars() - editor.getHighlightedRegion().getLength());
-	return allowed.substring(0, std::max(0, room));
+	// The editor replaces the selected text even with nothing, so refused text would delete it
+	if (allowed.isEmpty() && newInput.isNotEmpty())
+	{
+		allowed = editor.getHighlightedText();
+	}
+	return allowed;
 }
 
 bool InputStringFilter::is_allowed(juce::juce_wchar character) const
 {
 	bool allowed = true;
 
-	if (nullptr != inputAttributes)
+	if (!isWideString)
 	{
 		// A character the encoding doesn't have can't be stored either
 		std::uint8_t byte = 0;
-		allowed = encode_character(encoding, static_cast<std::uint32_t>(character), byte) && inputAttributes->is_character_valid(byte);
+		allowed = encode_character(encoding, static_cast<std::uint32_t>(character), byte) && ((nullptr == inputAttributes) || inputAttributes->is_character_valid(byte));
 	}
 	else if (nullptr != extendedInputAttributes)
 	{
@@ -72,4 +82,9 @@ juce::String InputStringFilter::get_description() const
 		            << (charactersAreValid ? TRANS("Allowed characters:") : TRANS("Characters not allowed:")) << " " << validationCharacters;
 	}
 	return description;
+}
+
+int InputStringFilter::count_utf16_units(const juce::String &text)
+{
+	return static_cast<int>(juce::CharPointer_UTF16::getBytesRequiredFor(text.getCharPointer()) / sizeof(juce::CharPointer_UTF16::CharType));
 }
