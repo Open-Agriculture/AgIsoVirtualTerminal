@@ -147,5 +147,6 @@
     "Brings the VT window back to the front when an alarm mask is shown": "Връща прозореца на VT на преден план, когато се показва маска за аларми",
     "Collapse": "Срив",
     "Hides the VT behind a small button, which brings it back when tapped": "Скрива VT зад малък бутон, който го показва отново при докосване",
-    "Restore on alarm": "Възстановяване при аларма"
+    "Restore on alarm": "Възстановяване при аларма",
+    "Adapter": ""
 }
