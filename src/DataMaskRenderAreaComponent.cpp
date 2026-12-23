@@ -1082,6 +1082,10 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 							newValue = encode_string(std::u16string(utf16.getAddress(), utf16.findTerminatingNull().getAddress()), encoding, isWideString, rawValue.size());
 						}
 						ownerServer.process_macro(clickedString, isobus::EventID::OnEntryOfAValue, isobus::VirtualTerminalObjectType::InputString, workingSet);
+						if (((nullptr != stringVariable) ? stringVariable->get_value() : clickedString->get_value()) != newValue)
+						{
+							ownerServer.process_macro(clickedString, isobus::EventID::OnEntryOfANewValue, isobus::VirtualTerminalObjectType::InputString, workingSet);
+						}
 
 						if (nullptr != stringVariable)
 						{
@@ -1091,10 +1095,6 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 						}
 						else
 						{
-							if (clickedString->get_value() != newValue)
-							{
-								ownerServer.process_macro(clickedString, isobus::EventID::OnEntryOfANewValue, isobus::VirtualTerminalObjectType::InputString, workingSet);
-							}
 							clickedString->set_value(newValue);
 							ownerServer.send_change_string_value_message(clickedString->get_id(), newValue, ownerServer.get_client_control_function_for_working_set(workingSet));
 							ownerServer.process_macro(clickedString, isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::InputString, workingSet);
