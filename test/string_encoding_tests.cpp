@@ -67,3 +67,16 @@ TEST(StringEncodingTests, AShorterValueIsPaddedWithSpacesToItsLength)
 	EXPECT_EQ(std::string("\xFF\xFE\x41\x00\x20\x00\x20\x00", 8), encode_string(u"A", SourceEncoding::ISO8859_1, true, 8));
 	EXPECT_EQ(std::string("\xFF\xFE\x41\x00\x20\x00\x20", 7), encode_string(u"A", SourceEncoding::ISO8859_1, true, 7));
 }
+
+TEST(StringEncodingTests, ALongerValueIsCutToItsLength)
+{
+	EXPECT_EQ(std::string("AB"), encode_string(u"ABC", SourceEncoding::ISO8859_1, false, 2));
+	EXPECT_EQ(std::string("\xFF\xFE\x41\x00", 4), encode_string(u"AB", SourceEncoding::ISO8859_1, true, 4));
+}
+
+TEST(StringEncodingTests, ACutNeverLeavesHalfASurrogatePair)
+{
+	EXPECT_EQ(std::string("\xFF\xFE\x20\x00", 4), encode_string(u"\U0001F600", SourceEncoding::ISO8859_1, true, 4));
+	EXPECT_EQ(std::string("\xFF\xFE\x20\x00\x20", 5), encode_string(u"\U0001F600", SourceEncoding::ISO8859_1, true, 5));
+	EXPECT_EQ(std::string("\xFF\xFE\x41\x00\x20\x00", 6), encode_string(u"A\U0001F600", SourceEncoding::ISO8859_1, true, 6));
+}

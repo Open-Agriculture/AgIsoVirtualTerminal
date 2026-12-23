@@ -8,6 +8,7 @@
 //================================================================================================
 #include "StringEncodingConversions.hpp"
 
+#include <algorithm>
 #include <cstdint>
 
 // Tables below courtesy of Tutf8e, used under MIT License
@@ -233,6 +234,15 @@ std::string encode_string(const std::u16string &text, SourceEncoding encoding, b
 		{
 			output.push_back(static_cast<char>(byte));
 		}
+	}
+
+	output.resize(std::min(output.size(), length));
+
+	// The cut can split a surrogate pair, and its first half alone is not a character
+	const std::size_t wholeUnitBytes = output.size() - (output.size() % 2);
+	if (isWideString && (0 != wholeUnitBytes) && (0xD8 == (static_cast<std::uint8_t>(output[wholeUnitBytes - 1]) & 0xFC)))
+	{
+		output.resize(wholeUnitBytes - 2);
 	}
 
 	// A WideString space is 0x20 0x00. An odd last byte is ignored, but counts towards the length.

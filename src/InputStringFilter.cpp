@@ -45,6 +45,12 @@ juce::String InputStringFilter::filterNewText(juce::TextEditor &editor, const ju
 			allowed += character;
 		}
 	}
+
+	// The editor replaces the selected text even with nothing, so refused text would delete it
+	if (allowed.isEmpty() && newInput.isNotEmpty())
+	{
+		allowed = editor.getHighlightedText();
+	}
 	return allowed;
 }
 

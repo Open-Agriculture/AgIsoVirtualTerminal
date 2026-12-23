@@ -31,7 +31,7 @@ public:
 	/// @brief Returns the part of the new text that may be entered
 	/// @param[in] editor The text editor
 	/// @param[in] newInput The typed or pasted text
-	/// @returns The allowed characters, cut to the room left
+	/// @returns The allowed characters, cut to the room left, or the selected text if there are none
 	juce::String filterNewText(juce::TextEditor &editor, const juce::String &newInput) override;
 
 	/// @brief Returns if a character may be entered
