@@ -210,6 +210,27 @@ public:
 	void set_alarm_sound(isobus::AlarmMask::AcousticSignal signal) override
 	{
 		record("set_alarm_sound", nullptr, static_cast<std::uint32_t>(signal));
+		alarmSoundPlaying = (isobus::AlarmMask::AcousticSignal::None != signal);
+	}
+
+	bool is_alarm_sound_playing() const override
+	{
+		return alarmSoundPlaying;
+	}
+
+	void play_audio_signal(std::uint8_t, std::uint16_t, std::uint16_t, std::uint16_t, std::uint8_t volumePercent) override
+	{
+		record("play_audio_signal", nullptr, volumePercent);
+	}
+
+	void stop_audio_signal() override
+	{
+		record("stop_audio_signal");
+	}
+
+	void set_audio_signal_volume(std::uint8_t volumePercent) override
+	{
+		record("set_audio_signal_volume", nullptr, volumePercent);
 	}
 
 	void on_alarm_shown() override
@@ -268,6 +289,7 @@ public:
 	std::vector<WorkingSetPtr> drawnWorkingSets; ///< The list the last update_drawn_working_sets call got
 	std::vector<std::function<void()>> posted;
 	std::uint16_t abortedObjectID = isobus::NULL_OBJECT_ID;
+	bool alarmSoundPlaying = false; ///< Until the test ends the clip, as a real one would
 	std::atomic<std::uint32_t> updateRequests{ 0 }; ///< The only call that comes from the CAN thread
 
 private:
@@ -566,12 +588,36 @@ protected:
 		return pump_until([this] { return !window.posted.empty(); });
 	}
 
+	// Returns the error bits of the server's response, or 0xFF when there was none
+	std::uint8_t send_audio_command(std::uint8_t clientAddress, const std::array<std::uint8_t, 8> &command)
+	{
+		isobus::CANMessageFrame response = {};
+
+		response.data[1] = 0xFF;
+		send(clientAddress, command);
+		EXPECT_TRUE(pump_until([&] { return read_from_server(command[0], response); }));
+		EXPECT_EQ(clientAddress, destination_of(response));
+		return response.data[1];
+	}
+
+	std::uint8_t control_audio_signal(std::uint8_t clientAddress, std::uint8_t activations, std::uint16_t onTimeMs, std::uint16_t offTimeMs)
+	{
+		constexpr std::uint16_t FREQUENCY_HZ = 3000;
+
+		return send_audio_command(clientAddress, { 0xA3, activations, static_cast<std::uint8_t>(FREQUENCY_HZ), static_cast<std::uint8_t>(FREQUENCY_HZ >> 8), static_cast<std::uint8_t>(onTimeMs), static_cast<std::uint8_t>(onTimeMs >> 8), static_cast<std::uint8_t>(offTimeMs), static_cast<std::uint8_t>(offTimeMs >> 8) });
+	}
+
+	std::uint8_t set_audio_volume(std::uint8_t clientAddress, std::uint8_t volumePercent)
+	{
+		return send_audio_command(clientAddress, { 0xA4, volumePercent, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+	}
+
 	static isobus::NAME client_name(std::uint8_t address)
 	{
 		return isobus::NAME{ 0xA00082000F010000ULL | address };
 	}
 
-	bool start_client(std::uint8_t address)
+	bool claim_address(std::uint8_t address)
 	{
 		const isobus::NAME name = client_name(address);
 		isobus::CANMessageFrame claim = {};
@@ -591,9 +637,36 @@ protected:
 			ADD_FAILURE() << "The server did not see the address claim of " << static_cast<int>(address);
 			return false;
 		}
+		return true;
+	}
 
+	bool start_client(std::uint8_t address)
+	{
+		if (!claim_address(address))
+		{
+			return false;
+		}
 		send(address, { 0xFF, 0x01, 0x05, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
 		return true;
+	}
+
+	// Claims the member's address after its master announced it with a Working Set Member message
+	bool start_member(std::uint8_t masterAddress, std::uint8_t memberAddress)
+	{
+		constexpr std::uint32_t WORKING_SET_MEMBER_PGN = 0xFE0C;
+		const isobus::NAME name = client_name(memberAddress);
+		isobus::CANMessageFrame announcement = {};
+
+		announcement.channel = 0;
+		announcement.identifier = (6U << 26) | (WORKING_SET_MEMBER_PGN << 8) | masterAddress;
+		announcement.isExtendedFrame = true;
+		announcement.dataLength = 8;
+		for (std::uint8_t i = 0; i < 8; i++)
+		{
+			announcement.data[i] = static_cast<std::uint8_t>(name.get_full_name() >> (8 * i));
+		}
+		clientBus.write_frame(announcement);
+		return claim_address(memberAddress);
 	}
 
 	// Returns the client's working set, or nullptr if its object pool did not parse
@@ -713,6 +786,112 @@ TEST_F(VTCoreBusTests, DeletingThePoolWhoseAlarmIsShownSilencesItAndShowsTheOthe
 	EXPECT_EQ(dataWorkingSet, core.get_active_working_set());
 	EXPECT_EQ(1U, window.count("show_active_mask", dataWorkingSet));
 	EXPECT_EQ((std::vector<std::uint32_t>{ none }), window.values_of("set_alarm_sound"));
+}
+
+TEST_F(VTCoreBusTests, OnlyTheWorkingSetWhoseToneIsPlayingCanReplaceIt)
+{
+	constexpr std::uint8_t AUDIO_DEVICE_IS_BUSY = 0x01;
+	ASSERT_NE(nullptr, connect_client(0x3A));
+	ASSERT_NE(nullptr, connect_client(0x3B));
+	drain_client_bus();
+
+	EXPECT_EQ(0, control_audio_signal(0x3A, 2, 1000, 500));
+	EXPECT_EQ(AUDIO_DEVICE_IS_BUSY, control_audio_signal(0x3B, 2, 1000, 500));
+	EXPECT_EQ(0, control_audio_signal(0x3A, 1, 1000, 0));
+	EXPECT_EQ(2U, window.count("play_audio_signal"));
+	EXPECT_EQ(0U, window.count("stop_audio_signal"));
+
+	EXPECT_EQ(0, control_audio_signal(0x3A, 0, 0, 0));
+	EXPECT_EQ(1U, window.count("stop_audio_signal"));
+	EXPECT_EQ(0, control_audio_signal(0x3B, 2, 1000, 500));
+	EXPECT_EQ(3U, window.count("play_audio_signal"));
+}
+
+TEST_F(VTCoreBusTests, TheAudioDeviceIsFreeOnceTheTonePlayedOut)
+{
+	const auto first = connect_client(0x3A);
+	const auto second = connect_client(0x3B);
+	ASSERT_NE(nullptr, first);
+	ASSERT_NE(nullptr, second);
+	freeze_clock();
+
+	core.control_audio_signal(2, 3000, 40, 10, first->get_control_function());
+	clock.advance_ms(99);
+	EXPECT_TRUE(core.get_is_audio_device_busy(second->get_control_function()));
+	clock.advance_ms(1);
+	EXPECT_FALSE(core.get_is_audio_device_busy(second->get_control_function()));
+}
+
+TEST_F(VTCoreBusTests, TheToneOfAMemberBelongsToItsWorkingSet)
+{
+	constexpr std::uint8_t AUDIO_DEVICE_IS_BUSY = 0x01;
+	ASSERT_NE(nullptr, connect_client(0x3A));
+	ASSERT_NE(nullptr, connect_client(0x3B));
+	ASSERT_TRUE(start_member(0x3A, 0x5A));
+	drain_client_bus();
+
+	EXPECT_EQ(0, set_audio_volume(0x3A, 30));
+	EXPECT_EQ(0, control_audio_signal(0x5A, 1, 10000, 0));
+	EXPECT_EQ((std::vector<std::uint32_t>{ 30 }), window.values_of("play_audio_signal"));
+	EXPECT_EQ(AUDIO_DEVICE_IS_BUSY, control_audio_signal(0x3B, 1, 1000, 0));
+	EXPECT_EQ(0, control_audio_signal(0x3A, 0, 0, 0));
+	EXPECT_EQ(1U, window.count("stop_audio_signal"));
+
+	EXPECT_EQ(0, control_audio_signal(0x5A, 1, 10000, 0));
+	send(0x3A, { 0xB2, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+	EXPECT_TRUE(pump_until([this] { return 2U <= window.count("stop_audio_signal"); }));
+}
+
+TEST_F(VTCoreBusTests, TheVolumeOfAWorkingSetAppliesToItsPlayingAndNextTones)
+{
+	ASSERT_NE(nullptr, connect_client(0x3A));
+	ASSERT_NE(nullptr, connect_client(0x3B));
+	drain_client_bus();
+
+	EXPECT_EQ(0, control_audio_signal(0x3A, 1, 10000, 0));
+	EXPECT_EQ(0, set_audio_volume(0x3B, 20));
+	EXPECT_EQ(0, set_audio_volume(0x3A, 40));
+	EXPECT_EQ((std::vector<std::uint32_t>{ 40 }), window.values_of("set_audio_signal_volume"));
+
+	EXPECT_EQ(0, control_audio_signal(0x3A, 1, 10000, 0));
+	EXPECT_EQ(0, set_audio_volume(0x3A, 150));
+	EXPECT_EQ(0, control_audio_signal(0x3A, 0, 0, 0));
+	EXPECT_EQ(0, control_audio_signal(0x3B, 1, 10000, 0));
+	EXPECT_EQ((std::vector<std::uint32_t>{ 100, 40, 20 }), window.values_of("play_audio_signal"));
+	EXPECT_EQ((std::vector<std::uint32_t>{ 40, 100 }), window.values_of("set_audio_signal_volume"));
+}
+
+TEST_F(VTCoreBusTests, AnAudibleAlarmEndsTheToneAndTellsItsWorkingSet)
+{
+	constexpr std::uint8_t AUDIO_DEVICE_IS_BUSY = 0x01;
+	constexpr std::uint8_t AUDIO_SIGNAL_TERMINATION = 0x0A;
+	ASSERT_NE(nullptr, connect_client(0x3A));
+	ASSERT_NE(nullptr, connect_client(0x3B));
+	drain_client_bus();
+	EXPECT_EQ(0, control_audio_signal(0x3A, 1, 10000, 0));
+
+	ASSERT_TRUE(change_active_mask(0x3B, 2000));
+	window.run_posted();
+
+	EXPECT_EQ(1U, window.count("stop_audio_signal"));
+	const auto terminations = read_all_from_server(AUDIO_SIGNAL_TERMINATION);
+	ASSERT_EQ(1U, terminations.size());
+	EXPECT_EQ(0x3A, destination_of(terminations.front()));
+	EXPECT_EQ(0x01, terminations.front().data[1]);
+	EXPECT_EQ(AUDIO_DEVICE_IS_BUSY, control_audio_signal(0x3A, 1, 1000, 0));
+
+	window.alarmSoundPlaying = false;
+	EXPECT_EQ(0, control_audio_signal(0x3A, 1, 1000, 0));
+}
+
+TEST_F(VTCoreBusTests, DeletingThePoolOfTheWorkingSetWhoseToneIsPlayingStopsIt)
+{
+	ASSERT_NE(nullptr, connect_client(0x3A));
+	drain_client_bus();
+	EXPECT_EQ(0, control_audio_signal(0x3A, 1, 10000, 0));
+
+	send(0x3A, { 0xB2, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+	EXPECT_TRUE(pump_until([this] { return 1U <= window.count("stop_audio_signal"); }));
 }
 
 TEST_F(VTCoreBusTests, SwitchingBetweenAudibleAlarmsRestartsTheRightClip)

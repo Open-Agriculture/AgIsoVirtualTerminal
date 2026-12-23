@@ -143,5 +143,9 @@
     "Yes": "Да",
     "You are running the latest version, {current}.": "Използвате най-новата версия – {current}.",
     "You can use this menu to configure what the server will report to clients in the \"get hardware\" message response, as well as what will be displayed in the data/soft key mask render components of this application. Some of these settings may require you to close and reopen the application to avoid weird discrepancies with connected clients.": "Чрез това меню можете да конфигурирате какво сървърът ще докладва на клиентите в отговора на съобщението „get hardware“, както и какво ще се показва в компонентите за изобразяване на маските за данни и софтуерни клавиши в това приложение. Някои от тези настройки може да изискват затваряне и повторно отваряне на приложението, за да се избегнат странни несъответствия със свързаните клиенти.",
-    "You can use this setting to change the version of the ISO11783-6 standard that this server will claim to support in its status messages.": "Чрез тази настройка можете да промените версията на стандарта ISO11783-6, която този сървър ще декларира, че поддържа, в своите съобщения за състояние."
+    "You can use this setting to change the version of the ISO11783-6 standard that this server will claim to support in its status messages.": "Чрез тази настройка можете да промените версията на стандарта ISO11783-6, която този сървър ще декларира, че поддържа, в своите съобщения за състояние.",
+    "Brings the VT window back to the front when an alarm mask is shown": "Връща прозореца на VT на преден план, когато се показва маска за аларми",
+    "Collapse": "Срив",
+    "Hides the VT behind a small button, which brings it back when tapped": "Скрива VT зад малък бутон, който го показва отново при докосване",
+    "Restore on alarm": "Възстановяване при аларма"
 }

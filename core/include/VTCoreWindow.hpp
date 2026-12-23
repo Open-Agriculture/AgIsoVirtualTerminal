@@ -91,6 +91,24 @@ public:
 	/// @brief Called when a different alarm mask is shown, also one without a sound
 	virtual void on_alarm_shown() = 0;
 
+	/// @brief Returns true while the alarm clip is playing
+	virtual bool is_alarm_sound_playing() const = 0;
+
+	/// @brief Plays the tone of a Control Audio Signal command, replacing the one that is playing
+	/// @param[in] activations How many times the tone is played, 1 to 255
+	/// @param[in] frequencyHz The tone frequency
+	/// @param[in] onTimeMs How long each tone is played, more than 0
+	/// @param[in] offTimeMs The pause after each tone
+	/// @param[in] volumePercent The volume, 0 to 100
+	virtual void play_audio_signal(std::uint8_t activations, std::uint16_t frequencyHz, std::uint16_t onTimeMs, std::uint16_t offTimeMs, std::uint8_t volumePercent) = 0;
+
+	/// @brief Stops the tone that is playing, if any
+	virtual void stop_audio_signal() = 0;
+
+	/// @brief Changes the volume of the tone that is playing
+	/// @param[in] volumePercent The volume, 0 to 100
+	virtual void set_audio_signal_volume(std::uint8_t volumePercent) = 0;
+
 	/// @brief Runs the work later on the thread that owns the core, and drops it if the window or the core is gone by then
 	/// @param[in] work What to run
 	virtual void post(std::function<void()> work) = 0;

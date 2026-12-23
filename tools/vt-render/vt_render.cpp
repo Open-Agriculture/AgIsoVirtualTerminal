@@ -125,6 +125,23 @@ public:
 	{
 	}
 
+	bool is_alarm_sound_playing() const override
+	{
+		return false;
+	}
+
+	void play_audio_signal(std::uint8_t, std::uint16_t, std::uint16_t, std::uint16_t, std::uint8_t) override
+	{
+	}
+
+	void stop_audio_signal() override
+	{
+	}
+
+	void set_audio_signal_volume(std::uint8_t) override
+	{
+	}
+
 	ScreenCaptureResult screen_capture(std::uint8_t, std::uint8_t) override
 	{
 		return {};
