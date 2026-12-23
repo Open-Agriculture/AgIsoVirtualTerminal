@@ -400,6 +400,45 @@ TEST_F(VTCoreTests, StoresAndLoadsAVersionUnderIsoData)
 	EXPECT_EQ(pool, core.load_version(LABEL_7, clientNAME));
 }
 
+TEST_F(VTCoreTests, ReportsTheMinimumCharacterSetAsSupportedWideChars)
+{
+	std::uint8_t numberOfRanges = 0;
+	Bytes ranges;
+
+	EXPECT_EQ(0, static_cast<int>(core.get_supported_wide_chars(0, 0x0000, 0x3FFF, numberOfRanges, ranges)));
+
+	// The example of ISO 11783-6:2018 D.11
+	const Bytes expected = { 0x20, 0x00, 0x7E, 0x00, 0xA0, 0x00, 0x7E, 0x01, 0xC6, 0x02, 0xC7, 0x02, 0xC9, 0x02, 0xC9, 0x02, 0xD8, 0x02, 0xDD, 0x02, 0x7E, 0x03, 0x7E, 0x03, 0x84, 0x03, 0x8A, 0x03, 0x8C, 0x03, 0x8C, 0x03, 0x8E, 0x03, 0xA1, 0x03, 0xA3, 0x03, 0xCE, 0x03, 0x01, 0x04, 0x0C, 0x04, 0x0E, 0x04, 0x4F, 0x04, 0x51, 0x04, 0x5C, 0x04, 0x5E, 0x04, 0x5F, 0x04, 0xAC, 0x20, 0xAC, 0x20 };
+	EXPECT_EQ(15, numberOfRanges);
+	EXPECT_EQ(expected, ranges);
+}
+
+TEST_F(VTCoreTests, CutsTheSupportedWideCharsToTheInquiryRange)
+{
+	std::uint8_t numberOfRanges = 0;
+	Bytes ranges;
+
+	EXPECT_EQ(0, static_cast<int>(core.get_supported_wide_chars(0, 0x0041, 0x00A5, numberOfRanges, ranges)));
+
+	const Bytes expected = { 0x41, 0x00, 0x7E, 0x00, 0xA0, 0x00, 0xA5, 0x00 };
+	EXPECT_EQ(2, numberOfRanges);
+	EXPECT_EQ(expected, ranges);
+}
+
+TEST_F(VTCoreTests, ChecksTheCodePlaneAndInquiryRangeOfSupportedWideChars)
+{
+	using ErrorCode = isobus::VirtualTerminalBase::SupportedWideCharsErrorCode;
+	std::uint8_t numberOfRanges = 0;
+	Bytes ranges;
+
+	EXPECT_EQ(0, static_cast<int>(core.get_supported_wide_chars(16, 0x0000, 0xFFFF, numberOfRanges, ranges)));
+	EXPECT_EQ(0, numberOfRanges);
+	EXPECT_TRUE(ranges.empty());
+
+	EXPECT_EQ(ErrorCode::ErrorInCodePlane, core.get_supported_wide_chars(17, 0x0000, 0xFFFF, numberOfRanges, ranges));
+	EXPECT_EQ(ErrorCode::AnyOtherError, core.get_supported_wide_chars(0, 0x0100, 0x00FF, numberOfRanges, ranges));
+}
+
 TEST_F(VTCoreTests, ForwardsIdentifyVtToTheWindow)
 {
 	core.identify_vt();

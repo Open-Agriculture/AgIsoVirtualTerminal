@@ -11,8 +11,28 @@
 #include "isobus/utility/system_timing.hpp"
 
 #include <algorithm>
+#include <array>
 #include <fstream>
 #include <iterator>
+
+constexpr std::uint8_t MAX_CODE_PLANE = 16;
+
+// The WideChar minimum character set of VT version 4 and later (ISO 11783-6:2018 Table K.8)
+constexpr std::array<std::array<std::uint16_t, 2>, 15> MINIMUM_WIDE_CHAR_RANGES = { { { 0x0020, 0x007E },
+	                                                                                    { 0x00A0, 0x017E },
+	                                                                                    { 0x02C6, 0x02C7 },
+	                                                                                    { 0x02C9, 0x02C9 },
+	                                                                                    { 0x02D8, 0x02DD },
+	                                                                                    { 0x037E, 0x037E },
+	                                                                                    { 0x0384, 0x038A },
+	                                                                                    { 0x038C, 0x038C },
+	                                                                                    { 0x038E, 0x03A1 },
+	                                                                                    { 0x03A3, 0x03CE },
+	                                                                                    { 0x0401, 0x040C },
+	                                                                                    { 0x040E, 0x044F },
+	                                                                                    { 0x0451, 0x045C },
+	                                                                                    { 0x045E, 0x045F },
+	                                                                                    { 0x20AC, 0x20AC } } };
 
 VTCore::VTCore(std::shared_ptr<isobus::InternalControlFunction> serverControlFunction, VTCoreWindow &window, const std::filesystem::path &appDataDirectory) :
   VirtualTerminalServer(serverControlFunction), window(window), isoDataDirectory(appDataDirectory / "iso_data"), debugIopPath(appDataDirectory / "debug.iop")
@@ -82,13 +102,40 @@ void VTCore::suspend_working_set(std::shared_ptr<isobus::VirtualTerminalServerMa
 	window.show_operator_notice(workingSet, VTCoreWindow::OperatorNotice::ObjectPoolRejected, errorCodes, faultingObjectID);
 }
 
-isobus::VirtualTerminalBase::SupportedWideCharsErrorCode VTCore::get_supported_wide_chars(std::uint8_t,
-                                                                                          std::uint16_t,
-                                                                                          std::uint16_t,
-                                                                                          std::uint8_t &,
-                                                                                          std::vector<std::uint8_t> &)
+isobus::VirtualTerminalBase::SupportedWideCharsErrorCode VTCore::get_supported_wide_chars(std::uint8_t codePlane,
+                                                                                          std::uint16_t firstWideCharInInquiryRange,
+                                                                                          std::uint16_t lastWideCharInInquiryRange,
+                                                                                          std::uint8_t &numberOfRanges,
+                                                                                          std::vector<std::uint8_t> &wideCharRangeArray)
 {
-	return isobus::VirtualTerminalBase::SupportedWideCharsErrorCode::AnyOtherError;
+	if (codePlane > MAX_CODE_PLANE)
+	{
+		return SupportedWideCharsErrorCode::ErrorInCodePlane;
+	}
+	if (firstWideCharInInquiryRange > lastWideCharInInquiryRange)
+	{
+		return SupportedWideCharsErrorCode::AnyOtherError;
+	}
+
+	numberOfRanges = 0;
+	// Only plane 0 has characters every VT displays
+	if (0 == codePlane)
+	{
+		for (const auto &range : MINIMUM_WIDE_CHAR_RANGES)
+		{
+			const auto first = std::max(range.front(), firstWideCharInInquiryRange);
+			const auto last = std::min(range.back(), lastWideCharInInquiryRange);
+			if (first <= last)
+			{
+				wideCharRangeArray.push_back(static_cast<std::uint8_t>(first & 0xFF));
+				wideCharRangeArray.push_back(static_cast<std::uint8_t>(first >> 8));
+				wideCharRangeArray.push_back(static_cast<std::uint8_t>(last & 0xFF));
+				wideCharRangeArray.push_back(static_cast<std::uint8_t>(last >> 8));
+				numberOfRanges++;
+			}
+		}
+	}
+	return static_cast<SupportedWideCharsErrorCode>(0);
 }
 
 std::vector<std::array<std::uint8_t, 7>> VTCore::get_versions(isobus::NAME clientNAME)
