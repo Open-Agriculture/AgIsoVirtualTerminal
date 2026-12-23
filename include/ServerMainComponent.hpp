@@ -272,6 +272,10 @@ private:
 	/// @brief Reports the Universal Terminal generation that matches the VT version
 	void report_universal_terminal_generation();
 
+	/// @brief Saves the claimed address, so the next start claims it first
+	/// @param[in] address The claimed address
+	void remember_claimed_address(std::uint8_t address);
+
 	/// @brief Queues the working set's designator to be rebuilt, and the masks too if it is the active one
 	/// @param[in] workingSet The working set whose objects changed
 	void on_repaint_event(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet);
@@ -419,6 +423,9 @@ private:
 	juce::String ecuPartNumber = "AgIsoVirtualTerminal";
 	juce::String ecuSerialNumber; ///< Unique per install, see Settings::ensure_serial_number()
 	juce::String ecuHardwareId = "Generic";
+	juce::var claimedAddress; ///< The last claimed address, void if there is none
+	juce::String claimedAddressName; ///< The NAME the address was claimed with, in hex
+	isobus::EventCallbackHandle addressClaimedListener = 0;
 	std::uint8_t vtNumber = 1; // VT number in the range of 1-32
 	std::uint8_t numberOfPoolsToRender = 0;
 	bool needToRepaint = false;
