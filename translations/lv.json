@@ -158,5 +158,15 @@
     "{adapter} (S/N {serial})": "{adapter} (S/N {serial})",
     "{adapter} (not connected)": "{adapter} (nav pievienots)",
     "{adapter} (several adapters match)": "{adapter} (atbilst vairāki adapteri)",
-    "{adapter} (virtual)": "{adapter} (virtuāls)"
+    "{adapter} (virtual)": "{adapter} (virtuāls)",
+    "Frames the first input field of a shown mask until something has focus, for pools that draw their input fields like plain text": "",
+    "No {adapter} adapter, or no permission to use it yet. Allow it when asked, or plug it in again to be asked again.": "",
+    "No paired Bluetooth devices found. Pair the AX141150 in the Android Bluetooth settings and allow this app to use nearby devices, then press Refresh.": "",
+    "CANlink IP Address": "",
+    "IP address, optionally with :port (default port 30000)": "",
+    "No Bluetooth serial port found. Pair the AX141150 with this computer, then press Refresh.": "",
+    "Frame the first input field": "",
+    "No CANsub was found": "",
+    "First CANsub found": "",
+    "Could not connect to the Bluetooth device. Check that it is on and in range.": ""
 }
