@@ -1181,7 +1181,7 @@ void ServerMainComponent::show_diagnostics_window()
 {
 	if (nullptr == diagnosticsWindow)
 	{
-		diagnosticsWindow = std::make_unique<DiagnosticsWindow>(*this);
+		diagnosticsWindow = std::make_unique<DiagnosticsWindow>(*this, core.get_internal_control_function(), core.get_language_command_interface());
 		diagnosticsWindow->addToDesktop();
 		juce::Rectangle<int> area(0, 0, DiagnosticsComponent::WIDTH + 40, 400);
 		RectanglePlacement placement(RectanglePlacement::centred |
@@ -2377,7 +2377,7 @@ void ServerMainComponent::apply_selected_language()
 	UILanguage::apply(core.get_language_command_interface().get_language_code());
 	if (nullptr != diagnosticsWindow)
 	{
-		diagnosticsWindow->setName(TRANS("Diagnostics"));
+		diagnosticsWindow->update_texts();
 	}
 	collapseButton.setButtonText(TRANS("Collapse"));
 	menuItemsChanged();
