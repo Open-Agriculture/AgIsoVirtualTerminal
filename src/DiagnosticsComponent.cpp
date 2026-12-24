@@ -53,8 +53,9 @@ static AttributedString lamp_summary(std::uint8_t lampStatus, std::uint8_t lampF
 	return retVal;
 }
 
-DiagnosticsComponent::DiagnosticsComponent(std::shared_ptr<isobus::InternalControlFunction> serverControlFunction) :
-  serverControlFunction(std::move(serverControlFunction))
+DiagnosticsComponent::DiagnosticsComponent(std::shared_ptr<isobus::InternalControlFunction> serverControlFunction, const isobus::LanguageCommandInterface &languageCommandInterface) :
+  serverControlFunction(std::move(serverControlFunction)),
+  languageCommandInterface(languageCommandInterface)
 {
 	setSize(WIDTH, LINE_HEIGHT);
 	isobus::CANNetworkManager::CANNetwork.add_any_control_function_parameter_group_number_callback(static_cast<std::uint32_t>(isobus::CANLibParameterGroupNumber::DiagnosticMessage1), process_dm1_message, this);
@@ -147,6 +148,7 @@ void DiagnosticsComponent::read_previous_codes()
 	}
 
 	previousCodesReadNumber++;
+	isLastTry = false;
 	previousCodesReadTime = Time::getCurrentTime();
 	wasRunningAtRead = isobus::CANHardwareInterface::is_running();
 	previousCodes.clear();
@@ -166,7 +168,7 @@ void DiagnosticsComponent::read_previous_codes()
 
 	if (is_reading_previous_codes())
 	{
-		request_previous_codes(false);
+		request_previous_codes();
 	}
 }
 
@@ -304,7 +306,14 @@ void DiagnosticsComponent::update_previous_codes(std::uint64_t sourceNAME, Previ
 
 	if ((previousCodes.end() == device) ||
 	    ((PreviousCodesStatus::Waiting != device->second.status) &&
+	     (PreviousCodesStatus::Busy != device->second.status) &&
 	     (PreviousCodesStatus::NoAnswer != device->second.status)))
+	{
+		return;
+	}
+
+	// Busy means "try again later", so the device keeps waiting for the second request
+	if ((PreviousCodesStatus::Busy == status) && !isLastTry)
 	{
 		return;
 	}
@@ -314,7 +323,7 @@ void DiagnosticsComponent::update_previous_codes(std::uint64_t sourceNAME, Previ
 	previous_codes_changed();
 }
 
-void DiagnosticsComponent::request_previous_codes(bool isLastTry)
+void DiagnosticsComponent::request_previous_codes()
 {
 	for (const auto &controlFunction : isobus::CANNetworkManager::CANNetwork.get_control_functions(false))
 	{
@@ -331,15 +340,15 @@ void DiagnosticsComponent::request_previous_codes(bool isLastTry)
 		}
 	}
 
-	Timer::callAfterDelay(PREVIOUS_CODES_TIMEOUT_MS, [safeComponent = SafePointer<DiagnosticsComponent>(this), readNumber = previousCodesReadNumber, isLastTry]() {
+	Timer::callAfterDelay(PREVIOUS_CODES_TIMEOUT_MS, [safeComponent = SafePointer<DiagnosticsComponent>(this), readNumber = previousCodesReadNumber]() {
 		if (nullptr != safeComponent)
 		{
-			safeComponent->on_previous_codes_timeout(readNumber, isLastTry);
+			safeComponent->on_previous_codes_timeout(readNumber);
 		}
 	});
 }
 
-void DiagnosticsComponent::on_previous_codes_timeout(std::uint32_t readNumber, bool isLastTry)
+void DiagnosticsComponent::on_previous_codes_timeout(std::uint32_t readNumber)
 {
 	if ((readNumber != previousCodesReadNumber) || !is_reading_previous_codes())
 	{
@@ -348,7 +357,8 @@ void DiagnosticsComponent::on_previous_codes_timeout(std::uint32_t readNumber, b
 
 	if (!isLastTry)
 	{
-		request_previous_codes(true);
+		isLastTry = true;
+		request_previous_codes();
 		return;
 	}
 
@@ -406,7 +416,7 @@ TextLayout DiagnosticsComponent::previous_codes_layout(const PreviousCodesEntry 
 
 	if (entry.codes.empty())
 	{
-		reply.append(": " + previous_codes_status_text(entry.status), Font{ FontOptions(FONT_HEIGHT) }, Colours::lightgrey);
+		reply.append(": " + previous_codes_status_text(entry.status), Font{ FontOptions(FONT_HEIGHT) }, Colours::grey);
 	}
 	return source_summary_layout(entry.address, entry.manufacturerName, reply, getWidth());
 }
@@ -414,7 +424,7 @@ TextLayout DiagnosticsComponent::previous_codes_layout(const PreviousCodesEntry 
 void DiagnosticsComponent::draw_heading(Graphics &g, const String &text, int line) const
 {
 	const Rectangle<int> area(0, line * LINE_HEIGHT, getWidth(), LINE_HEIGHT);
-	g.setColour(Colours::darkgrey);
+	g.setColour(getLookAndFeel().findColour(ResizableWindow::backgroundColourId));
 	g.fillRect(area);
 	g.setColour(Colours::white);
 	g.drawText(text, area.withTrimmedLeft(4), Justification::centredLeft);
@@ -443,7 +453,8 @@ int DiagnosticsComponent::draw_code_table(Graphics &g, const std::vector<Diagnos
 void DiagnosticsComponent::draw_previous_codes(Graphics &g) const
 {
 	int line = previousCodesLine;
-	draw_heading(g, TRANS("Previous codes") + ", " + previousCodesReadTime.formatted("%H:%M"), line);
+	const bool use24HourClock = (isobus::LanguageCommandInterface::TimeFormats::TwelveHourAmPm != languageCommandInterface.get_commanded_time_format());
+	draw_heading(g, TRANS("Previous codes") + ", " + previousCodesReadTime.toString(false, true, false, use24HourClock), line);
 	line++;
 
 	if (previousCodes.empty())
@@ -463,7 +474,7 @@ void DiagnosticsComponent::draw_previous_codes(Graphics &g) const
 
 		if (!entry.codes.empty())
 		{
-			line = draw_code_table(g, entry.codes, Colours::lightgrey, line);
+			line = draw_code_table(g, entry.codes, Colours::white, line);
 		}
 	}
 }

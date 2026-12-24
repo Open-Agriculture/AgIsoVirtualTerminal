@@ -9,10 +9,10 @@
 //================================================================================================
 #include "DiagnosticsWindow.hpp"
 
-DiagnosticsWindow::DiagnosticsWindow(ServerMainComponent &parentComponent, std::shared_ptr<isobus::InternalControlFunction> serverControlFunction) :
+DiagnosticsWindow::DiagnosticsWindow(ServerMainComponent &parentComponent, std::shared_ptr<isobus::InternalControlFunction> serverControlFunction, const isobus::LanguageCommandInterface &languageCommandInterface) :
   DocumentWindow(TRANS("Diagnostics"), juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId), DocumentWindow::closeButton),
   parentServer(parentComponent),
-  content(std::move(serverControlFunction))
+  content(std::move(serverControlFunction), languageCommandInterface)
 {
 	setOpaque(true);
 	setResizable(true, true);
@@ -20,11 +20,7 @@ DiagnosticsWindow::DiagnosticsWindow(ServerMainComponent &parentComponent, std::
 	content.setSize(DiagnosticsComponent::WIDTH, 400);
 	viewport.setViewedComponent(&content, false);
 	viewport.setScrollBarsShown(true, false);
-	readButton.onClick = [this]() {
-		readButton.setEnabled(false);
-		content.read_previous_codes();
-		scroll_to_previous_codes();
-	};
+	readButton.onClick = [this]() { on_read_button_clicked(); };
 	content.onReadingPreviousCodesChanged = [this](bool isReading) { on_reading_previous_codes_changed(isReading); };
 	update_texts();
 	windowContent.addAndMakeVisible(readButton);
@@ -53,6 +49,13 @@ void DiagnosticsWindow::update_texts()
 	setName(TRANS("Diagnostics"));
 	readButton.setButtonText(TRANS("Read previous codes"));
 	content.update_content_height();
+}
+
+void DiagnosticsWindow::on_read_button_clicked()
+{
+	readButton.setEnabled(false);
+	content.read_previous_codes();
+	scroll_to_previous_codes();
 }
 
 void DiagnosticsWindow::on_reading_previous_codes_changed(bool isReading)

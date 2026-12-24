@@ -17,7 +17,7 @@ class ServerMainComponent;
 class DiagnosticsWindow : public DocumentWindow
 {
 public:
-	DiagnosticsWindow(ServerMainComponent &parentComponent, std::shared_ptr<isobus::InternalControlFunction> serverControlFunction);
+	DiagnosticsWindow(ServerMainComponent &parentComponent, std::shared_ptr<isobus::InternalControlFunction> serverControlFunction, const isobus::LanguageCommandInterface &languageCommandInterface);
 
 	void closeButtonPressed() override;
 	void resized() override;
@@ -28,6 +28,8 @@ public:
 	ServerMainComponent &parentServer;
 
 private:
+	void on_read_button_clicked();
+
 	/// @brief Turns the button off during a read, and keeps the previous codes in view until it is over or the user scrolls
 	void on_reading_previous_codes_changed(bool isReading);
 

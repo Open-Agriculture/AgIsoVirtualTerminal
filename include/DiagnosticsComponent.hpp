@@ -13,6 +13,7 @@
 
 #include "isobus/isobus/can_internal_control_function.hpp"
 #include "isobus/isobus/can_message.hpp"
+#include "isobus/isobus/isobus_language_command_interface.hpp"
 
 #include "JuceHeader.h"
 
@@ -28,7 +29,7 @@ class DiagnosticsComponent : public Component
   , private Timer
 {
 public:
-	explicit DiagnosticsComponent(std::shared_ptr<isobus::InternalControlFunction> serverControlFunction);
+	DiagnosticsComponent(std::shared_ptr<isobus::InternalControlFunction> serverControlFunction, const isobus::LanguageCommandInterface &languageCommandInterface);
 	~DiagnosticsComponent() override;
 
 	void paint(Graphics &g) override;
@@ -94,18 +95,16 @@ private:
 
 	/// @brief Stores what a device replied, if it was on the bus at the last read. Runs on the message thread.
 	/// @param[in] sourceNAME The full NAME of the device
-	/// @param[in] status The reply. Only the first one of a read counts, as the list shows the time of the read.
+	/// @param[in] status The reply. The first one of a read counts, as the list shows the time of the read, but a device that was busy or silent can still answer.
 	/// @param[in] codes The previously active DTCs of an answer
 	void update_previous_codes(std::uint64_t sourceNAME, PreviousCodesStatus status, std::vector<DiagnosticTroubleCode> codes);
 
-	/// @brief Requests DM2 from each device that has not replied, and starts the wait for the replies
-	/// @param[in] isLastTry True if devices still silent after the wait are not asked again
-	void request_previous_codes(bool isLastTry);
+	/// @brief Requests DM2 from each device without a final reply, and starts the wait for the replies
+	void request_previous_codes();
 
 	/// @brief Ends one wait for replies
 	/// @param[in] readNumber The read the wait belongs to
-	/// @param[in] isLastTry True if devices still silent are not asked again
-	void on_previous_codes_timeout(std::uint32_t readNumber, bool isLastTry);
+	void on_previous_codes_timeout(std::uint32_t readNumber);
 
 	bool is_reading_previous_codes() const;
 	void previous_codes_changed();
@@ -136,12 +135,14 @@ private:
 	static constexpr int PREVIOUS_CODES_TIMEOUT_MS = 1250;
 
 	const std::shared_ptr<isobus::InternalControlFunction> serverControlFunction;
+	const isobus::LanguageCommandInterface &languageCommandInterface;
 	std::map<std::uint64_t, SourceEntry> sources;
 	std::map<std::uint64_t, PreviousCodesEntry> previousCodes;
 	juce::Time previousCodesReadTime;
 	std::uint32_t previousCodesReadNumber = 0;
 	int previousCodesLine = 0;
 	bool wasRunningAtRead = false;
+	bool isLastTry = false; ///< A device that is silent or busy is asked twice in a read
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DiagnosticsComponent)
 };
