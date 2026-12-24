@@ -11,6 +11,7 @@
 
 #include "ManufacturerMap.hpp"
 
+#include "isobus/hardware_integration/can_hardware_interface.hpp"
 #include "isobus/isobus/can_general_parameter_group_numbers.hpp"
 #include "isobus/isobus/can_network_manager.hpp"
 #include "isobus/isobus/can_parameter_group_number_request_protocol.hpp"
@@ -75,13 +76,14 @@ void DiagnosticsComponent::paint(Graphics &g)
 	g.fillAll(Colours::black);
 	g.setFont(FONT_HEIGHT);
 
-	int line = 0;
+	draw_heading(g, TRANS("Active codes"), 0);
+
+	int line = 1;
 
 	if (sources.empty())
 	{
 		g.setColour(Colours::grey);
-		g.drawFittedText(TRANS("No active DTCs"), 4, 0, getWidth() - 4, LINE_HEIGHT, Justification::centredLeft, 1);
-		line++;
+		g.drawFittedText(TRANS("No active DTCs"), 4, line * LINE_HEIGHT, getWidth() - 4, LINE_HEIGHT, Justification::centredLeft, 1);
 	}
 
 	for (const auto &source : sources)
@@ -96,13 +98,13 @@ void DiagnosticsComponent::paint(Graphics &g)
 
 	if (0 != previousCodesReadNumber)
 	{
-		draw_previous_codes(g, line);
+		draw_previous_codes(g);
 	}
 }
 
 void DiagnosticsComponent::update_content_height()
 {
-	int numberOfLines = sources.empty() ? 1 : 0;
+	int numberOfLines = sources.empty() ? 2 : 1;
 
 	for (const auto &source : sources)
 	{
@@ -114,14 +116,15 @@ void DiagnosticsComponent::update_content_height()
 
 	if (0 != previousCodesReadNumber)
 	{
-		numberOfLines += previousCodes.empty() ? 2 : 1;
+		previousCodesLine = numberOfLines + 1;
+		numberOfLines = previousCodesLine + (previousCodes.empty() ? 2 : 1);
 
 		for (const auto &device : previousCodes)
 		{
 			const auto &entry = device.second;
-			const auto deviceLayout = source_summary_layout(entry.address, entry.manufacturerName, AttributedString(), getWidth());
 
-			numberOfLines += jmax(1, deviceLayout.getNumLines()) + 1 + static_cast<int>(entry.codes.size());
+			numberOfLines += jmax(1, previous_codes_layout(entry).getNumLines());
+			numberOfLines += entry.codes.empty() ? 0 : (1 + static_cast<int>(entry.codes.size()));
 		}
 	}
 
@@ -145,11 +148,14 @@ void DiagnosticsComponent::read_previous_codes()
 
 	previousCodesReadNumber++;
 	previousCodesReadTime = Time::getCurrentTime();
+	wasRunningAtRead = isobus::CANHardwareInterface::is_running();
 	previousCodes.clear();
 
 	for (const auto &controlFunction : isobus::CANNetworkManager::CANNetwork.get_control_functions(false))
 	{
-		if ((nullptr != controlFunction) &&
+		// The stack still lists the devices while CAN is stopped, but they can't be asked
+		if (wasRunningAtRead &&
+		    (nullptr != controlFunction) &&
 		    (serverControlFunction->get_can_port() == controlFunction->get_can_port()) &&
 		    (isobus::ControlFunction::Type::Internal != controlFunction->get_type()))
 		{
@@ -162,6 +168,11 @@ void DiagnosticsComponent::read_previous_codes()
 	{
 		request_previous_codes(false);
 	}
+}
+
+int DiagnosticsComponent::get_previous_codes_y() const
+{
+	return previousCodesLine * LINE_HEIGHT;
 }
 
 void DiagnosticsComponent::process_dm1_message(const isobus::CANMessage &message, void *parent)
@@ -264,6 +275,11 @@ void DiagnosticsComponent::process_acknowledgement(const isobus::CANMessage &mes
 		break;
 
 		case isobus::AcknowledgementType::AccessDenied:
+		{
+			status = PreviousCodesStatus::AccessDenied;
+		}
+		break;
+
 		case isobus::AcknowledgementType::CannotRespond:
 		{
 			status = PreviousCodesStatus::Busy;
@@ -287,8 +303,7 @@ void DiagnosticsComponent::update_previous_codes(std::uint64_t sourceNAME, Previ
 	const auto device = previousCodes.find(sourceNAME);
 
 	if ((previousCodes.end() == device) ||
-	    ((PreviousCodesStatus::Answered != status) &&
-	     (PreviousCodesStatus::Waiting != device->second.status) &&
+	    ((PreviousCodesStatus::Waiting != device->second.status) &&
 	     (PreviousCodesStatus::NoAnswer != device->second.status)))
 	{
 		return;
@@ -337,11 +352,13 @@ void DiagnosticsComponent::on_previous_codes_timeout(std::uint32_t readNumber, b
 		return;
 	}
 
+	const auto silentStatus = isobus::CANHardwareInterface::is_running() ? PreviousCodesStatus::NoAnswer : PreviousCodesStatus::CanStopped;
+
 	for (auto &device : previousCodes)
 	{
 		if (PreviousCodesStatus::Waiting == device.second.status)
 		{
-			device.second.status = PreviousCodesStatus::NoAnswer;
+			device.second.status = silentStatus;
 		}
 	}
 	previous_codes_changed();
@@ -369,18 +386,38 @@ std::string DiagnosticsComponent::manufacturer_name(isobus::NAME name)
 	return (manufacturerMap.end() != manufacturer) ? manufacturer->second : std::string();
 }
 
-TextLayout DiagnosticsComponent::source_summary_layout(std::uint8_t address, const std::string &manufacturerName, const AttributedString &lamps, int width)
+TextLayout DiagnosticsComponent::source_summary_layout(std::uint8_t address, const std::string &manufacturerName, const AttributedString &details, int width)
 {
 	const Font diagnosticsFont{ FontOptions(FONT_HEIGHT) };
 	AttributedString sourceSummary;
 	sourceSummary.setWordWrap(AttributedString::WordWrap::byWord);
 	sourceSummary.setJustification(Justification::centredLeft);
-	sourceSummary.append(String("#" + std::to_string(address) + " " + manufacturerName), diagnosticsFont, Colours::white);
-	sourceSummary.append(lamps);
+	sourceSummary.append(String("#" + std::to_string(address) + " " + manufacturerName).trimEnd(), diagnosticsFont, Colours::white);
+	sourceSummary.append(details);
 
 	TextLayout retVal;
-	retVal.createLayout(sourceSummary, static_cast<float>(jmax(1, width - 4)));
+	retVal.createLayout(sourceSummary, static_cast<float>(jmax(1, width - 4 - RIGHT_MARGIN)));
 	return retVal;
+}
+
+TextLayout DiagnosticsComponent::previous_codes_layout(const PreviousCodesEntry &entry) const
+{
+	AttributedString reply;
+
+	if (entry.codes.empty())
+	{
+		reply.append(": " + previous_codes_status_text(entry.status), Font{ FontOptions(FONT_HEIGHT) }, Colours::lightgrey);
+	}
+	return source_summary_layout(entry.address, entry.manufacturerName, reply, getWidth());
+}
+
+void DiagnosticsComponent::draw_heading(Graphics &g, const String &text, int line) const
+{
+	const Rectangle<int> area(0, line * LINE_HEIGHT, getWidth(), LINE_HEIGHT);
+	g.setColour(Colours::darkgrey);
+	g.fillRect(area);
+	g.setColour(Colours::white);
+	g.drawText(text, area.withTrimmedLeft(4), Justification::centredLeft);
 }
 
 int DiagnosticsComponent::draw_code_table(Graphics &g, const std::vector<DiagnosticTroubleCode> &codes, Colour colour, int line) const
@@ -403,33 +440,28 @@ int DiagnosticsComponent::draw_code_table(Graphics &g, const std::vector<Diagnos
 	return line;
 }
 
-void DiagnosticsComponent::draw_previous_codes(Graphics &g, int line) const
+void DiagnosticsComponent::draw_previous_codes(Graphics &g) const
 {
-	g.setColour(Colours::grey);
-	g.drawText(TRANS("Previous codes") + ", " + previousCodesReadTime.formatted("%H:%M"), 4, line * LINE_HEIGHT, getWidth() - 4, LINE_HEIGHT, Justification::centredLeft);
+	int line = previousCodesLine;
+	draw_heading(g, TRANS("Previous codes") + ", " + previousCodesReadTime.formatted("%H:%M"), line);
 	line++;
 
 	if (previousCodes.empty())
 	{
-		g.drawText(TRANS("No devices on the bus"), 4, line * LINE_HEIGHT, getWidth() - 4, LINE_HEIGHT, Justification::centredLeft);
+		g.setColour(Colours::grey);
+		g.drawText(wasRunningAtRead ? TRANS("No devices on the bus") : TRANS("CAN Stopped"), 4, line * LINE_HEIGHT, getWidth() - 4, LINE_HEIGHT, Justification::centredLeft);
 	}
 
 	for (const auto &device : previousCodes)
 	{
 		const auto &entry = device.second;
 
-		const auto deviceLayout = source_summary_layout(entry.address, entry.manufacturerName, AttributedString(), getWidth());
+		const auto deviceLayout = previous_codes_layout(entry);
 		const auto deviceHeight = jmax(1, deviceLayout.getNumLines()) * LINE_HEIGHT;
 		deviceLayout.draw(g, Rectangle<float>(4.0f, static_cast<float>(line * LINE_HEIGHT), static_cast<float>(getWidth() - 4), static_cast<float>(deviceHeight)));
 		line += deviceHeight / LINE_HEIGHT;
 
-		if (entry.codes.empty())
-		{
-			g.setColour(Colours::lightgrey);
-			g.drawText(previous_codes_status_text(entry.status), SPN_COLUMN_X, line * LINE_HEIGHT, getWidth() - SPN_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
-			line++;
-		}
-		else
+		if (!entry.codes.empty())
 		{
 			line = draw_code_table(g, entry.codes, Colours::lightgrey, line);
 		}
@@ -444,14 +476,18 @@ String DiagnosticsComponent::previous_codes_status_text(PreviousCodesStatus stat
 			return TRANS("Waiting for an answer");
 		case PreviousCodesStatus::NotSupported:
 			return TRANS("Not supported");
+		case PreviousCodesStatus::AccessDenied:
+			return TRANS("Access denied");
 		case PreviousCodesStatus::Busy:
 			return TRANS("Busy");
 		case PreviousCodesStatus::NoAnswer:
 			return TRANS("No answer");
+		case PreviousCodesStatus::CanStopped:
+			return TRANS("CAN Stopped");
 		case PreviousCodesStatus::Answered:
 			break;
 	}
-	return TRANS("None");
+	return TRANS("No previous codes");
 }
 
 void DiagnosticsComponent::timerCallback()

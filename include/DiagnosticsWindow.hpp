@@ -28,12 +28,18 @@ public:
 	ServerMainComponent &parentServer;
 
 private:
+	/// @brief Turns the button off during a read, and keeps the previous codes in view until it is over or the user scrolls
+	void on_reading_previous_codes_changed(bool isReading);
+
+	void scroll_to_previous_codes();
+
 	static constexpr int BUTTON_HEIGHT = 28;
 
 	DiagnosticsComponent content;
 	Viewport viewport;
 	TextButton readButton;
 	Component windowContent;
+	int followedViewY = 0; ///< Where the last scroll to the previous codes left the view
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DiagnosticsWindow)
 };
