@@ -480,8 +480,8 @@ void ServerMainComponent::paint(juce::Graphics &g)
 	auto statusArea = juce::Rectangle<int>(getWidth() - CAN_STATUS_INDICATOR_WIDTH, 0, CAN_STATUS_INDICATOR_WIDTH, juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight());
 	{
 		juce::Graphics::ScopedSaveState backgroundState(g);
-		g.setOrigin(statusArea.getPosition());
-		getLookAndFeel().drawMenuBarBackground(g, statusArea.getWidth(), statusArea.getHeight(), false, menuBar);
+		g.setOrigin(menuBar.getRight(), 0); // Also behind the Collapse button
+		getLookAndFeel().drawMenuBarBackground(g, getWidth() - menuBar.getRight(), statusArea.getHeight(), false, menuBar);
 	}
 
 	auto statusColour = juce::Colours::grey;
