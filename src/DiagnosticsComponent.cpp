@@ -1,8 +1,8 @@
 //================================================================================================
 /// @file DiagnosticsComponent.cpp
 ///
-/// @brief Implements a GUI component to display active diagnostic trouble codes (DM1)
-/// reported by control functions on the bus.
+/// @brief Implements a GUI component to display the active (DM1) and previously active (DM2)
+/// diagnostic trouble codes reported by control functions on the bus.
 /// @author Sujan Dumaru
 ///
 /// @copyright The Open-Agriculture Developers
@@ -13,6 +13,9 @@
 
 #include "isobus/isobus/can_general_parameter_group_numbers.hpp"
 #include "isobus/isobus/can_network_manager.hpp"
+#include "isobus/isobus/can_parameter_group_number_request_protocol.hpp"
+
+#include <algorithm>
 
 /// @brief Returns coloured labels for the lamps a DM1 message reports as on
 /// @param[in] lampStatus The first byte of the DM1 payload (lamp status)
@@ -49,10 +52,13 @@ static AttributedString lamp_summary(std::uint8_t lampStatus, std::uint8_t lampF
 	return retVal;
 }
 
-DiagnosticsComponent::DiagnosticsComponent()
+DiagnosticsComponent::DiagnosticsComponent(std::shared_ptr<isobus::InternalControlFunction> serverControlFunction) :
+  serverControlFunction(std::move(serverControlFunction))
 {
 	setSize(WIDTH, LINE_HEIGHT);
 	isobus::CANNetworkManager::CANNetwork.add_any_control_function_parameter_group_number_callback(static_cast<std::uint32_t>(isobus::CANLibParameterGroupNumber::DiagnosticMessage1), process_dm1_message, this);
+	isobus::CANNetworkManager::CANNetwork.add_any_control_function_parameter_group_number_callback(static_cast<std::uint32_t>(isobus::CANLibParameterGroupNumber::DiagnosticMessage2), process_dm2_message, this);
+	isobus::CANNetworkManager::CANNetwork.add_any_control_function_parameter_group_number_callback(static_cast<std::uint32_t>(isobus::CANLibParameterGroupNumber::Acknowledge), process_acknowledgement, this);
 	startTimer(1000);
 }
 
@@ -60,20 +66,8 @@ DiagnosticsComponent::~DiagnosticsComponent()
 {
 	stopTimer();
 	isobus::CANNetworkManager::CANNetwork.remove_any_control_function_parameter_group_number_callback(static_cast<std::uint32_t>(isobus::CANLibParameterGroupNumber::DiagnosticMessage1), process_dm1_message, this);
-}
-
-TextLayout DiagnosticsComponent::source_summary_layout(const SourceEntry &entry, int width)
-{
-	const Font diagnosticsFont{ FontOptions(FONT_HEIGHT) };
-	AttributedString sourceSummary;
-	sourceSummary.setWordWrap(AttributedString::WordWrap::byWord);
-	sourceSummary.setJustification(Justification::centredLeft);
-	sourceSummary.append(String("#" + std::to_string(entry.address) + " " + entry.manufacturerName), diagnosticsFont, Colours::white);
-	sourceSummary.append(lamp_summary(entry.lampStatus, entry.lampFlash, diagnosticsFont));
-
-	TextLayout retVal;
-	retVal.createLayout(sourceSummary, static_cast<float>(jmax(1, width - 4)));
-	return retVal;
+	isobus::CANNetworkManager::CANNetwork.remove_any_control_function_parameter_group_number_callback(static_cast<std::uint32_t>(isobus::CANLibParameterGroupNumber::DiagnosticMessage2), process_dm2_message, this);
+	isobus::CANNetworkManager::CANNetwork.remove_any_control_function_parameter_group_number_callback(static_cast<std::uint32_t>(isobus::CANLibParameterGroupNumber::Acknowledge), process_acknowledgement, this);
 }
 
 void DiagnosticsComponent::paint(Graphics &g)
@@ -81,39 +75,28 @@ void DiagnosticsComponent::paint(Graphics &g)
 	g.fillAll(Colours::black);
 	g.setFont(FONT_HEIGHT);
 
+	int line = 0;
+
 	if (sources.empty())
 	{
 		g.setColour(Colours::grey);
 		g.drawFittedText(TRANS("No active DTCs"), 4, 0, getWidth() - 4, LINE_HEIGHT, Justification::centredLeft, 1);
-		return;
+		line++;
 	}
-
-	int line = 0;
 
 	for (const auto &source : sources)
 	{
 		const auto &entry = source.second;
 
-		const auto sourceLayout = source_summary_layout(entry, getWidth());
+		const auto sourceLayout = source_summary_layout(entry.address, entry.manufacturerName, lamp_summary(entry.lampStatus, entry.lampFlash, Font{ FontOptions(FONT_HEIGHT) }), getWidth());
 		const auto sourceHeight = jmax(1, sourceLayout.getNumLines()) * LINE_HEIGHT;
 		sourceLayout.draw(g, Rectangle<float>(4.0f, static_cast<float>(line * LINE_HEIGHT), static_cast<float>(getWidth() - 4), static_cast<float>(sourceHeight)));
-		line += sourceHeight / LINE_HEIGHT;
+		line = draw_code_table(g, entry.activeDTCs, Colours::yellow, line + (sourceHeight / LINE_HEIGHT));
+	}
 
-		g.setColour(Colours::grey);
-		g.drawText("SPN", SPN_COLUMN_X, line * LINE_HEIGHT, FMI_COLUMN_X - SPN_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
-		g.drawText("FMI", FMI_COLUMN_X, line * LINE_HEIGHT, COUNT_COLUMN_X - FMI_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
-		g.drawText(TRANS("Count"), COUNT_COLUMN_X, line * LINE_HEIGHT, getWidth() - COUNT_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
-		line++;
-
-		g.setColour(Colours::yellow);
-
-		for (const auto &dtc : entry.activeDTCs)
-		{
-			g.drawText(String(std::to_string(dtc.suspectParameterNumber)), SPN_COLUMN_X, line * LINE_HEIGHT, FMI_COLUMN_X - SPN_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
-			g.drawText(String(std::to_string(dtc.failureModeIdentifier)), FMI_COLUMN_X, line * LINE_HEIGHT, COUNT_COLUMN_X - FMI_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
-			g.drawText((DiagnosticTroubleCode::OCCURRENCE_COUNT_NOT_AVAILABLE == dtc.occurrenceCount) ? String("-") : String(dtc.occurrenceCount), COUNT_COLUMN_X, line * LINE_HEIGHT, getWidth() - COUNT_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
-			line++;
-		}
+	if (0 != previousCodesReadNumber)
+	{
+		draw_previous_codes(g, line);
 	}
 }
 
@@ -123,7 +106,23 @@ void DiagnosticsComponent::update_content_height()
 
 	for (const auto &source : sources)
 	{
-		numberOfLines += jmax(1, source_summary_layout(source.second, getWidth()).getNumLines()) + 1 + static_cast<int>(source.second.activeDTCs.size());
+		const auto &entry = source.second;
+		const auto sourceLayout = source_summary_layout(entry.address, entry.manufacturerName, lamp_summary(entry.lampStatus, entry.lampFlash, Font{ FontOptions(FONT_HEIGHT) }), getWidth());
+
+		numberOfLines += jmax(1, sourceLayout.getNumLines()) + 1 + static_cast<int>(entry.activeDTCs.size());
+	}
+
+	if (0 != previousCodesReadNumber)
+	{
+		numberOfLines += previousCodes.empty() ? 2 : 1;
+
+		for (const auto &device : previousCodes)
+		{
+			const auto &entry = device.second;
+			const auto deviceLayout = source_summary_layout(entry.address, entry.manufacturerName, AttributedString(), getWidth());
+
+			numberOfLines += jmax(1, deviceLayout.getNumLines()) + 1 + static_cast<int>(entry.codes.size());
+		}
 	}
 
 	int newHeight = numberOfLines * LINE_HEIGHT;
@@ -135,6 +134,34 @@ void DiagnosticsComponent::update_content_height()
 	}
 	setSize(getWidth(), newHeight);
 	repaint();
+}
+
+void DiagnosticsComponent::read_previous_codes()
+{
+	if (is_reading_previous_codes())
+	{
+		return;
+	}
+
+	previousCodesReadNumber++;
+	previousCodesReadTime = Time::getCurrentTime();
+	previousCodes.clear();
+
+	for (const auto &controlFunction : isobus::CANNetworkManager::CANNetwork.get_control_functions(false))
+	{
+		if ((nullptr != controlFunction) &&
+		    (serverControlFunction->get_can_port() == controlFunction->get_can_port()) &&
+		    (isobus::ControlFunction::Type::Internal != controlFunction->get_type()))
+		{
+			previousCodes[controlFunction->get_NAME().get_full_name()] = { controlFunction->get_address(), manufacturer_name(controlFunction->get_NAME()), PreviousCodesStatus::Waiting, {} };
+		}
+	}
+	previous_codes_changed();
+
+	if (is_reading_previous_codes())
+	{
+		request_previous_codes(false);
+	}
 }
 
 void DiagnosticsComponent::process_dm1_message(const isobus::CANMessage &message, void *parent)
@@ -154,15 +181,10 @@ void DiagnosticsComponent::process_dm1_message(const isobus::CANMessage &message
 
 	SourceEntry entry;
 	entry.address = source->get_address();
+	entry.manufacturerName = manufacturer_name(source->get_NAME());
 	entry.lampStatus = data.at(0);
 	entry.lampFlash = data.at(1);
 	entry.lastSeenTimestamp = Time::getMillisecondCounter();
-
-	if (manufacturerMap.find(source->get_NAME().get_manufacturer_code()) != manufacturerMap.end())
-	{
-		entry.manufacturerName = manufacturerMap.at(source->get_NAME().get_manufacturer_code());
-	}
-
 	entry.activeDTCs = parse_trouble_codes(data);
 
 	// DM1 arrives on the CAN thread, and the sources are only touched on the message thread
@@ -185,6 +207,251 @@ void DiagnosticsComponent::update_source(std::uint64_t sourceNAME, SourceEntry e
 		sources[sourceNAME] = std::move(entry);
 	}
 	update_content_height();
+}
+
+void DiagnosticsComponent::process_dm2_message(const isobus::CANMessage &message, void *parent)
+{
+	auto *component = static_cast<DiagnosticsComponent *>(parent);
+	const auto source = message.get_source_control_function();
+	const auto &data = message.get_data();
+
+	if ((nullptr == component) ||
+	    (nullptr == source) ||
+	    (isobus::ControlFunction::Type::Internal == source->get_type()) ||
+	    (data.size() < 8))
+	{
+		return;
+	}
+
+	MessageManager::callAsync([safeComponent = SafePointer<DiagnosticsComponent>(component), sourceNAME = source->get_NAME().get_full_name(), codes = parse_trouble_codes(data)]() mutable {
+		if (nullptr != safeComponent)
+		{
+			safeComponent->update_previous_codes(sourceNAME, PreviousCodesStatus::Answered, std::move(codes));
+		}
+	});
+}
+
+void DiagnosticsComponent::process_acknowledgement(const isobus::CANMessage &message, void *parent)
+{
+	auto *component = static_cast<DiagnosticsComponent *>(parent);
+	const auto source = message.get_source_control_function();
+	const auto &data = message.get_data();
+
+	if ((nullptr == component) ||
+	    (nullptr == source) ||
+	    (isobus::ControlFunction::Type::Internal == source->get_type()) ||
+	    (data.size() < 8) ||
+	    (static_cast<std::uint32_t>(isobus::CANLibParameterGroupNumber::DiagnosticMessage2) != message.get_uint24_at(5)))
+	{
+		return;
+	}
+
+	// A global acknowledgement says in its fifth byte which address it is meant for
+	if ((nullptr == message.get_destination_control_function()) &&
+	    (component->serverControlFunction->get_address() != data.at(4)))
+	{
+		return;
+	}
+
+	PreviousCodesStatus status;
+
+	switch (static_cast<isobus::AcknowledgementType>(data.at(0) & 0x0F))
+	{
+		case isobus::AcknowledgementType::Negative:
+		{
+			status = PreviousCodesStatus::NotSupported;
+		}
+		break;
+
+		case isobus::AcknowledgementType::AccessDenied:
+		case isobus::AcknowledgementType::CannotRespond:
+		{
+			status = PreviousCodesStatus::Busy;
+		}
+		break;
+
+		default:
+			return;
+	}
+
+	MessageManager::callAsync([safeComponent = SafePointer<DiagnosticsComponent>(component), sourceNAME = source->get_NAME().get_full_name(), status]() {
+		if (nullptr != safeComponent)
+		{
+			safeComponent->update_previous_codes(sourceNAME, status, {});
+		}
+	});
+}
+
+void DiagnosticsComponent::update_previous_codes(std::uint64_t sourceNAME, PreviousCodesStatus status, std::vector<DiagnosticTroubleCode> codes)
+{
+	const auto device = previousCodes.find(sourceNAME);
+
+	if ((previousCodes.end() == device) ||
+	    ((PreviousCodesStatus::Answered != status) &&
+	     (PreviousCodesStatus::Waiting != device->second.status) &&
+	     (PreviousCodesStatus::NoAnswer != device->second.status)))
+	{
+		return;
+	}
+
+	device->second.status = status;
+	device->second.codes = std::move(codes);
+	previous_codes_changed();
+}
+
+void DiagnosticsComponent::request_previous_codes(bool isLastTry)
+{
+	for (const auto &controlFunction : isobus::CANNetworkManager::CANNetwork.get_control_functions(false))
+	{
+		if ((nullptr == controlFunction) || (serverControlFunction->get_can_port() != controlFunction->get_can_port()))
+		{
+			continue;
+		}
+
+		const auto device = previousCodes.find(controlFunction->get_NAME().get_full_name());
+
+		if ((previousCodes.end() != device) && (PreviousCodesStatus::Waiting == device->second.status))
+		{
+			isobus::ParameterGroupNumberRequestProtocol::request_parameter_group_number(static_cast<std::uint32_t>(isobus::CANLibParameterGroupNumber::DiagnosticMessage2), serverControlFunction, controlFunction);
+		}
+	}
+
+	Timer::callAfterDelay(PREVIOUS_CODES_TIMEOUT_MS, [safeComponent = SafePointer<DiagnosticsComponent>(this), readNumber = previousCodesReadNumber, isLastTry]() {
+		if (nullptr != safeComponent)
+		{
+			safeComponent->on_previous_codes_timeout(readNumber, isLastTry);
+		}
+	});
+}
+
+void DiagnosticsComponent::on_previous_codes_timeout(std::uint32_t readNumber, bool isLastTry)
+{
+	if ((readNumber != previousCodesReadNumber) || !is_reading_previous_codes())
+	{
+		return;
+	}
+
+	if (!isLastTry)
+	{
+		request_previous_codes(true);
+		return;
+	}
+
+	for (auto &device : previousCodes)
+	{
+		if (PreviousCodesStatus::Waiting == device.second.status)
+		{
+			device.second.status = PreviousCodesStatus::NoAnswer;
+		}
+	}
+	previous_codes_changed();
+}
+
+bool DiagnosticsComponent::is_reading_previous_codes() const
+{
+	return std::any_of(previousCodes.begin(), previousCodes.end(), [](const auto &device) { return PreviousCodesStatus::Waiting == device.second.status; });
+}
+
+void DiagnosticsComponent::previous_codes_changed()
+{
+	update_content_height();
+
+	if (onReadingPreviousCodesChanged)
+	{
+		onReadingPreviousCodesChanged(is_reading_previous_codes());
+	}
+}
+
+std::string DiagnosticsComponent::manufacturer_name(isobus::NAME name)
+{
+	const auto manufacturer = manufacturerMap.find(name.get_manufacturer_code());
+
+	return (manufacturerMap.end() != manufacturer) ? manufacturer->second : std::string();
+}
+
+TextLayout DiagnosticsComponent::source_summary_layout(std::uint8_t address, const std::string &manufacturerName, const AttributedString &lamps, int width)
+{
+	const Font diagnosticsFont{ FontOptions(FONT_HEIGHT) };
+	AttributedString sourceSummary;
+	sourceSummary.setWordWrap(AttributedString::WordWrap::byWord);
+	sourceSummary.setJustification(Justification::centredLeft);
+	sourceSummary.append(String("#" + std::to_string(address) + " " + manufacturerName), diagnosticsFont, Colours::white);
+	sourceSummary.append(lamps);
+
+	TextLayout retVal;
+	retVal.createLayout(sourceSummary, static_cast<float>(jmax(1, width - 4)));
+	return retVal;
+}
+
+int DiagnosticsComponent::draw_code_table(Graphics &g, const std::vector<DiagnosticTroubleCode> &codes, Colour colour, int line) const
+{
+	g.setColour(Colours::grey);
+	g.drawText("SPN", SPN_COLUMN_X, line * LINE_HEIGHT, FMI_COLUMN_X - SPN_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
+	g.drawText("FMI", FMI_COLUMN_X, line * LINE_HEIGHT, COUNT_COLUMN_X - FMI_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
+	g.drawText(TRANS("Count"), COUNT_COLUMN_X, line * LINE_HEIGHT, getWidth() - COUNT_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
+	line++;
+
+	g.setColour(colour);
+
+	for (const auto &dtc : codes)
+	{
+		g.drawText(String(std::to_string(dtc.suspectParameterNumber)), SPN_COLUMN_X, line * LINE_HEIGHT, FMI_COLUMN_X - SPN_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
+		g.drawText(String(std::to_string(dtc.failureModeIdentifier)), FMI_COLUMN_X, line * LINE_HEIGHT, COUNT_COLUMN_X - FMI_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
+		g.drawText((DiagnosticTroubleCode::OCCURRENCE_COUNT_NOT_AVAILABLE == dtc.occurrenceCount) ? String("-") : String(dtc.occurrenceCount), COUNT_COLUMN_X, line * LINE_HEIGHT, getWidth() - COUNT_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
+		line++;
+	}
+	return line;
+}
+
+void DiagnosticsComponent::draw_previous_codes(Graphics &g, int line) const
+{
+	g.setColour(Colours::grey);
+	g.drawText(TRANS("Previous codes") + ", " + previousCodesReadTime.formatted("%H:%M"), 4, line * LINE_HEIGHT, getWidth() - 4, LINE_HEIGHT, Justification::centredLeft);
+	line++;
+
+	if (previousCodes.empty())
+	{
+		g.drawText(TRANS("No devices on the bus"), 4, line * LINE_HEIGHT, getWidth() - 4, LINE_HEIGHT, Justification::centredLeft);
+	}
+
+	for (const auto &device : previousCodes)
+	{
+		const auto &entry = device.second;
+
+		const auto deviceLayout = source_summary_layout(entry.address, entry.manufacturerName, AttributedString(), getWidth());
+		const auto deviceHeight = jmax(1, deviceLayout.getNumLines()) * LINE_HEIGHT;
+		deviceLayout.draw(g, Rectangle<float>(4.0f, static_cast<float>(line * LINE_HEIGHT), static_cast<float>(getWidth() - 4), static_cast<float>(deviceHeight)));
+		line += deviceHeight / LINE_HEIGHT;
+
+		if (entry.codes.empty())
+		{
+			g.setColour(Colours::lightgrey);
+			g.drawText(previous_codes_status_text(entry.status), SPN_COLUMN_X, line * LINE_HEIGHT, getWidth() - SPN_COLUMN_X, LINE_HEIGHT, Justification::centredLeft);
+			line++;
+		}
+		else
+		{
+			line = draw_code_table(g, entry.codes, Colours::lightgrey, line);
+		}
+	}
+}
+
+String DiagnosticsComponent::previous_codes_status_text(PreviousCodesStatus status)
+{
+	switch (status)
+	{
+		case PreviousCodesStatus::Waiting:
+			return TRANS("Waiting for an answer");
+		case PreviousCodesStatus::NotSupported:
+			return TRANS("Not supported");
+		case PreviousCodesStatus::Busy:
+			return TRANS("Busy");
+		case PreviousCodesStatus::NoAnswer:
+			return TRANS("No answer");
+		case PreviousCodesStatus::Answered:
+			break;
+	}
+	return TRANS("None");
 }
 
 void DiagnosticsComponent::timerCallback()

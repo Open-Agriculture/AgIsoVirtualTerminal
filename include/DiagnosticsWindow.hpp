@@ -1,8 +1,8 @@
 //================================================================================================
 /// @file DiagnosticsWindow.hpp
 ///
-/// @brief Defines a separate window that shows active diagnostic trouble codes (DM1)
-/// reported by control functions on the bus.
+/// @brief Defines a separate window that shows the active (DM1) and previously active (DM2)
+/// diagnostic trouble codes reported by control functions on the bus.
 /// @author Sujan Dumaru
 ///
 /// @copyright 2026 The Open-Agriculture Developers
@@ -17,16 +17,23 @@ class ServerMainComponent;
 class DiagnosticsWindow : public DocumentWindow
 {
 public:
-	explicit DiagnosticsWindow(ServerMainComponent &parentComponent);
+	DiagnosticsWindow(ServerMainComponent &parentComponent, std::shared_ptr<isobus::InternalControlFunction> serverControlFunction);
 
 	void closeButtonPressed() override;
 	void resized() override;
 
+	/// @brief Sets the title and the button text in the UI language, and repaints the list
+	void update_texts();
+
 	ServerMainComponent &parentServer;
 
 private:
+	static constexpr int BUTTON_HEIGHT = 28;
+
 	DiagnosticsComponent content;
 	Viewport viewport;
+	TextButton readButton;
+	Component windowContent;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DiagnosticsWindow)
 };
