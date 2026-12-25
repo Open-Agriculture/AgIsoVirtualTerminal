@@ -579,6 +579,7 @@ void ServerMainComponent::getAllCommands(juce::Array<juce::CommandID> &allComman
 	allCommands.add(static_cast<int>(CommandIDs::GenerateLogPackageFromCurrentSession));
 	allCommands.add(static_cast<int>(CommandIDs::ClearISOData));
 	allCommands.add(static_cast<int>(CommandIDs::ShowDiagnostics));
+	allCommands.add(static_cast<int>(CommandIDs::ShowBusTraffic));
 	allCommands.add(static_cast<int>(CommandIDs::StartStop));
 	allCommands.add(static_cast<int>(CommandIDs::AutoStart));
 	allCommands.add(static_cast<int>(CommandIDs::CheckForUpdates));
@@ -647,6 +648,12 @@ void ServerMainComponent::getCommandInfo(juce::CommandID commandID, ApplicationC
 		case CommandIDs::ShowDiagnostics:
 		{
 			result.setInfo(TRANS("Diagnostics"), TRANS("Show active diagnostic trouble codes from devices on the bus"), "Troubleshooting", 0);
+		}
+		break;
+
+		case CommandIDs::ShowBusTraffic:
+		{
+			result.setInfo(TRANS("Bus Traffic"), TRANS("Show which devices send which messages on the bus"), "Troubleshooting", 0);
 		}
 		break;
 
@@ -996,6 +1003,13 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 		}
 		break;
 
+		case static_cast<int>(CommandIDs::ShowBusTraffic):
+		{
+			show_bus_traffic_window();
+			retVal = true;
+		}
+		break;
+
 		case static_cast<int>(CommandIDs::StartStop):
 		{
 			if (is_waiting_for_adapter())
@@ -1155,6 +1169,7 @@ PopupMenu ServerMainComponent::getMenuForIndex(int index, const juce::String &)
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::GenerateLogPackageFromCurrentSession));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::ClearISOData));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::ShowDiagnostics));
+			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::ShowBusTraffic));
 		}
 		break;
 
@@ -1192,6 +1207,21 @@ void ServerMainComponent::show_diagnostics_window()
 	diagnosticsWindow->setAlwaysOnTop(alwaysOnTop);
 	diagnosticsWindow->setVisible(true);
 	diagnosticsWindow->toFront(true);
+}
+
+void ServerMainComponent::show_bus_traffic_window()
+{
+	if (nullptr == busTrafficWindow)
+	{
+		busTrafficWindow = std::make_unique<BusTrafficWindow>(busTraffic);
+		busTrafficWindow->addToDesktop();
+		const auto displayArea = Desktop::getInstance().getDisplays().getPrimaryDisplay()->userBounds.toNearestInt().reduced(20);
+		const juce::Rectangle<int> area(BusTrafficWindow::WIDTH, BusTrafficWindow::HEIGHT);
+		busTrafficWindow->setBounds(area.withCentre(displayArea.getCentre()).constrainedWithin(displayArea));
+	}
+	busTrafficWindow->setAlwaysOnTop(alwaysOnTop);
+	busTrafficWindow->setVisible(true);
+	busTrafficWindow->toFront(true);
 }
 
 juce::String ServerMainComponent::get_window_state() const
@@ -1712,6 +1742,7 @@ void ServerMainComponent::open_can_interface(bool retry)
 		diagnosticProtocol->update();
 	});
 	canLog.register_can_listeners();
+	register_bus_traffic_listeners();
 
 	bool started = isobus::CANHardwareInterface::start();
 	screen.dataMaskRenderer.set_has_started(true);
@@ -1725,6 +1756,15 @@ void ServerMainComponent::open_can_interface(bool retry)
 	{
 		stop_can_interface_with_alert(NEEDS_TRANS("Could not start the CAN interface"));
 	}
+}
+
+void ServerMainComponent::register_bus_traffic_listeners()
+{
+	const auto countFrame = [this](const isobus::CANMessageFrame &frame) {
+		busTraffic.add_frame(frame, isobus::SystemTiming::get_timestamp_ms());
+	};
+	isobus::CANHardwareInterface::get_can_frame_received_event_dispatcher().add_listener(countFrame);
+	isobus::CANHardwareInterface::get_can_frame_transmitted_event_dispatcher().add_listener(countFrame);
 }
 
 #if JUCE_ANDROID
@@ -2378,6 +2418,10 @@ void ServerMainComponent::apply_selected_language()
 	if (nullptr != diagnosticsWindow)
 	{
 		diagnosticsWindow->update_texts();
+	}
+	if (nullptr != busTrafficWindow)
+	{
+		busTrafficWindow->update_texts();
 	}
 	collapseButton.setButtonText(TRANS("Collapse"));
 	menuItemsChanged();

@@ -163,6 +163,8 @@ set(AGISOVT_APP_SOURCES
     "src/LoggerComponent.cpp"
     "src/DiagnosticsComponent.cpp"
     "src/DiagnosticsWindow.cpp"
+    "src/BusTrafficComponent.cpp"
+    "src/BusTrafficWindow.cpp"
     "src/AlarmMaskAudio.cpp"
     "src/AudioSignalSource.cpp"
     "src/ASCIILogFile.cpp"
