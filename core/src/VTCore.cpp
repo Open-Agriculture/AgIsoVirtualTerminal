@@ -692,8 +692,8 @@ void VTCore::repeat_pointing_event()
 
 void VTCore::focus_touched_object(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::shared_ptr<isobus::VTObject> object, bool openForInput)
 {
-	// Below VT version 4 a Button or Key can't be selected, so the focus stays where it is
-	if ((nullptr == workingSet) || (!can_report_focus(object)))
+	// Below version 4 a Button or Key can't be selected, so the focus stays where it is
+	if ((nullptr == workingSet) || (!can_report_focus(workingSet, object)))
 	{
 		return;
 	}
@@ -705,7 +705,7 @@ void VTCore::focus_touched_object(std::shared_ptr<isobus::VirtualTerminalServerM
 	{
 		const auto previous = workingSet->get_object_by_id(previousID);
 
-		if (can_report_focus(previous))
+		if (can_report_focus(workingSet, previous))
 		{
 			send_select_input_object_message(previousID, false, false, destination);
 		}
@@ -741,7 +741,7 @@ void VTCore::drop_touched_focus(std::shared_ptr<isobus::VirtualTerminalServerMan
 		return;
 	}
 
-	if ((reportedObjectID != touchedFocusObjectID) && can_report_focus(workingSet->get_object_by_id(touchedFocusObjectID)))
+	if ((reportedObjectID != touchedFocusObjectID) && can_report_focus(workingSet, workingSet->get_object_by_id(touchedFocusObjectID)))
 	{
 		send_select_input_object_message(touchedFocusObjectID, false, false, get_client_control_function_for_working_set(workingSet));
 	}
@@ -1278,10 +1278,10 @@ bool VTCore::are_both_version_4_or_later(const std::shared_ptr<isobus::VirtualTe
 	return (settings.version >= VTVersion::Version4) && (4 <= clientVersion) && (VERSION_2_OR_OLDER != clientVersion);
 }
 
-bool VTCore::can_report_focus(std::shared_ptr<isobus::VTObject> object) const
+bool VTCore::can_report_focus(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, const std::shared_ptr<isobus::VTObject> &object) const
 {
 	return (nullptr != object) &&
-	  ((get_version() >= VTVersion::Version4) ||
+	  (are_both_version_4_or_later(workingSet) ||
 	   ((isobus::VirtualTerminalObjectType::Button != object->get_object_type()) && (isobus::VirtualTerminalObjectType::Key != object->get_object_type())));
 }
 

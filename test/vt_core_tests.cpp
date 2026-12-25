@@ -1732,9 +1732,9 @@ class VTCoreTouchTests : public VTCoreBusTests
 protected:
 	using Messages = std::vector<std::array<std::uint16_t, 4>>;
 
-	bool connect_touched_client(std::uint8_t address)
+	bool connect_touched_client(std::uint8_t address, std::uint8_t version = 5)
 	{
-		workingSet = connect_client(address);
+		workingSet = connect_client(address, TEST_POOL, version);
 		return nullptr != workingSet;
 	}
 
@@ -1883,6 +1883,16 @@ TEST_F(VTCoreTouchTests, AVersion3VTDoesNotFocusATouchedButton)
 {
 	ASSERT_TRUE(connect_touched_client(0x4F));
 	core.get_settings().version = isobus::VirtualTerminalBase::VTVersion::Version3;
+
+	touch(4000);
+
+	EXPECT_TRUE(read_selections().empty());
+	EXPECT_EQ(isobus::NULL_OBJECT_ID, workingSet->get_object_focus());
+}
+
+TEST_F(VTCoreTouchTests, ATouchedButtonOfAVersion3ClientIsNotFocused)
+{
+	ASSERT_TRUE(connect_touched_client(0x6C, 3));
 
 	touch(4000);
 

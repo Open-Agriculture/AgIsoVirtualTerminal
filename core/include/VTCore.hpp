@@ -381,8 +381,8 @@ private:
 	/// @returns True if both are version 4 or later
 	bool are_both_version_4_or_later(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const;
 
-	// VT version 3 and prior can't report a Button or Key as selected
-	bool can_report_focus(std::shared_ptr<isobus::VTObject> object) const;
+	// Version 3 and prior can't report a Button or Key as selected
+	bool can_report_focus(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, const std::shared_ptr<isobus::VTObject> &object) const;
 
 	/// @brief Logs each version of the client that is not offered, because an older version stored it in several files
 	static void log_retired_versions(const VersionStorage &storage, std::size_t labelLength, isobus::NAME clientNAME);
