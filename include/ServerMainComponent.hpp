@@ -12,6 +12,8 @@
 
 #include "ASCIILogFile.hpp"
 #include "AudioSignalSource.hpp"
+#include "BusTraffic.hpp"
+#include "BusTrafficWindow.hpp"
 #include "CANAdapterMatch.hpp"
 #include "CollapsedButton.hpp"
 #include "ConfigureHardwareWindow.hpp"
@@ -150,6 +152,7 @@ public:
 	void on_collapsed_button_moved();
 
 	void show_diagnostics_window();
+	void show_bus_traffic_window();
 
 	void identify_vt() override;
 
@@ -219,6 +222,7 @@ private:
 		ScalePoolsToDataMask,
 		FrameFirstInput,
 		ShowDiagnostics,
+		ShowBusTraffic,
 		CollapseWindow,
 		RestoreOnAlarm
 	};
@@ -371,6 +375,10 @@ private:
 	/// @param[in] retry Whether to keep trying when a channel could not be opened, instead of showing an alert
 	void open_can_interface(bool retry);
 
+	/// @brief Feeds the received and transmitted frames to busTraffic. CANHardwareInterface::stop() removes every
+	/// listener, so this has to be called before every start.
+	void register_bus_traffic_listeners();
+
 #if JUCE_ANDROID
 	/// @brief Starts the CAN interface on a driver that finished connecting, unless Stop was pressed meanwhile
 	/// @param[in] driver The driver, or nullptr if it is gone
@@ -418,6 +426,8 @@ private:
 	std::map<std::uint64_t, juce::Component::SafePointer<AlertWindow>> operatorNoticeBoxes; ///< The last notice of each working set master, by NAME
 	std::unique_ptr<ConfigureHardwareWindow> configureHardwareWindow;
 	std::unique_ptr<DiagnosticsWindow> diagnosticsWindow;
+	BusTraffic busTraffic;
+	std::unique_ptr<BusTrafficWindow> busTrafficWindow;
 	std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> &parentCANDrivers;
 	SavedCANAdapter savedCANAdapter; ///< The CAN adapter the user picked
 	std::uint32_t savedCANAdapterDriver = NO_DRIVER_INDEX; ///< Which driver the picked adapter belongs to
