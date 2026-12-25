@@ -36,7 +36,7 @@ public:
 	enum class ReleaseReason
 	{
 		Released,
-		Aborted ///< A version 4 or later VT reports it as such
+		Aborted ///< A version 4 or later VT reports it as such to a version 4 or later client
 	};
 
 	/// @brief Creates the server and initializes it. Start CAN only once the window is built, as any received message can call it.
@@ -375,6 +375,11 @@ private:
 	/// @brief Sends the Pointing Event message for the current touch
 	/// @param[in] touchState The touch state to report
 	void send_pointing_event(KeyActivationCode touchState);
+
+	/// @brief Checks if both the VT and a client are version 4 or later, so the client knows what version 4 added
+	/// @param[in] workingSet The working set of the client
+	/// @returns True if both are version 4 or later
+	bool are_both_version_4_or_later(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const;
 
 	// VT version 3 and prior can't report a Button or Key as selected
 	bool can_report_focus(std::shared_ptr<isobus::VTObject> object) const;

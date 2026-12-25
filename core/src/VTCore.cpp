@@ -498,10 +498,11 @@ void VTCore::set_button_held(std::shared_ptr<isobus::VirtualTerminalServerManage
 
 void VTCore::release_held_buttons(HeldKind kind, ReleaseReason reason)
 {
-	const auto activationCode = ((ReleaseReason::Aborted == reason) && (settings.version >= VTVersion::Version4)) ? KeyActivationCode::ButtonPressAborted : KeyActivationCode::ButtonUnlatchedOrReleased;
-
 	const auto releasedButtons = std::stable_partition(heldButtons.begin(), heldButtons.end(), [kind](const HeldButtonData &button) { return kind != button.kind; });
-	std::for_each(releasedButtons, heldButtons.end(), [this, activationCode](const HeldButtonData &button) { send_held_button_activation(button, activationCode); });
+	std::for_each(releasedButtons, heldButtons.end(), [this, reason](const HeldButtonData &button) {
+		const bool sendAborted = (ReleaseReason::Aborted == reason) && are_both_version_4_or_later(button.associatedWorkingSet);
+		send_held_button_activation(button, sendAborted ? KeyActivationCode::ButtonPressAborted : KeyActivationCode::ButtonUnlatchedOrReleased);
+	});
 	heldButtons.erase(releasedButtons, heldButtons.end());
 }
 
@@ -1267,6 +1268,14 @@ void VTCore::send_pointing_event(KeyActivationCode touchState)
 	// The stack leaves out what the reported VT version can't carry
 	send_pointing_event_message(touchState, pointingX, pointingY, pointingMask->get_id(), pointingWorkingSet->get_control_function());
 	pointingTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+}
+
+bool VTCore::are_both_version_4_or_later(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const
+{
+	constexpr std::uint8_t VERSION_2_OR_OLDER = 0xFF;
+	const std::uint8_t clientVersion = workingSet->get_working_set_version();
+
+	return (settings.version >= VTVersion::Version4) && (4 <= clientVersion) && (VERSION_2_OR_OLDER != clientVersion);
 }
 
 bool VTCore::can_report_focus(std::shared_ptr<isobus::VTObject> object) const
