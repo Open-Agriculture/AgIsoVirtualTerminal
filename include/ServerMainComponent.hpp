@@ -19,6 +19,7 @@
 #include "LoggerComponent.hpp"
 #include "ScreenComponent.hpp"
 #include "SoftKeyMaskComponent.hpp"
+#include "TouchMenuBar.hpp"
 #include "TractorLanguageRequest.hpp"
 #include "UpdateChecker.hpp"
 #include "VTCore.hpp"
@@ -390,7 +391,7 @@ private:
 	juce::ApplicationCommandManager mCommandManager;
 	UpdateChecker updateChecker;
 	ScreenComponent screen;
-	MenuBarComponent menuBar;
+	TouchMenuBar menuBar;
 	LoggerComponent logger;
 	Viewport loggerViewport;
 	Component dialogStage; ///< On Android the dialogs' parent, tall so AlertWindow doesn't cut them to the screen
