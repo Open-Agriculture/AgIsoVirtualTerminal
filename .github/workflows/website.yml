@@ -29,6 +29,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          # Always the latest main, also when started by hand from another branch or when an older run starts late
+          ref: main
       - name: Upload the site
         uses: actions/upload-pages-artifact@v5
         with:
