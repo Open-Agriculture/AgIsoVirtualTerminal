@@ -108,7 +108,7 @@
     "Select if the log window should be shown or hidden. Showing the log window may affect performance.": "Välj om loggfönstret ska visas eller döljas. Visning kan påverka prestandan.",
     "Select the CAN driver to use": "Välj vilken CAN-drivrutin som ska användas",
     "Selects which CAN hardware to connect to": "Väljer vilken CAN-hårdvara som ska anslutas",
-    "Show active diagnostic trouble codes from devices on the bus": "Visa aktiva diagnostiska felkoder (DTC) från enheter på bussen",
+    "Show active diagnostic trouble codes from devices on the bus": "Visa aktiva och föregående diagnostiska felkoder (DTC) från enheter på bussen",
     "Show dedicated ACK button when an alarm mask is active": "Visa en särskild kvitteringsknapp när en larmmask är aktiv",
     "Socket CAN Interface Name": "Namn på SocketCAN-gränssnitt",
     "Soft Key Designator Height (min 60)": "Höjd på funktionsknappens symbol (minst 60)",
@@ -176,5 +176,15 @@
     "Faulty object: {object}.": "Felaktigt objekt: {object}.",
     "The connection to {source} was lost.": "Anslutningen till {source} förlorades.",
     "The object pool of {source} was rejected, error codes {codes}.": "Objektpoolen för {source} avvisades, felkoder {codes}.",
-    "Working Set": "Arbetsset"
+    "Working Set": "Arbetsset",
+    "Access denied": "Åtkomst nekad",
+    "Active codes": "Aktiva koder",
+    "Busy": "Upptagen",
+    "No answer": "Inget svar",
+    "No devices on the bus": "Inga enheter på bussen",
+    "No previous codes": "Inga föregående koder",
+    "Not supported": "Stöds inte",
+    "Previous codes": "Föregående koder",
+    "Read previous codes": "Läs föregående koder",
+    "Waiting for an answer": "Väntar på ett svar"
 }
