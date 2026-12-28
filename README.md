@@ -6,7 +6,7 @@
 
 *The experimental free and open-source ISOBUS virtual terminal for everyone - from hobbyists to industry!*
 
-[Issues & Suggestions](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/issues) | [Help translate](https://hosted.weblate.org/engage/agisovirtualterminal/) | [Discussions](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/discussions) | [Discord](https://discord.gg/uU2XMVUD4b) | [Telegram](https://t.me/+kzd4-9Je5bo1ZDg6)
+[Website](https://open-agriculture.github.io/AgIsoVirtualTerminal/) | [FAQ](https://open-agriculture.github.io/AgIsoVirtualTerminal/#faq) | [Issues & Suggestions](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/issues) | [Help translate](https://hosted.weblate.org/engage/agisovirtualterminal/) | [Discussions](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/discussions) | [Discord](https://discord.gg/uU2XMVUD4b) | [Telegram](https://t.me/+kzd4-9Je5bo1ZDg6)
 
 [![Release](https://img.shields.io/github/v/release/Open-Agriculture/AgIsoVirtualTerminal)](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/releases/latest)
 [![Last Commit](https://img.shields.io/github/last-commit/Open-Agriculture/AgIsoVirtualTerminal?display_timestamp=committer)](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/commits/main)
@@ -138,6 +138,8 @@ See [BUILDING.md](BUILDING.md) for the dependencies to install first, and for bu
 
 ## Troubleshooting
 
+The [FAQ on our website](https://open-agriculture.github.io/AgIsoVirtualTerminal/#faq) answers the most common questions, such as what to do when an implement doesn't show up or its object pool is rejected.
+
 * On macOS, the PCAN driver library (`libPCBUSB`) is not included.
 Download the PCBUSB library from [mac-can](https://mac-can.com/) and install it as described in its README. Its version has to match the one AgIsoStack++ links against, currently 0.12 (`libPCBUSB.0.12.dylib`). On macOS 15 and newer, also add the library path to the application's rpath:
 `install_name_tool -add_rpath /usr/local/lib/ /Applications/AgISOVirtualTerminal.app/Contents/MacOS/AgISOVirtualTerminal`
@@ -145,7 +147,7 @@ On the first start, macOS may warn that `libPCBUSB` could be malware. Allow it i
 
 If you find something that doesn't work, please open an issue on GitHub. Seriously. We want to know about it. Our goal is to make this application completely conformant to the VT standard, so finding issues will help accelerate that process.
 
-If you open an issue, we need the object pool of the working set you were using, plus all logging output from the program to fix it! "Troubleshooting > Generate Diagnostic Package" collects the logs, settings, and stored object pools into a .zip file you can attach to the issue. On Android, that file can't be taken out of the app yet, so tell us what you can in the issue.
+If you open an issue, we need the object pool of the working set you were using, plus all logging output from the program to fix it! "Troubleshooting > Generate Diagnostic Package" collects the logs, settings, and stored object pools into a .zip file you can attach to the issue. If the object pool doesn't load, [save it before parsing](https://open-agriculture.github.io/AgIsoVirtualTerminal/#faq-save-iop) first, so that it is in the package too. On Android, that file can't be taken out of the app yet, so tell us what you can in the issue.
 
 ## Licenses
 
