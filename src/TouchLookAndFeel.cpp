@@ -17,7 +17,24 @@ Font TouchLookAndFeel::getMenuBarFont(MenuBarComponent &menuBar, int, const Stri
 
 int TouchLookAndFeel::getMenuBarItemWidth(MenuBarComponent &menuBar, int, const String &itemText)
 {
-	return static_cast<int>(get_standard_item_width(menuBar, itemText) * get_fitting_scale(menuBar));
+	const float width = get_widest_line(get_standard_menu_bar_font(menuBar), get_displayed_name(menuBar, itemText));
+	const float padding = static_cast<float>(menuBar.getHeight()) / TOUCH_SCALE;
+	return static_cast<int>((width + padding) * get_fitting_scale(menuBar));
+}
+
+void TouchLookAndFeel::drawMenuBarItem(Graphics &g,
+                                       int width,
+                                       int height,
+                                       int itemIndex,
+                                       const String &itemText,
+                                       bool isMouseOverItem,
+                                       bool isMenuOpen,
+                                       bool isMouseOverBar,
+                                       MenuBarComponent &menuBar)
+{
+	// JUCE draws the name on one line only, so it gets no text and just sets the colours and the font
+	LookAndFeel_V4::drawMenuBarItem(g, width, height, itemIndex, {}, isMouseOverItem, isMenuOpen, isMouseOverBar, menuBar);
+	g.drawFittedText(get_displayed_name(menuBar, itemText), 0, 0, width, height, Justification::centred, 2);
 }
 
 void TouchLookAndFeel::getIdealPopupMenuItemSize(const String &text,
@@ -42,14 +59,43 @@ Font TouchLookAndFeel::get_standard_menu_bar_font(MenuBarComponent &menuBar)
 	return font.withHeight(font.getHeight() / TOUCH_SCALE);
 }
 
-float TouchLookAndFeel::get_standard_item_width(MenuBarComponent &menuBar, const String &itemText)
+String TouchLookAndFeel::split_name(const Font &font, const String &name)
 {
-	return GlyphArrangement::getStringWidth(get_standard_menu_bar_font(menuBar), itemText) +
-	  static_cast<float>(menuBar.getHeight()) / TOUCH_SCALE;
+	auto narrowest = name;
+
+	for (int i = name.indexOfChar(' '); i >= 0; i = name.indexOfChar(i + 1, ' '))
+	{
+		const auto split = name.replaceSection(i, 1, "\n");
+
+		if (get_widest_line(font, split) < get_widest_line(font, narrowest))
+		{
+			narrowest = split;
+		}
+	}
+	return narrowest;
 }
 
-float TouchLookAndFeel::get_fitting_scale(MenuBarComponent &menuBar)
+float TouchLookAndFeel::get_widest_line(const Font &font, const String &text)
 {
+	float width = 0.0f;
+
+	for (const auto &line : StringArray::fromLines(text))
+	{
+		width = jmax(width, GlyphArrangement::getStringWidth(font, line));
+	}
+	return width;
+}
+
+String TouchLookAndFeel::get_displayed_name(MenuBarComponent &menuBar, const String &name)
+{
+	const bool isFitting = get_total_width(menuBar, false) <= static_cast<float>(menuBar.getWidth());
+	return isFitting ? name : split_name(get_standard_menu_bar_font(menuBar), name);
+}
+
+float TouchLookAndFeel::get_total_width(MenuBarComponent &menuBar, bool isSplit)
+{
+	const auto font = get_standard_menu_bar_font(menuBar);
+	const float padding = static_cast<float>(menuBar.getHeight()) / TOUCH_SCALE;
 	auto *model = menuBar.getModel();
 	float width = 0.0f;
 
@@ -57,8 +103,15 @@ float TouchLookAndFeel::get_fitting_scale(MenuBarComponent &menuBar)
 	{
 		for (const auto &name : model->getMenuBarNames())
 		{
-			width += get_standard_item_width(menuBar, name);
+			width += padding + get_widest_line(font, isSplit ? split_name(font, name) : name);
 		}
 	}
-	return (width > static_cast<float>(menuBar.getWidth())) ? (static_cast<float>(menuBar.getWidth()) / width) : 1.0f;
+	return width;
+}
+
+float TouchLookAndFeel::get_fitting_scale(MenuBarComponent &menuBar)
+{
+	const float width = get_total_width(menuBar, true);
+	const float availableWidth = static_cast<float>(menuBar.getWidth());
+	return (width > availableWidth) ? (availableWidth / width) : 1.0f;
 }

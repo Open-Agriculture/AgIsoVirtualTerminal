@@ -35,6 +35,26 @@ public:
 	/// @returns The width in a standard menu bar, or less if the names would not fit
 	int getMenuBarItemWidth(MenuBarComponent &menuBar, int itemIndex, const String &itemText) override;
 
+	/// @brief Draws a menu's name in the menu bar, on two lines if the names would not fit on one
+	/// @param[in] g The graphics context
+	/// @param[in] width The width of the item
+	/// @param[in] height The height of the item
+	/// @param[in] itemIndex The index of the menu
+	/// @param[in] itemText The name of the menu
+	/// @param[in] isMouseOverItem True if the mouse is over the item
+	/// @param[in] isMenuOpen True if the menu is open
+	/// @param[in] isMouseOverBar True if the mouse is over the menu bar
+	/// @param[in] menuBar The menu bar
+	void drawMenuBarItem(Graphics &g,
+	                     int width,
+	                     int height,
+	                     int itemIndex,
+	                     const String &itemText,
+	                     bool isMouseOverItem,
+	                     bool isMenuOpen,
+	                     bool isMouseOverBar,
+	                     MenuBarComponent &menuBar) override;
+
 	/// @brief Returns the size of one item of an opened menu. A taller menu bar which opens
 	/// desktop sized menu items would only solve half of the problem.
 	/// @param[in] text The text of the item
@@ -57,11 +77,29 @@ private:
 	/// @returns The font
 	Font get_standard_menu_bar_font(MenuBarComponent &menuBar);
 
-	/// @brief Returns the width of a menu's name in a standard height menu bar
+	/// @brief Breaks a name into two lines where it gets the narrowest
+	/// @param[in] font The font of the name
+	/// @param[in] name The name
+	/// @returns The name, with a line break if it has more than one word
+	static String split_name(const Font &font, const String &name);
+
+	/// @brief Returns the width of the widest line of a text
+	/// @param[in] font The font of the text
+	/// @param[in] text The text
+	/// @returns The width
+	static float get_widest_line(const Font &font, const String &text);
+
+	/// @brief Returns a menu's name as it is drawn in the menu bar
 	/// @param[in] menuBar The menu bar
-	/// @param[in] itemText The name of the menu
-	/// @returns The width, including the space around the name
-	float get_standard_item_width(MenuBarComponent &menuBar, const String &itemText);
+	/// @param[in] name The name of the menu
+	/// @returns The name, on two lines if the names would not fit on one
+	String get_displayed_name(MenuBarComponent &menuBar, const String &name);
+
+	/// @brief Returns the width of all names in a standard height menu bar
+	/// @param[in] menuBar The menu bar
+	/// @param[in] isSplit True to measure the names on two lines
+	/// @returns The width, including the space around the names
+	float get_total_width(MenuBarComponent &menuBar, bool isSplit);
 
 	/// @brief Returns how much the names have to shrink to fit in the menu bar
 	/// @param[in] menuBar The menu bar
