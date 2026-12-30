@@ -103,6 +103,9 @@ public:
 
 	void save_settings();
 
+	/// @brief Saves only the window's position and size, for the next start
+	void save_window_state() const;
+
 	static constexpr std::uint32_t PCAN_DRIVER_INDEX = 0; ///< Where the PEAK PCAN driver is in the Windows CAN driver list
 	static constexpr std::uint32_t CANDLELIGHT_DRIVER_INDEX = 4; ///< Where the candleLight driver is in the Windows CAN driver list
 	static constexpr std::uint32_t KVASER_DRIVER_INDEX = 5; ///< Where the Kvaser driver is in the Windows CAN driver list

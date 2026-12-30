@@ -85,6 +85,7 @@ public:
 		}
 		if (nullptr != mainWindow)
 		{
+			mainWindow->get_server().save_window_state();
 			mainWindow->get_server().join_parsing_threads();
 		}
 		mainWindow = nullptr;

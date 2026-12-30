@@ -1207,6 +1207,17 @@ juce::String ServerMainComponent::get_window_state() const
 	return {};
 }
 
+void ServerMainComponent::save_window_state() const
+{
+	const auto windowState = get_window_state();
+
+	// Until the saved state is applied, the window is still at its default place
+	if ((!needToApplyWindowState) && windowState.isNotEmpty())
+	{
+		Settings::save_window_state(windowState);
+	}
+}
+
 void ServerMainComponent::apply_window_state()
 {
 	auto *topLevelComponent = getTopLevelComponent();

@@ -133,6 +133,20 @@ bool Settings::save_claimed_address(int address, const String &name)
 	return settings.createXml()->writeTo(get_settings_file());
 }
 
+bool Settings::save_window_state(const String &windowState)
+{
+	const auto xml = XmlDocument::parse(get_settings_file());
+
+	if (nullptr == xml)
+	{
+		return false;
+	}
+
+	auto settings = ValueTree::fromXml(*xml);
+	settings.getOrCreateChildWithName("Window", nullptr).setProperty("State", windowState, nullptr);
+	return settings.createXml()->writeTo(get_settings_file());
+}
+
 int Settings::vt_number() const
 {
 	return m_vtNumber;
