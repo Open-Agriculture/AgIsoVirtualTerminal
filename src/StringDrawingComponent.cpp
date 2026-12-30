@@ -4,6 +4,7 @@
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
 #include "StringDrawingComponent.hpp"
+#include "JuceManagedWorkingSetCache.hpp"
 
 #include <cmath>
 
@@ -64,8 +65,7 @@ String StringDrawingComponent::decode_string(const std::string &text, isobus::Fo
 void StringDrawingComponent::paintString(Graphics &g, const std::string &text, bool enabled)
 {
 	bool strikeThrough = false;
-	auto vtColour = parentWorkingSet->get_colour(vtObject()->get_background_color());
-	juce::Colour backgroundColour = Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f);
+	juce::Colour backgroundColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, vtObject()->get_background_color());
 	juce::Colour drawColour = getLookAndFeel().findColour(ListBox::textColourId);
 
 	g.setColour(getLookAndFeel().findColour(ListBox::textColourId));
@@ -73,26 +73,20 @@ void StringDrawingComponent::paintString(Graphics &g, const std::string &text, b
 	auto sourceString = static_cast<const isobus::StringVTObject *>(vtObject());
 
 	auto fontType = isobus::FontAttributes::FontType::ISO8859_1;
-	auto fontAttrID = sourceString->get_font_attributes();
 
-	// Get font data
-	if (isobus::NULL_OBJECT_ID != fontAttrID)
+	const auto fontAttrID = sourceString->get_font_attributes();
+	const auto font = (isobus::NULL_OBJECT_ID != fontAttrID) ? std::dynamic_pointer_cast<isobus::FontAttributes>(parentWorkingSet->get_object_by_id(fontAttrID)) : nullptr;
+
+	if (nullptr != font)
 	{
-		auto child = parentWorkingSet->get_object_by_id(fontAttrID);
-
-		if (child != nullptr && isobus::VirtualTerminalObjectType::FontAttributes == child->get_object_type())
+		if (font->get_style(isobus::FontAttributes::FontStyleBits::FlashingHidden) && !show)
 		{
-			auto font = std::static_pointer_cast<isobus::FontAttributes>(child);
-			if (font->get_style(isobus::FontAttributes::FontStyleBits::FlashingHidden) && !show)
-			{
-				return;
-			}
-			auto colour = parentWorkingSet->get_colour(font->get_colour());
-			drawColour = Colour::fromFloatRGBA(colour.r, colour.g, colour.b, 1.0f);
-			prepare_text_painting(g, font, 'a', drawColour, backgroundColour);
-			strikeThrough = font->get_style(isobus::FontAttributes::FontStyleBits::CrossedOut);
-			fontType = font->get_type();
+			return;
 		}
+		drawColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, font->get_colour());
+		prepare_text_painting(g, font, 'a', drawColour, backgroundColour);
+		strikeThrough = font->get_style(isobus::FontAttributes::FontStyleBits::CrossedOut);
+		fontType = font->get_type();
 	}
 
 	const String decodedValue = decode_string(text, fontType);

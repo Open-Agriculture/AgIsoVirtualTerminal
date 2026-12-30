@@ -41,7 +41,5 @@ KeyComponent::KeyComponent(std::shared_ptr<isobus::VirtualTerminalServerManagedW
 
 void KeyComponent::paint(Graphics &g)
 {
-	auto vtColour = parentWorkingSet->get_colour(backgroundColor);
-
-	g.fillAll(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
+	g.fillAll(JuceManagedWorkingSetCache::get_colour(parentWorkingSet, backgroundColor));
 }

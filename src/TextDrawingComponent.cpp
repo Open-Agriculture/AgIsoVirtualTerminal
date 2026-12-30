@@ -202,16 +202,12 @@ void TextDrawingComponent::timerCallback()
 
 bool TextDrawingComponent::isFlashing() const
 {
-	auto fontAttrID = static_cast<const isobus::TextualVTObject *>(vtObject())->get_font_attributes();
-	if (isobus::NULL_OBJECT_ID != fontAttrID)
-	{
-		auto child = parentWorkingSet->get_object_by_id(fontAttrID);
+	const auto fontAttrID = static_cast<const isobus::TextualVTObject *>(vtObject())->get_font_attributes();
+	const auto font = (isobus::NULL_OBJECT_ID != fontAttrID) ? std::dynamic_pointer_cast<isobus::FontAttributes>(parentWorkingSet->get_object_by_id(fontAttrID)) : nullptr;
 
-		if (nullptr != child && isobus::VirtualTerminalObjectType::FontAttributes == child->get_object_type())
-		{
-			auto font = std::static_pointer_cast<isobus::FontAttributes>(child);
-			return font->get_style(isobus::FontAttributes::FontStyleBits::Flashing) || font->get_style(isobus::FontAttributes::FontStyleBits::FlashingHidden);
-		}
+	if (nullptr != font)
+	{
+		return font->get_style(isobus::FontAttributes::FontStyleBits::Flashing) || font->get_style(isobus::FontAttributes::FontStyleBits::FlashingHidden);
 	}
 	return false;
 }

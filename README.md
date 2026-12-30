@@ -51,9 +51,9 @@ It runs on Windows, Linux, and macOS, and there is an experimental Android app.
 
 ### Not supported yet
 
-- **Loaded but not shown:** window masks, key groups, Aux O (type 1), AUX-N control designators, graphic data, scaled graphics, graphics contexts, and object label reference lists. A pool that contains them still loads.
-- **Not loaded:** animations, external object definitions, external reference NAMEs, external object pointers, and colour palettes. The VT rejects an object pool that contains any of these, so that implement can't be used.
-- **Commands:** Select Active Working Set is answered with "unsupported VT function" when the VT reports version 5 or later, and is ignored otherwise. Lock/Unlock Mask, Graphics Context, and Change Object Label are answered, but don't change what the VT shows or does yet.
+- **Loaded but not shown:** window masks, key groups, animations, Aux O (type 1), AUX-N control designators, graphic data, scaled graphics, graphics contexts, and object label reference lists. A pool that contains them still loads.
+- **Not loaded:** external object definitions, external reference NAMEs, external object pointers, and colour palettes. The VT rejects an object pool that contains any of these, so that implement can't be used.
+- **Commands:** Lock/Unlock Mask, Graphics Context, and Change Object Label are answered, but don't change what the VT shows or does yet.
 - **Other:** TAN, and OpenGL rendering (only software rendering is supported, though JUCE's software rendering is very RAM efficient compared to GL). Probably more things, to be honest.
 
 ## Download

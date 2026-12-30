@@ -4,6 +4,7 @@
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
 #include "OutputLineComponent.hpp"
+#include "JuceManagedWorkingSetCache.hpp"
 #include "LineArt.hpp"
 
 OutputLineComponent::OutputLineComponent(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, isobus::OutputLine sourceObject) :
@@ -15,44 +16,39 @@ OutputLineComponent::OutputLineComponent(std::shared_ptr<isobus::VirtualTerminal
 
 void OutputLineComponent::paint(Graphics &g)
 {
-	if (isobus::NULL_OBJECT_ID != get_line_attributes())
+	const auto line = std::dynamic_pointer_cast<isobus::LineAttributes>(get_object_by_id(get_line_attributes(), parentWorkingSet->get_object_tree()));
+
+	if (nullptr != line)
 	{
-		auto child = get_object_by_id(get_line_attributes(), parentWorkingSet->get_object_tree());
+		const int brushSize = line->get_width();
+		const std::uint16_t lineArt = line->get_line_art_bit_pattern();
 
-		if ((nullptr != child) && (isobus::VirtualTerminalObjectType::LineAttributes == child->get_object_type()))
+		if ((0 != get_width()) && (0 != get_height()) && (0 != brushSize))
 		{
-			auto line = std::static_pointer_cast<isobus::LineAttributes>(child);
-			const int brushSize = line->get_width();
-			const std::uint16_t lineArt = line->get_line_art_bit_pattern();
+			g.setColour(JuceManagedWorkingSetCache::get_colour(parentWorkingSet, line->get_background_color()));
 
-			if ((0 != get_width()) && (0 != get_height()) && (0 != brushSize))
+			// ISO 11783-6 draws lines with a square paintbrush the size of the line width, each point of the line
+			// being the brush's upper left corner. The brush stays inside the object's box, so the line runs
+			// between the corners that leave room for it; where the box is smaller than the brush, the brush is
+			// clipped to the box (ISO 11783-6:2018, Figure B.5).
+			const int endX = std::max(0, static_cast<int>(get_width()) - brushSize);
+			const int endY = std::max(0, static_cast<int>(get_height()) - brushSize);
+			const bool bottomLeftToTopRight = (LineDirection::BottomLeftToTopRight == get_line_direction());
+			const Point<int> from(0, bottomLeftToTopRight ? endY : 0);
+			const Point<int> to(endX, bottomLeftToTopRight ? 0 : endY);
+
+			const std::vector<Point<int>> points = get_line_points(from, to);
+
+			if (line_art::SOLID == lineArt)
 			{
-				auto vtColour = parentWorkingSet->get_colour(line->get_background_color());
-				g.setColour(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
-
-				// ISO 11783-6 draws lines with a square paintbrush the size of the line width, each point of the line
-				// being the brush's upper left corner. The brush stays inside the object's box, so the line runs
-				// between the corners that leave room for it; where the box is smaller than the brush, the brush is
-				// clipped to the box (ISO 11783-6:2018, Figure B.5).
-				const int endX = std::max(0, static_cast<int>(get_width()) - brushSize);
-				const int endY = std::max(0, static_cast<int>(get_height()) - brushSize);
-				const bool bottomLeftToTopRight = (LineDirection::BottomLeftToTopRight == get_line_direction());
-				const Point<int> from(0, bottomLeftToTopRight ? endY : 0);
-				const Point<int> to(endX, bottomLeftToTopRight ? 0 : endY);
-
-				const std::vector<Point<int>> points = get_line_points(from, to);
-
-				if (line_art::SOLID == lineArt)
+				for (const auto &point : points)
 				{
-					for (const auto &point : points)
-					{
-						g.fillRect(point.x, point.y, brushSize, brushSize);
-					}
+					g.fillRect(point.x, point.y, brushSize, brushSize);
 				}
-				else
-				{
-					paint_line_art(g, points, from, to, brushSize, lineArt);
-				}
+			}
+			else
+			{
+				paint_line_art(g, points, from, to, brushSize, lineArt);
 			}
 		}
 	}

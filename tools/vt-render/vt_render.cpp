@@ -793,9 +793,8 @@ private:
 		auto mask = dynamic_cast<isobus::VTObject *>(&component);
 		if ((nullptr != mask) && (nullptr != renderedWorkingSet))
 		{
-			auto vtColour = renderedWorkingSet->get_colour(mask->get_background_color());
 			const std::uint16_t focus = focusFirstInput ? VTCore::find_first_input(renderedWorkingSet, mask->get_id()) : focusObjectID;
-			FocusFrame::paint(g, component, focus, Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
+			FocusFrame::paint(g, component, focus, JuceManagedWorkingSetCache::get_colour(renderedWorkingSet, mask->get_background_color()));
 		}
 	}
 
@@ -893,8 +892,7 @@ private:
 
 	static Colour get_background(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, const std::shared_ptr<isobus::VTObject> &object)
 	{
-		const auto vtColour = workingSet->get_colour(object->get_background_color());
-		return Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f);
+		return JuceManagedWorkingSetCache::get_colour(workingSet, object->get_background_color());
 	}
 
 	DynamicObject *add_image(const String &fileName, const std::shared_ptr<isobus::VTObject> &object, const Image &image)
