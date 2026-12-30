@@ -62,7 +62,7 @@ void OutputLinearBarGraphComponent::paint(Graphics &g)
 
 	if (get_option(Options::DrawBorder))
 	{
-		g.drawRect(0, 0, getWidth(), getHeight(), 3);
+		g.drawRect(0, 0, getWidth(), getHeight(), 1);
 	}
 
 	if (get_option(Options::BarGraphType))
@@ -77,7 +77,7 @@ void OutputLinearBarGraphComponent::paint(Graphics &g)
 
 	if (get_option(Options::DrawTicks))
 	{
-		// Two short marks with a gap between them, so a tick doesn't hide the value or look like the target line. 6 px clears the border.
+		// Two short marks with a gap between them, so a tick doesn't hide the value or look like the target line.
 		const int numberOfTicks = get_number_of_ticks();
 		const float thickness = horizontal ? bounds.getHeight() : bounds.getWidth();
 		const float tickLength = jlimit(0.0f, std::max(6.0f, std::round(thickness / 4.0f)), std::floor((thickness - 1.0f) / 2.0f));
