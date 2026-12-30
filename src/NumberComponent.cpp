@@ -5,6 +5,7 @@
 *******************************************************************************/
 #include "NumberComponent.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -12,10 +13,17 @@
 #include <sstream>
 #include <string>
 
+char NumberComponent::decimalSymbol = '.';
+
 NumberComponent::NumberComponent(
   std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) :
   TextDrawingComponent(workingSet)
 {
+}
+
+void NumberComponent::set_decimal_symbol(isobus::LanguageCommandInterface::DecimalSymbols symbol)
+{
+	decimalSymbol = (isobus::LanguageCommandInterface::DecimalSymbols::Comma == symbol) ? ',' : '.';
 }
 
 void NumberComponent::paintNumber(Graphics &g, bool enabled)
@@ -91,6 +99,7 @@ void NumberComponent::paintNumber(Graphics &g, bool enabled)
 		}
 		valueText << (isExponential ? std::scientific : std::fixed) << std::uppercase << std::setprecision(sourceNumber->get_number_of_decimals()) << displayedValue;
 		std::string text = valueText.str();
+		std::replace(text.begin(), text.end(), '.', decimalSymbol);
 		const Font numberFont = g.getCurrentFont();
 		const float zeroWidth = (sourceNumber->get_option(isobus::NumberVTObject::Options::DisplayLeadingZeros) && isProportional) ? GlyphArrangement::getStringWidth(numberFont, "0") : 0.0f;
 		if (0.0f < zeroWidth)
