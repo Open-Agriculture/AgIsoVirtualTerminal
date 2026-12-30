@@ -4,6 +4,7 @@
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
 #include "OutputLineComponent.hpp"
+#include "JuceManagedWorkingSetCache.hpp"
 #include "LineArt.hpp"
 
 OutputLineComponent::OutputLineComponent(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, isobus::OutputLine sourceObject) :
@@ -27,8 +28,7 @@ void OutputLineComponent::paint(Graphics &g)
 
 			if ((0 != get_width()) && (0 != get_height()) && (0 != brushSize))
 			{
-				auto vtColour = parentWorkingSet->get_colour(line->get_background_color());
-				g.setColour(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
+				g.setColour(JuceManagedWorkingSetCache::get_colour(parentWorkingSet, line->get_background_color()));
 
 				// ISO 11783-6 draws lines with a square paintbrush the size of the line width, each point of the line
 				// being the brush's upper left corner. The brush stays inside the object's box, so the line runs

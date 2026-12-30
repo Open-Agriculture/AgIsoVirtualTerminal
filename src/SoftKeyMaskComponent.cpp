@@ -80,9 +80,7 @@ void SoftKeyMaskComponent::on_content_changed(bool initial)
 
 void SoftKeyMaskComponent::paint(Graphics &g)
 {
-	auto vtColour = parentWorkingSet->get_colour(backgroundColor);
-
-	auto background = Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f);
+	const auto background = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, backgroundColor);
 	g.fillAll(background);
 
 	// Ring every slot, empty ones too, just outside the key where no child draws.

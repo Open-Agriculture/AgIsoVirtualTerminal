@@ -4,6 +4,7 @@
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
 #include "PictureGraphicComponent.hpp"
+#include "JuceManagedWorkingSetCache.hpp"
 
 #include <functional>
 #include <string_view>
@@ -40,8 +41,7 @@ std::optional<FillType> PictureGraphicComponent::get_shape_fill(const Component 
 
 			case isobus::FillAttributes::FillType::FillWithSpecifiedColorInFillColorAttribute:
 			{
-				const auto vtColour = workingSet->get_colour(fill->get_background_color());
-				retVal = FillType(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
+				retVal = FillType(JuceManagedWorkingSetCache::get_colour(workingSet, fill->get_background_color()));
 			}
 			break;
 
@@ -115,9 +115,9 @@ std::array<Colour, 256> PictureGraphicComponent::get_palette(std::shared_ptr<iso
 	std::array<Colour, 256> palette;
 	for (std::size_t i = 0; i < palette.size(); i++)
 	{
-		const auto vtColour = workingSet->get_colour(static_cast<std::uint8_t>(i));
+		const auto colour = JuceManagedWorkingSetCache::get_colour(workingSet, static_cast<std::uint8_t>(i));
 		const bool transparent = transparentIndex.has_value() && (transparentIndex.value() == i);
-		palette[i] = Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, transparent ? 0.0f : 1.0f);
+		palette[i] = transparent ? colour.withAlpha(0.0f) : colour;
 	}
 	return palette;
 }

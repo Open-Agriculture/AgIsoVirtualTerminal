@@ -228,3 +228,9 @@ const SoftKeyMaskDimensions &JuceManagedWorkingSetCache::get_softkey_mask_dimens
 {
 	return softKeyDimensionInfo;
 }
+
+Colour JuceManagedWorkingSetCache::get_colour(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, std::uint8_t colourIndex)
+{
+	const auto vtColour = workingSet->get_colour(colourIndex);
+	return Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f);
+}

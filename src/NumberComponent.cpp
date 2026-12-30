@@ -4,6 +4,7 @@
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
 #include "NumberComponent.hpp"
+#include "JuceManagedWorkingSetCache.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -31,8 +32,7 @@ void NumberComponent::paintNumber(Graphics &g, bool enabled)
 	bool strikeThrough = false;
 	std::uint8_t fontWidth = 0;
 	bool isProportional = false;
-	auto vtColour = parentWorkingSet->get_colour(vtObject()->get_background_color());
-	juce::Colour backgroundColour = Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f);
+	juce::Colour backgroundColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, vtObject()->get_background_color());
 	juce::Colour drawColour = getLookAndFeel().findColour(ListBox::textColourId);
 
 	auto sourceNumber = static_cast<const isobus::NumberVTObject *>(vtObject());
@@ -49,8 +49,7 @@ void NumberComponent::paintNumber(Graphics &g, bool enabled)
 			{
 				return;
 			}
-			auto colour = parentWorkingSet->get_colour(font->get_colour());
-			drawColour = Colour::fromFloatRGBA(colour.r, colour.g, colour.b, 1.0f);
+			drawColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, font->get_colour());
 			strikeThrough = font->get_style(isobus::FontAttributes::FontStyleBits::CrossedOut);
 			fontWidth = font->get_font_width_pixels();
 			prepare_text_painting(g, font, '1', drawColour, backgroundColour);

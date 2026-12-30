@@ -57,8 +57,7 @@ void OutputLinearBarGraphComponent::paint(Graphics &g)
 	const float valuePosition = get_position(get_value_or_variable(get_value(), get_variable_reference(), parentWorkingSet), get_min_value(), get_max_value());
 	const float targetPosition = get_position(get_value_or_variable(get_target_value(), get_target_value_reference(), parentWorkingSet), get_min_value(), get_max_value());
 
-	auto vtColour = parentWorkingSet->get_colour(get_colour());
-	g.setColour(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0));
+	g.setColour(JuceManagedWorkingSetCache::get_colour(parentWorkingSet, get_colour()));
 
 	if (get_option(Options::DrawBorder))
 	{
@@ -93,8 +92,7 @@ void OutputLinearBarGraphComponent::paint(Graphics &g)
 
 	if (get_option(Options::DrawTargetLine))
 	{
-		auto vtTargetLineColour = parentWorkingSet->get_colour(get_target_line_colour());
-		g.setColour(Colour::fromFloatRGBA(vtTargetLineColour.r, vtTargetLineColour.g, vtTargetLineColour.b, 1.0));
+		g.setColour(JuceManagedWorkingSetCache::get_colour(parentWorkingSet, get_target_line_colour()));
 		g.fillRect(get_band(bounds, horizontal, growsPositive, targetPosition * (length - 1.0f), 1.0f));
 	}
 }

@@ -50,8 +50,7 @@ void WorkingSetSelectorComponent::paint(Graphics &g)
 
 		if (nullptr != workingSetObject)
 		{
-			auto vtColour = workingSet->get_colour(workingSetObject->get_background_color());
-			g.setColour(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
+			g.setColour(JuceManagedWorkingSetCache::get_colour(workingSet, workingSetObject->get_background_color()));
 			g.fillRect(button_bounds(static_cast<int>(i)));
 		}
 	}

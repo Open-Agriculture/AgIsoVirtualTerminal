@@ -4,6 +4,7 @@
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
 #include "StringDrawingComponent.hpp"
+#include "JuceManagedWorkingSetCache.hpp"
 
 #include <cmath>
 
@@ -64,8 +65,7 @@ String StringDrawingComponent::decode_string(const std::string &text, isobus::Fo
 void StringDrawingComponent::paintString(Graphics &g, const std::string &text, bool enabled)
 {
 	bool strikeThrough = false;
-	auto vtColour = parentWorkingSet->get_colour(vtObject()->get_background_color());
-	juce::Colour backgroundColour = Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f);
+	juce::Colour backgroundColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, vtObject()->get_background_color());
 	juce::Colour drawColour = getLookAndFeel().findColour(ListBox::textColourId);
 
 	g.setColour(getLookAndFeel().findColour(ListBox::textColourId));
@@ -87,8 +87,7 @@ void StringDrawingComponent::paintString(Graphics &g, const std::string &text, b
 			{
 				return;
 			}
-			auto colour = parentWorkingSet->get_colour(font->get_colour());
-			drawColour = Colour::fromFloatRGBA(colour.r, colour.g, colour.b, 1.0f);
+			drawColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, font->get_colour());
 			prepare_text_painting(g, font, 'a', drawColour, backgroundColour);
 			strikeThrough = font->get_style(isobus::FontAttributes::FontStyleBits::CrossedOut);
 			fontType = font->get_type();

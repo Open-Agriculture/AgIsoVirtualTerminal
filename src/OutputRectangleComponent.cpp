@@ -4,6 +4,7 @@
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
 #include "OutputRectangleComponent.hpp"
+#include "JuceManagedWorkingSetCache.hpp"
 #include "LineArt.hpp"
 #include "PictureGraphicComponent.hpp"
 
@@ -23,8 +24,7 @@ void OutputRectangleComponent::paint(Graphics &g)
 	if ((nullptr != lineObject) && (isobus::VirtualTerminalObjectType::LineAttributes == lineObject->get_object_type()))
 	{
 		line = std::static_pointer_cast<isobus::LineAttributes>(lineObject);
-		const auto vtColour = parentWorkingSet->get_colour(line->get_background_color());
-		lineColour = Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f);
+		lineColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, line->get_background_color());
 	}
 
 	const auto fill = PictureGraphicComponent::get_shape_fill(*this, parentWorkingSet, get_fill_attributes(), lineColour);

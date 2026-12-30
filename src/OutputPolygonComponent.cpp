@@ -4,6 +4,7 @@
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
 #include "OutputPolygonComponent.hpp"
+#include "JuceManagedWorkingSetCache.hpp"
 #include "LineArt.hpp"
 #include "PictureGraphicComponent.hpp"
 
@@ -95,9 +96,7 @@ void OutputPolygonComponent::paint(Graphics &g)
 				auto line = std::static_pointer_cast<isobus::LineAttributes>(child);
 				lineWidth = line->get_width();
 				lineArt = line->get_line_art_bit_pattern();
-				auto lineAttributeColour = parentWorkingSet->get_colour(line->get_background_color());
-
-				lineColour = Colour::fromFloatRGBA(lineAttributeColour.r, lineAttributeColour.g, lineAttributeColour.b, 1.0);
+				lineColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, line->get_background_color());
 			}
 		}
 

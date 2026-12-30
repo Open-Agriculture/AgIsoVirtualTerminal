@@ -503,8 +503,7 @@ std::unique_ptr<TouchInputListMenu> DataMaskRenderAreaComponent::build_input_lis
 	const int rowHeight = std::max(TouchInputListItem::MINIMUM_HEIGHT, fieldBounds.getHeight());
 	auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(parentWorkingSet->get_working_set_object());
 	auto activeMask = (nullptr != workingSetObject) ? parentWorkingSet->get_object_by_id(workingSetObject->get_active_mask()) : nullptr;
-	const auto maskColour = parentWorkingSet->get_colour((nullptr != activeMask) ? activeMask->get_background_color() : 0);
-	const auto rowBackground = Colour::fromFloatRGBA(maskColour.r, maskColour.g, maskColour.b, 1.0f);
+	const auto rowBackground = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, (nullptr != activeMask) ? activeMask->get_background_color() : 0);
 
 	for (std::uint32_t i = 0; i < list->get_number_children(); i++)
 	{
@@ -644,7 +643,7 @@ void DataMaskRenderAreaComponent::paintOverChildren(Graphics &g)
 	if (nullptr != parentWorkingSet)
 	{
 		auto activeMask = parentWorkingSet->get_object_by_id(activeMaskID);
-		auto vtColour = parentWorkingSet->get_colour((nullptr != activeMask) ? activeMask->get_background_color() : 0);
+		const auto maskColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, (nullptr != activeMask) ? activeMask->get_background_color() : 0);
 		const std::uint16_t focus = parentWorkingSet->get_object_focus();
 
 		// Any real focus, from a tap or the working set, ends the first input's frame on this mask
@@ -653,7 +652,7 @@ void DataMaskRenderAreaComponent::paintOverChildren(Graphics &g)
 			firstInputDismissed = true;
 			firstInputID = isobus::NULL_OBJECT_ID;
 		}
-		FocusFrame::paint(g, *this, (isobus::NULL_OBJECT_ID != focus) ? focus : firstInputID, Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
+		FocusFrame::paint(g, *this, (isobus::NULL_OBJECT_ID != focus) ? focus : firstInputID, maskColour);
 	}
 }
 

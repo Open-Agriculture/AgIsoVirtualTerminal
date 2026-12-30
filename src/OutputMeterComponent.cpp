@@ -4,6 +4,7 @@
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
 #include "OutputMeterComponent.hpp"
+#include "JuceManagedWorkingSetCache.hpp"
 
 #include <cmath>
 
@@ -42,13 +43,11 @@ void OutputMeterComponent::paint(Graphics &g)
 
 	if (get_option(Options::DrawBorder))
 	{
-		auto vtColour = parentWorkingSet->get_colour(get_border_colour());
-		g.setColour(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
+		g.setColour(JuceManagedWorkingSetCache::get_colour(parentWorkingSet, get_border_colour()));
 		g.drawRect(0, 0, static_cast<int>(get_width()), static_cast<int>(get_height()), 1);
 	}
 
-	auto arcColour = parentWorkingSet->get_colour(get_arc_and_tick_colour());
-	g.setColour(Colour::fromFloatRGBA(arcColour.r, arcColour.g, arcColour.b, 1.0f));
+	g.setColour(JuceManagedWorkingSetCache::get_colour(parentWorkingSet, get_arc_and_tick_colour()));
 
 	if (get_option(Options::DrawArc))
 	{
@@ -85,8 +84,7 @@ void OutputMeterComponent::paint(Graphics &g)
 		position = jlimit(0.0f, 1.0f, (static_cast<float>(needleValue) - get_min_value()) / static_cast<float>(get_max_value() - get_min_value()));
 	}
 
-	auto vtColour = parentWorkingSet->get_colour(get_needle_colour());
-	g.setColour(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
+	g.setColour(JuceManagedWorkingSetCache::get_colour(parentWorkingSet, get_needle_colour()));
 	// Stops where the ticks start, so it never covers the arc
 	g.drawLine(Line<float>({ centre, centre }, point_on_circle(centre, radius - tickLength, minAngle + signedSweep * position)), 3.0f);
 }

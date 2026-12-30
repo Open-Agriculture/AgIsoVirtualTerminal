@@ -3,6 +3,7 @@
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
 #include "OutputArchedBarGraphComponent.hpp"
+#include "JuceManagedWorkingSetCache.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -115,8 +116,7 @@ void OutputArchedBarGraphComponent::paint(Graphics &g)
 	const float endAngle = startAngle + sweep;
 	const bool clockwise = get_option(Options::Deflection);
 
-	const auto vtColour = parentWorkingSet->get_colour(get_colour());
-	const auto colour = Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f);
+	const auto colour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, get_colour());
 	const float valueAngle = get_value_angle(get_referenced_value(get_variable_reference(), get_value()), startAngle, sweep);
 	g.setColour(colour);
 
@@ -142,8 +142,7 @@ void OutputArchedBarGraphComponent::paint(Graphics &g)
 
 	if (get_option(Options::DrawTargetLine))
 	{
-		const auto vtTargetLineColour = parentWorkingSet->get_colour(get_target_line_colour());
-		g.setColour(Colour::fromFloatRGBA(vtTargetLineColour.r, vtTargetLineColour.g, vtTargetLineColour.b, 1.0f));
+		g.setColour(JuceManagedWorkingSetCache::get_colour(parentWorkingSet, get_target_line_colour()));
 		draw_radial_line(g, centre, radiusX, radiusY, bandWidth, get_value_angle(get_referenced_value(get_target_value_reference(), get_target_value()), startAngle, sweep), 1.0f);
 	}
 }
