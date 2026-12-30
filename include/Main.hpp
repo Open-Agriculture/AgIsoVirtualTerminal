@@ -80,7 +80,7 @@ public:
 		}
 		if (nullptr != mainWindow)
 		{
-			static_cast<ServerMainComponent *>(mainWindow->getContentComponent())->join_parsing_threads();
+			mainWindow->get_server().join_parsing_threads();
 		}
 		mainWindow = nullptr;
 	}
@@ -145,7 +145,12 @@ public:
         */
 		void closeButtonPressed() override;
 
+		/// @brief Returns the VT, which on Android is inside the window's content
+		/// @returns The VT
+		ServerMainComponent &get_server() const;
+
 	private:
+		ServerMainComponent *server = nullptr; ///< Owned by the window's content
 		std::shared_ptr<isobus::InternalControlFunction> serverInternalControlFunction;
 		std::vector<std::shared_ptr<isobus::CANHardwarePlugin>> canDrivers;
 

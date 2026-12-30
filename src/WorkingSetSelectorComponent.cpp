@@ -4,66 +4,21 @@
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
 #include "WorkingSetSelectorComponent.hpp"
-#include "AuxiliaryAssignmentComponent.hpp"
 #include "DesignatorFit.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
-#include "ServerMainComponent.hpp"
+#include "VTCore.hpp"
 #include "WorkingSetLoadingIndicatorComponent.hpp"
 
-#include <algorithm>
-
-WorkingSetSelectorComponent::ColumnButton::ColumnButton(const juce::String &label) :
-  juce::TextButton(label)
-{
-}
-
-void WorkingSetSelectorComponent::ColumnButton::paintButton(juce::Graphics &g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown)
-{
-	auto backgroundColour = findColour(getToggleState() ? juce::TextButton::buttonOnColourId : juce::TextButton::buttonColourId);
-	getLookAndFeel().drawButtonBackground(g, *this, backgroundColour, shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
-	g.setColour(juce::Colours::deepskyblue.withAlpha(0.75f));
-	g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(2.0f), 4.0f, 4.0f);
-
-	auto textBounds = getLocalBounds().withSizeKeepingCentre(juce::roundToInt(static_cast<float>(getWidth()) * LABEL_WIDTH_RATIO), getHeight());
-	juce::Font font(juce::FontOptions(1.0f));
-	juce::GlyphArrangement glyphs;
-	glyphs.addLineOfText(font, getButtonText(), 0.0f, 0.0f);
-	const auto textWidthAtUnitHeight = glyphs.getBoundingBox(0, -1, true).getWidth();
-	if (textWidthAtUnitHeight > 0.0f)
-	{
-		font.setHeight(static_cast<float>(textBounds.getWidth()) / textWidthAtUnitHeight);
-	}
-	font.setHeight(std::min(font.getHeight(), static_cast<float>(textBounds.getHeight()) * LABEL_WIDTH_RATIO));
-
-	g.setColour(findColour(getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId));
-	g.setFont(font);
-	g.drawText(getButtonText(), textBounds, juce::Justification::centred, false);
-}
-
-WorkingSetSelectorComponent::WorkingSetSelectorComponent(ServerMainComponent &server) :
-  parentServer(server),
-  ackButton("ACK"),
-  auxButton("AUX")
+WorkingSetSelectorComponent::WorkingSetSelectorComponent(VTCore &server) :
+  parentServer(server)
 {
 	setOpaque(false);
 
-	// The server is not fully constructed yet, so it sets the real bounds when it lays itself out
+	// The server is not fully constructed yet, so ScreenComponent sets the real height when it lays itself out
 	setSize(WIDTH, 0);
-	ackButton.onStateChange = [this]() {
-		const auto isPressed = ackButton.isDown();
-		if (ackButtonPressed != isPressed)
-		{
-			ackButtonPressed = isPressed;
-			parentServer.send_alarm_ack_command(isPressed ? isobus::VirtualTerminalBase::KeyActivationCode::ButtonPressedOrLatched : isobus::VirtualTerminalBase::KeyActivationCode::ButtonUnlatchedOrReleased);
-		}
-	};
-	addAndMakeVisible(ackButton);
-	ackButton.setVisible(false);
-	auxButton.onClick = [this]() { parentServer.show_auxiliary_page(); };
-	addChildComponent(auxButton);
 }
 
-void WorkingSetSelectorComponent::update_drawn_working_sets(std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &managedWorkingSetList)
+void WorkingSetSelectorComponent::update_drawn_working_sets(const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &managedWorkingSetList)
 {
 	children.clear();
 
@@ -78,8 +33,6 @@ void WorkingSetSelectorComponent::update_drawn_working_sets(std::vector<std::sha
 		}
 	}
 
-	update_auxiliary_button();
-	ackButton.toFront(false);
 	repaint();
 }
 
@@ -92,19 +45,15 @@ void WorkingSetSelectorComponent::paint(Graphics &g)
 	// background colour instead of leaving the app's default panel colour showing through
 	for (std::size_t i = 0; i < children.size(); i++)
 	{
-		paint_button_background(g, button_bounds(static_cast<int>(i)), children.at(i).workingSet);
-	}
-}
+		const auto &workingSet = children.at(i).workingSet;
+		auto workingSetObject = workingSet->get_working_set_object();
 
-void WorkingSetSelectorComponent::paint_button_background(Graphics &g, juce::Rectangle<int> bounds, const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
-{
-	auto workingSetObject = workingSet->get_working_set_object();
-
-	if (nullptr != workingSetObject)
-	{
-		auto vtColour = workingSet->get_colour(workingSetObject->get_background_color());
-		g.setColour(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
-		g.fillRect(bounds);
+		if (nullptr != workingSetObject)
+		{
+			auto vtColour = workingSet->get_colour(workingSetObject->get_background_color());
+			g.setColour(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
+			g.fillRect(button_bounds(static_cast<int>(i)));
+		}
 	}
 }
 
@@ -112,30 +61,18 @@ void WorkingSetSelectorComponent::paint_button_background(Graphics &g, juce::Rec
 // component, so JUCE paints it after paint() and would cover the highlight's inner half
 void WorkingSetSelectorComponent::paintOverChildren(Graphics &g)
 {
-	auto activeWorkingSet = parentServer.get_active_working_set();
+	paint_highlight(g, parentServer.get_active_working_set());
+}
 
-	if (auxButton.isVisible())
-	{
-		const auto auxBounds = auxButton.getBounds().toFloat();
-
-		// Highlighted like an active working set, as its screen takes the place of one
-		if (parentServer.get_is_auxiliary_page_shown())
-		{
-			g.setColour(juce::Colours::yellow.withAlpha(0.4f));
-			g.drawRoundedRectangle(auxBounds.expanded(2.0f), 4.0f, 4.0f);
-		}
-		if (hasAuxiliaryNotice)
-		{
-			g.setColour(juce::Colours::red);
-			g.fillEllipse(juce::Rectangle<float>(12.0f, 12.0f).withCentre(auxBounds.getTopRight().translated(-10.0f, 10.0f)));
-		}
-	}
-
+void WorkingSetSelectorComponent::paint_highlight(Graphics &g, const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &activeWorkingSet) const
+{
 	if ((nullptr == activeWorkingSet) || (nullptr == activeWorkingSet->get_control_function()))
 	{
 		return;
 	}
 	const auto activeName = activeWorkingSet->get_control_function()->get_NAME().get_full_name();
+
+	g.setColour(juce::Colours::yellow.withAlpha(0.4f));
 
 	for (std::size_t i = 0; i < children.size(); i++)
 	{
@@ -143,33 +80,29 @@ void WorkingSetSelectorComponent::paintOverChildren(Graphics &g)
 
 		if ((nullptr != controlFunction) && (activeName == controlFunction->get_NAME().get_full_name()))
 		{
-			WorkingSetComponent::paint_active_highlight(g, button_bounds(static_cast<int>(i)));
+			g.drawRoundedRectangle(button_bounds(static_cast<int>(i)).toFloat().expanded(2.0f), 4.0f, 4.0f);
 		}
 	}
 }
 
-void WorkingSetSelectorComponent::resized()
+void WorkingSetSelectorComponent::redraw(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
 {
-	// The owner positions this column; setting bounds here used to move it over the menu bar
-	update_column_button_bounds();
-}
-
-void WorkingSetSelectorComponent::redraw()
-{
-	int workingSetIndex = 0;
-	for (auto &workingSet : children)
+	for (std::size_t i = 0; i < children.size(); i++)
 	{
-		// A working set without a pool, such as after Delete Object Pool, keeps an empty slot
-		if (!workingSet.childComponents.empty())
+		auto &child = children.at(i);
+
+		if (workingSet == child.workingSet)
 		{
-			workingSet.childComponents.clear();
-			workingSet.childComponents.push_back(getWorkingSetChildComponent(workingSet.workingSet, workingSetIndex));
+			// A working set without a pool, such as after Delete Object Pool, keeps an empty slot
+			if (!child.childComponents.empty())
+			{
+				child.childComponents.clear();
+				child.childComponents.push_back(getWorkingSetChildComponent(child.workingSet, static_cast<int>(i)));
+			}
+			break;
 		}
-		workingSetIndex++;
 	}
 	repaint();
-	auxButton.toFront(false);
-	ackButton.toFront(false);
 }
 
 void WorkingSetSelectorComponent::update_iop_load_indicators()
@@ -186,35 +119,6 @@ void WorkingSetSelectorComponent::update_iop_load_indicators()
 	}
 }
 
-void WorkingSetSelectorComponent::set_ack_button_visible(bool shouldBeVisible)
-{
-	if (!shouldBeVisible && ackButtonPressed)
-	{
-		ackButtonPressed = false;
-		parentServer.send_alarm_ack_command(isobus::VirtualTerminalBase::KeyActivationCode::ButtonUnlatchedOrReleased);
-	}
-	ackButton.setVisible(shouldBeVisible);
-	update_column_button_bounds();
-	ackButton.toFront(false);
-	repaint();
-}
-
-void WorkingSetSelectorComponent::update_auxiliary_button()
-{
-	const bool hasAuxiliaryObjects = std::any_of(children.begin(), children.end(), [](const SELECTOR_CHILD_OBJECTS_STRUCT &child) { return AuxiliaryControlSnapshot::has_auxiliary_objects(child.workingSet); });
-
-	auxButton.setVisible(hasAuxiliaryObjects || parentServer.get_is_auxiliary_page_shown());
-	update_column_button_bounds();
-	auxButton.toFront(false);
-	repaint();
-}
-
-void WorkingSetSelectorComponent::set_auxiliary_notice(bool hasNotice)
-{
-	hasAuxiliaryNotice = hasNotice;
-	repaint();
-}
-
 constexpr int WorkingSetSelectorComponent::button_padding()
 {
 	return (WIDTH - BUTTON_WIDTH) / 2;
@@ -223,6 +127,23 @@ constexpr int WorkingSetSelectorComponent::button_padding()
 juce::Rectangle<int> WorkingSetSelectorComponent::button_bounds(int index)
 {
 	return { button_padding(), button_padding() + index * (BUTTON_HEIGHT + button_padding()), BUTTON_WIDTH, BUTTON_HEIGHT };
+}
+
+int WorkingSetSelectorComponent::get_content_height() const
+{
+	return button_bounds(static_cast<int>(children.size())).getY();
+}
+
+juce::Rectangle<int> WorkingSetSelectorComponent::get_working_set_bounds(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const
+{
+	for (std::size_t i = 0; i < children.size(); i++)
+	{
+		if (workingSet == children.at(i).workingSet)
+		{
+			return button_bounds(static_cast<int>(i)).expanded(0, button_padding());
+		}
+	}
+	return {};
 }
 
 std::shared_ptr<Component> WorkingSetSelectorComponent::getWorkingSetChildComponent(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, int workingSetIndex)
@@ -237,35 +158,39 @@ std::shared_ptr<Component> WorkingSetSelectorComponent::getWorkingSetChildCompon
 	{
 		workingSetComponent = std::make_shared<WorkingSetLoadingIndicatorComponent>(workingSet, BUTTON_HEIGHT, BUTTON_WIDTH);
 	}
-	place_designator(*workingSetComponent, button_bounds(workingSetIndex));
+	const auto bounds = button_bounds(workingSetIndex);
+
+	workingSetComponent->setTopLeftPosition(bounds.getPosition());
+	// Unlike a soft key, a working set designator is the only thing in its button, so artwork
+	// smaller than the button is enlarged to fill it.
+	fit_designator_to_button(*workingSetComponent, bounds, juce::RectanglePlacement::centred);
 	addAndMakeVisible(*workingSetComponent);
 	return workingSetComponent;
 }
 
-void WorkingSetSelectorComponent::place_designator(Component &designator, juce::Rectangle<int> bounds)
+void WorkingSetSelectorComponent::mouseDown(const MouseEvent &)
 {
-	designator.setTopLeftPosition(bounds.getPosition());
-	// Unlike a soft key, a working set designator is the only thing in its button, so artwork
-	// smaller than the button is enlarged to fill it.
-	fit_designator_to_button(designator, bounds, juce::RectanglePlacement::centred);
-}
-
-void WorkingSetSelectorComponent::update_column_button_bounds()
-{
-	const auto buttonSize = BUTTON_WIDTH;
-	auto buttonY = std::max(0, getHeight() - buttonSize - button_padding());
-
-	// ACK keeps the bottom, AUX goes above it while both are shown
-	if (ackButton.isVisible())
-	{
-		ackButton.setBounds(button_padding(), buttonY, buttonSize, buttonSize);
-		buttonY = std::max(0, buttonY - buttonSize - button_padding());
-	}
-	auxButton.setBounds(button_padding(), buttonY, buttonSize, buttonSize);
+	mouseDownTime = juce::Time::getMillisecondCounterHiRes();
 }
 
 void WorkingSetSelectorComponent::mouseUp(const MouseEvent &event)
 {
+	constexpr double MOVING_LIST_WINDOW_MS = 100.0;
+
+	// A press on a moving list stops it, and one the list moved under no longer points at the button it started on
+	if ((mouseDownTime - lastMovedTime) < MOVING_LIST_WINDOW_MS)
+	{
+		return;
+	}
+
+	const auto *viewport = findParentComponentOfClass<juce::Viewport>();
+
+	// JUCE calls this before the viewport ends its drag
+	if ((nullptr != viewport) && viewport->isCurrentlyScrollingOnDrag())
+	{
+		return;
+	}
+
 	auto relativeEvent = event.getEventRelativeTo(this);
 
 	if ((button_padding() <= relativeEvent.getMouseDownX()) && (relativeEvent.getMouseDownX() < button_padding() + BUTTON_WIDTH) && (button_padding() <= relativeEvent.getMouseDownY()) && (relativeEvent.getMouseDownY() < button_padding() + (button_padding() + BUTTON_HEIGHT) * children.size()))
@@ -276,6 +201,11 @@ void WorkingSetSelectorComponent::mouseUp(const MouseEvent &event)
 		{
 			parentServer.change_selected_working_set(static_cast<std::uint8_t>(workingSetIndex));
 		}
-		redraw();
+		repaint();
 	}
+}
+
+void WorkingSetSelectorComponent::moved()
+{
+	lastMovedTime = juce::Time::getMillisecondCounterHiRes();
 }

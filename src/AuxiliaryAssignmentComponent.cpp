@@ -994,7 +994,8 @@ juce::Rectangle<int> AuxiliaryAssignmentComponent::get_soft_key_bounds(int slot)
 {
 	const auto &dimensions = JuceManagedWorkingSetCache::get_softkey_mask_dimension_info();
 	const int left = getWidth() - dimensions.total_width();
-	return juce::Rectangle<int>(dimensions.keyWidth, dimensions.keyHeight).withPosition(dimensions.key_position(slot).translated(left, 0));
+	const auto position = dimensions.key_position(slot);
+	return { left + position.x, position.y, dimensions.keyWidth, dimensions.keyHeight };
 }
 
 int AuxiliaryAssignmentComponent::get_soft_key_slot_at(juce::Point<int> position) const

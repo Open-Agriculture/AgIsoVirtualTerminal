@@ -20,12 +20,6 @@ class OutputListComponent : public isobus::OutputList
 public:
 	OutputListComponent(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, isobus::OutputList sourceObject);
 
-	/// @brief Gets the index of the item to show, which can be past the end of the list. Drawing and press handling share this so they agree.
-	/// @param list The list to read. A Number Variable reference overrides its value.
-	/// @param workingSet The working set that owns the list
-	/// @returns The index of the item to show
-	static std::uint32_t get_selected_index(const isobus::OutputList &list, std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
-
 private:
 	std::shared_ptr<Component> childComponent;
 

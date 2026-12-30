@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AgIsoVirtualTerminal: a free ISOBUS virtual terminal</title>
+  <meta name="description" content="A free and open source ISOBUS (ISO 11783) virtual terminal for Windows, Linux, macOS and Android, based on AgIsoStack++.">
+  <meta property="og:title" content="AgIsoVirtualTerminal">
+  <meta property="og:description" content="A free and open source ISOBUS virtual terminal for your PC.">
+  <meta property="og:image" content="https://open-agriculture.github.io/AgIsoVirtualTerminal/screenshot1.png">
+  <link rel="icon" href="smallLogo.png">
+  <style>
+    :root { color-scheme: light dark; --bg: #fff; --soft: #f1f5ef; --text: #1d261c; --muted: #55624f; --line: #d5ddd0; --accent: #28751f; --on-accent: #fff; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #151a15; --soft: #1e261e; --text: #e8eee6; --muted: #a9b6a5; --line: #364236; --accent: #7fd073; --on-accent: #10200e; } }
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 1rem; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 1.05rem/1.6 system-ui, "Segoe UI", Roboto, sans-serif; }
+    .wrap { max-width: 68rem; margin: 0 auto; padding: 0 1.25rem; }
+    header .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; padding-top: 1rem; padding-bottom: 1rem; }
+    header img { width: 2.5rem; height: auto; }
+    .name { display: flex; align-items: center; gap: .6rem; font-weight: 700; margin-right: auto; }
+    nav { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; }
+    a { color: var(--accent); }
+    a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    .intro { background: var(--soft); border-block: 1px solid var(--line); padding: 3rem 0; }
+    .intro .wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 2.5rem; align-items: center; }
+    h1 { font-size: clamp(1.9rem, 4.5vw, 2.9rem); line-height: 1.15; margin: 0 0 1rem; text-wrap: balance; }
+    h2 { font-size: 1.6rem; line-height: 1.25; margin: 3rem 0 1rem; }
+    h3 { font-size: 1.1rem; margin: 0 0 .25rem; }
+    .button { display: inline-block; background: var(--accent); color: var(--on-accent); font-weight: 600; padding: .65rem 1.2rem; border-radius: .4rem; text-decoration: none; margin: .5rem 1rem .5rem 0; }
+    figure { margin: 0; }
+    figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: .4rem; }
+    figcaption, .muted { color: var(--muted); font-size: .95rem; }
+    figcaption { margin-top: .5rem; }
+    .table { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { text-align: left; vertical-align: top; padding: .6rem .9rem .6rem 0; border-bottom: 1px solid var(--line); }
+    .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1.5rem 2.5rem; }
+    .columns p { margin: 0; }
+    li { margin: .4rem 0; }
+    code { background: var(--soft); padding: .1em .35em; border-radius: .25rem; font-size: .92em; }
+    details { border-bottom: 1px solid var(--line); padding: .7rem 0; scroll-margin-top: 1rem; }
+    summary { cursor: pointer; font-weight: 600; }
+    summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    footer { border-top: 1px solid var(--line); margin-top: 3.5rem; padding: 1.5rem 0 2.5rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="name"><img src="smallLogo.png" alt="" width="332" height="336">AgIsoVirtualTerminal</div>
+      <nav aria-label="Main">
+        <a href="#download">Download</a>
+        <a href="#start">Getting started</a>
+        <a href="#help">Help</a>
+        <a href="#faq">FAQ</a>
+        <a href="https://github.com/Open-Agriculture/AgIsoVirtualTerminal">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="intro">
+      <div class="wrap">
+        <div>
+          <h1>A free ISOBUS virtual terminal for your PC</h1>
+          <p>AgIsoVirtualTerminal shows and controls the screens of ISOBUS implements, like the terminal in a tractor cab. Use it to develop an implement, to test an object pool, or to learn how ISOBUS works.</p>
+          <a class="button" href="#download">Download</a>
+          <a href="#start">How to start</a>
+          <p class="muted">Open source, for Windows, Linux, macOS and Android. It is experimental and not AEF certified.</p>
+        </div>
+        <figure>
+          <img src="screenshot1.png" width="726" height="504" alt="The terminal showing a sprayer: speed, application rate, tank level and boom sections, with soft keys on the right">
+          <figcaption>The run screen of a Kverneland sprayer</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <div class="wrap">
+      <h2 id="download">Download</h2>
+      <p id="version">All files are on the <a href="https://github.com/Open-Agriculture/AgIsoVirtualTerminal/releases/latest">page of the latest release</a>.</p>
+      <div class="table">
+        <table>
+          <thead><tr><th scope="col">System</th><th scope="col">File</th><th scope="col">Needs</th></tr></thead>
+          <tbody>
+            <tr><td>Windows</td><td><a data-file="Windows.exe" href="https://github.com/Open-Agriculture/AgIsoVirtualTerminal/releases/latest">Installer (.exe)</a></td><td>The driver of your CAN adapter</td></tr>
+            <tr><td>Ubuntu</td><td><a data-file="Ubuntu.deb" href="https://github.com/Open-Agriculture/AgIsoVirtualTerminal/releases/latest">Package (.deb)</a></td><td>Ubuntu 22.04 or newer, x86-64</td></tr>
+            <tr><td>Other Linux</td><td><a data-file="Linux-x86_64.AppImage" href="https://github.com/Open-Agriculture/AgIsoVirtualTerminal/releases/latest">AppImage</a></td><td>x86-64. Make it executable with <code>chmod +x</code></td></tr>
+            <tr><td>macOS</td><td><a data-file="macOS.dmg" href="https://github.com/Open-Agriculture/AgIsoVirtualTerminal/releases/latest">Disk image (.dmg)</a></td><td>macOS 11 or newer, Apple Silicon or Intel</td></tr>
+            <tr><td>Android, experimental</td><td><a data-file="Android-arm64.apk" href="https://github.com/Open-Agriculture/AgIsoVirtualTerminal/releases/latest">App (.apk)</a></td><td>Android 7 or newer, 64-bit ARM</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="start">Getting started</h2>
+      <ol>
+        <li><b>Connect your CAN adapter</b> to the PC and to the ISOBUS network.</li>
+        <li><b>Pick the driver and the adapter</b> in "Configure &gt; Configure CAN Hardware".</li>
+        <li><b>Start the terminal</b> with "Control &gt; Start/Stop".</li>
+        <li><b>Click the implement</b> in the column on the left. It appears once it has uploaded its screens.</li>
+      </ol>
+      <p>The <a href="https://github.com/Open-Agriculture/AgIsoVirtualTerminal#getting-started">README</a> has the details of each adapter. No CAN hardware? On Windows, the terminal can use the virtual channels of the <a href="https://www.kvaser.com/download/">Kvaser driver</a>, and on Linux a <code>vcan</code> interface.</p>
+
+      <h2>Supported CAN adapters</h2>
+      <div class="table">
+        <table>
+          <thead><tr><th scope="col">System</th><th scope="col">Adapters</th></tr></thead>
+          <tbody>
+            <tr><td>Windows</td><td>PEAK PCAN-USB, InnoMaker USB2CAN, TouCAN, SysTec, candleLight / gs_usb, Kvaser, CSS Electronics CANsub</td></tr>
+            <tr><td>Linux</td><td>Any SocketCAN interface</td></tr>
+            <tr><td>macOS</td><td>PEAK PCAN-USB, with the PCBUSB library</td></tr>
+            <tr><td>Android</td><td>candleLight / gs_usb over USB</td></tr>
+            <tr><td>All of them</td><td>Proemion CANlink over WiFi, Axiomatic AX141150 over Bluetooth</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>What it can do</h2>
+      <div class="columns">
+        <div><h3>Several implements at once</h3><p>Connect more than one, and switch between them with a click.</p></div>
+        <div><h3>Object pools up to version 6</h3><p>Most objects are supported. Implements can store their pool, so the next start is faster.</p></div>
+        <div><h3>Diagnostics</h3><p>See the active trouble codes of the devices on the bus, and log the CAN traffic.</p></div>
+        <div><h3>Your language</h3><p>The menus are translated by volunteers. <a href="https://hosted.weblate.org/engage/agisovirtualterminal/">Help on Weblate</a>, no coding needed.</p></div>
+      </div>
+      <p>Some features are still missing, for example Aux-N functions, window masks and animations. The <a href="https://github.com/Open-Agriculture/AgIsoVirtualTerminal#project-status">project status</a> has the full list.</p>
+
+      <h2>For developers</h2>
+      <div class="columns">
+        <figure>
+          <img src="screenshot2.png" width="726" height="504" loading="lazy" alt="The terminal showing an alarm of the seeder example: Machine Speed Not Detected">
+          <figcaption>An alarm of the AgIsoStack++ seeder example</figcaption>
+        </figure>
+        <div>
+          <p>The terminal is the reference implementation of the VT server in <a href="https://github.com/Open-Agriculture/AgIsoStack-plus-plus">AgIsoStack++</a>, a free ISOBUS library in C++.</p>
+          <ul>
+            <li><a href="https://isobus-plus-plus.readthedocs.io/en/latest/Tutorials.html">AgIsoStack++ tutorials</a>, to write your own implement</li>
+            <li><a href="https://github.com/Open-Agriculture/AgIsoTerminalDesigner">AgIsoTerminalDesigner</a>, to draw its screens</li>
+            <li><a href="https://github.com/Open-Agriculture/AgIsoVirtualTerminal/blob/main/BUILDING.md">Building the terminal</a> from source</li>
+          </ul>
+        </div>
+      </div>
+
+      <h2 id="help">Help</h2>
+      <p>Found something that doesn't work? <a href="https://github.com/Open-Agriculture/AgIsoVirtualTerminal/issues">Open an issue</a> and attach the file from "Troubleshooting &gt; Generate Diagnostic Package". It holds the logs, your settings and the stored object pools.</p>
+      <p>For questions, there are the <a href="https://github.com/Open-Agriculture/AgIsoVirtualTerminal/discussions">discussions</a>, <a href="https://discord.gg/uU2XMVUD4b">Discord</a> and <a href="https://t.me/+kzd4-9Je5bo1ZDg6">Telegram</a>.</p>
+
+      <h2 id="faq">Frequently asked questions</h2>
+      <details id="faq-not-showing">
+        <summary>It says "No Working Sets Are Active". Where is my implement?</summary>
+        <p>No implement is connected with its screens uploaded right now. Either it has not uploaded them yet, or the connection to it was lost. Check these, in this order:</p>
+        <ul>
+          <li><b>The terminal is started</b>: "Control &gt; Start/Stop" is ticked, and the right adapter is picked in "Configure &gt; Configure CAN Hardware".</li>
+          <li><b>The implement has power</b>. Some tractors only switch on the power of the ISOBUS socket when their own terminal, or a relay in the harness, tells them to.</li>
+          <li><b>The bus is wired correctly</b>: 250 kbit/s, CAN high and low not swapped, and a terminator at both ends. With the power off, you should measure about 60 Ω between CAN high and low if the terminators are plain resistors.</li>
+          <li><b>No other terminal has it</b>. See <a href="#faq-second-terminal">using it next to another terminal</a>.</li>
+        </ul>
+        <p>Then give it time. The first upload can take several minutes on some implements.</p>
+      </details>
+      <details id="faq-version">
+        <summary>The upload stops, or the object pool is rejected. What can I try?</summary>
+        <ol>
+          <li><b>Update</b> to the latest release.</li>
+          <li><b>Report another VT version</b> in "Configure &gt; Version", then restart both the terminal and the implement. Some implements send different screens for each version. Version 3 is a good first try for older ones, then "Version 2 or Older".</li>
+          <li><b>Make the implement upload everything again</b>: "Troubleshooting &gt; Clear ISO Data" deletes the stored object pools of all implements, without asking. Then restart both.</li>
+          <li><b>Try an <a href="https://github.com/Open-Agriculture/AgIsoVirtualTerminal/releases">older release</a></b>. If it works there, tell us which one, as that helps a lot to find the cause.</li>
+        </ol>
+        <p>If it still fails, <a href="#faq-save-iop">save the object pool</a> and open an issue.</p>
+      </details>
+      <details id="faq-save-iop">
+        <summary>How do I save the object pool (IOP) of an implement that doesn't load?</summary>
+        <ol>
+          <li>In "Configure &gt; Logging", set "Save IOP data before parsing" to "Yes".</li>
+          <li>Use "Troubleshooting &gt; Clear ISO Data", because a pool that is already stored is not uploaded and saved again. This deletes the stored pools of all implements.</li>
+          <li>Restart the terminal and the implement, and wait until the upload ends or fails.</li>
+          <li>Use "Troubleshooting &gt; Generate Diagnostic Package". Don't pick the one "from the current session", as it leaves this file out.</li>
+        </ol>
+        <p>The pool is in <code>debug.iop</code>. Each upload overwrites it, so connect only one implement. If the terminal crashes, the file is still there: start it again and generate the package before you reconnect the implement.</p>
+      </details>
+      <details id="faq-issue">
+        <summary>What should I put in an issue?</summary>
+        <ul>
+          <li>The make, model and year of the implement, and what else is on the bus, such as a tractor terminal or a task controller</li>
+          <li>The version of the terminal, from its title bar or "About &gt; About"</li>
+          <li>What you did, what you expected and what happened, with a screenshot</li>
+          <li>The diagnostic package, with <a href="#faq-save-iop">the saved object pool</a> if it doesn't load</li>
+        </ul>
+        <p>If we ask for a CAN log, turn on "CAN Traffic Log" in "Configure &gt; Logging", repeat the problem from power-up, and generate a new package. Turn it off afterwards, as it can slow down uploads enough to break them.</p>
+      </details>
+      <details id="faq-adapter">
+        <summary>Which driver do I pick for a low-cost USB-CAN adapter?</summary>
+        <p>It depends on the firmware of the adapter, not on its name. Try "candleLight" first.</p>
+        <p>We don't want to endorse copies of PEAK adapters, so please buy an original one if you need a new one. But if you already have a copy, install the full <a href="https://www.peak-system.com/Drivers.523.0.html?&amp;L=1">PEAK driver package</a> and pick PEAK. Some copies don't work with the newest driver.</p>
+        <p>Adapters with slcan firmware aren't supported on Windows and Android.</p>
+      </details>
+      <details id="faq-second-terminal">
+        <summary>Can I use it next to the terminal of the tractor?</summary>
+        <p>Yes, but every terminal on the bus needs its own VT number, as two with the same number conflict. Set ours in "Configure &gt; Reported Hardware Capabilities" and restart it.</p>
+        <p>Implements usually look for the terminal with the lowest VT number first. Whether you can move one to another terminal afterwards depends on the implement: some have a button for it, others don't. If yours doesn't, give the terminal you want to use the lowest number, or turn off the VT function of the other one.</p>
+      </details>
+      <details id="faq-soft-keys">
+        <summary>The implement needs more soft keys, or its screen is too small</summary>
+        <p>Set the number of soft key columns and rows in "Configure &gt; Reported Hardware Capabilities", for example 3 columns and 6 rows for 18 keys. Restart the terminal and the implement afterwards. To make the picture larger, tick "Control &gt; Fit masks to window".</p>
+      </details>
+      <details id="faq-input">
+        <summary>I'm stuck on a screen that wants me to choose something</summary>
+        <p>Some implements draw their input fields like plain text, so tap the values on the screen. "Control &gt; Frame the first input field" helps to find them. If an alarm doesn't go away, it may need an ACK button: turn it on in "Configure &gt; ACK button".</p>
+      </details>
+      <details id="faq-language">
+        <summary>How do I change the language?</summary>
+        <p>Set the language code in "Configure &gt; Language Command". The menus of the terminal follow it, and it is also sent to the implements, together with the units. Implements only use it if they have that language. If the language of an older release changes by itself, update to the latest one.</p>
+      </details>
+      <details id="faq-section-control">
+        <summary>Does it do section control, or work with a joystick?</summary>
+        <p>Not by itself. Section control and variable rate need a task controller, which is a separate program. <a href="https://github.com/AgOpenGPS-Official/AOG-TaskController">AOG-TaskController</a> does it together with AgOpenGPS. Assigning Aux-N joysticks isn't supported yet, follow <a href="https://github.com/Open-Agriculture/AgIsoVirtualTerminal/issues/285">issue 285</a>.</p>
+      </details>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap muted">
+      AgIsoVirtualTerminal is an <a href="https://github.com/Open-Agriculture">Open-Agriculture</a> project under the <a href="https://github.com/Open-Agriculture/AgIsoVirtualTerminal/blob/main/LICENSE">GPL v3.0</a>. It is not associated with the AEF or ISO.
+    </div>
+  </footer>
+
+  <script>
+    // Opens the question that the address points to, so a link to a single answer can be shared
+    const openLinkedQuestion = () => {
+      const question = document.getElementById(location.hash.slice(1));
+      if (question instanceof HTMLDetailsElement) {
+        question.open = true;
+        question.scrollIntoView();
+      }
+    };
+    addEventListener("hashchange", openLinkedQuestion);
+    openLinkedQuestion();
+
+    // Points the download links at the files of the latest release. Without it, they open the release page
+    fetch("https://api.github.com/repos/Open-Agriculture/AgIsoVirtualTerminal/releases/latest")
+      .then(response => response.ok ? response.json() : Promise.reject(response.status))
+      .then(release => {
+        for (const link of document.querySelectorAll("a[data-file]")) {
+          const asset = release.assets.find(a => a.name.startsWith("AgIsoVT-") && a.name.endsWith(link.dataset.file));
+          if (asset) {
+            link.href = asset.browser_download_url;
+          }
+        }
+        document.querySelector("#version a").textContent = "page of release " + release.tag_name;
+      })
+      .catch(() => {});
+  </script>
+</body>
+</html>

@@ -3,18 +3,20 @@
 ** @brief      vt-render: renders an object pool to PNG files and a manifest.json
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
+#include "FocusFrame.hpp"
 #include "JuceHeader.h"
 
 #include "JuceManagedWorkingSetCache.hpp"
 #include "KeyComponent.hpp"
-#include "Main.hpp"
 #include "PictureGraphicComponent.hpp"
+#include "ScreenComponent.hpp"
 #include "SoftKeyMaskComponent.hpp"
-#include "SoftKeyMaskRenderAreaComponent.hpp"
 #include "SoftKeyPageBar.hpp"
-#include "WorkingSetComponent.hpp"
+#include "VTCore.hpp"
 #include "WorkingSetSelectorComponent.hpp"
+#include "git.h"
 
+#include "isobus/isobus/can_network_manager.hpp"
 #include "isobus/isobus/can_stack_logger.hpp"
 #include "isobus/isobus/isobus_virtual_terminal_objects.hpp"
 #include "isobus/isobus/isobus_virtual_terminal_server_managed_working_set.hpp"
@@ -33,6 +35,10 @@ enum ExitCode
 };
 
 constexpr int MANIFEST_VERSION = 1;
+
+const isobus::NAME SERVER_NAME{ 0x8000000000000000ULL };
+const isobus::NAME CLIENT_NAME{ 0xA00082000F01ABCDULL };
+constexpr std::uint8_t CLIENT_ADDRESS = 0x80; ///< Not the null address, which the core reads as no active working set
 
 /// Collects the CAN stack's error messages
 class ErrorCollector : public isobus::CANStackLogger
@@ -58,13 +64,117 @@ struct PoolInput
 	String error; ///< Set if the pool could not be read
 };
 
+/// Only for VTCore's constructor: vt-render draws through ScreenComponent and never drives the core
+class RenderWindow : public VTCoreWindow
+{
+public:
+	std::uint16_t abort_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>) override
+	{
+		return isobus::NULL_OBJECT_ID;
+	}
+
+	void show_active_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>, bool) override
+	{
+	}
+
+	void show_active_soft_key_mask(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>, bool) override
+	{
+	}
+
+	void working_set_cleared() override
+	{
+	}
+
+	void repaint_data_and_soft_key_mask() override
+	{
+	}
+
+	void update_drawn_working_sets(const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &) override
+	{
+	}
+
+	void close_replaced_input_dialog(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>) override
+	{
+	}
+
+	void on_working_set_disconnect(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>) override
+	{
+	}
+
+	void request_update() override
+	{
+	}
+
+	void identify_vt() override
+	{
+	}
+
+	void update_ack_button_visibility() override
+	{
+	}
+
+	void open_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>, std::uint16_t) override
+	{
+	}
+
+	void set_alarm_sound(isobus::AlarmMask::AcousticSignal) override
+	{
+	}
+
+	void on_alarm_shown() override
+	{
+	}
+
+	bool is_alarm_sound_playing() const override
+	{
+		return false;
+	}
+
+	void play_audio_signal(std::uint8_t, std::uint16_t, std::uint16_t, std::uint16_t, std::uint8_t) override
+	{
+	}
+
+	void stop_audio_signal() override
+	{
+	}
+
+	void set_audio_signal_volume(std::uint8_t) override
+	{
+	}
+
+	ScreenCaptureResult screen_capture(std::uint8_t, std::uint8_t) override
+	{
+		return {};
+	}
+
+	void post(std::function<void()>) override
+	{
+	}
+
+	void show_operator_notice(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>, OperatorNotice, std::uint8_t, std::uint16_t) override
+	{
+	}
+};
+
 class PoolRenderer
 {
 public:
-	explicit PoolRenderer(ErrorCollector &errorCollector) :
-	  background(LookAndFeel::getDefaultLookAndFeel().findColour(ResizableWindow::backgroundColourId)),
+	PoolRenderer(ErrorCollector &errorCollector, std::shared_ptr<isobus::InternalControlFunction> serverControlFunction_) :
+	  serverControlFunction(serverControlFunction_),
 	  collector(errorCollector)
 	{
+	}
+
+	/// Draws the focus frame around this object, as when a working set selects it
+	void set_focus(std::uint16_t objectID)
+	{
+		focusObjectID = objectID;
+	}
+
+	/// Draws the focus frame around the first input field of each data mask, as the VT's Frame the first input field setting does
+	void set_focus_first_input()
+	{
+		focusFirstInput = true;
 	}
 
 	ExitCode render(const PoolInput &input, const File &outputDirectory)
@@ -159,6 +269,7 @@ public:
 
 			std::cout << relativePath << std::endl;
 			result = get_worse(result, render(input, outputDirectory.getChildFile(input.id)));
+			ImageCache::releaseUnusedImages();
 		}
 		return result;
 	}
@@ -184,12 +295,14 @@ public:
 	static void print_usage()
 	{
 		std::cout << "Usage:\n"
-		             "  vt-render --pool <pool.iop> --out <folder>\n"
-		             "  vt-render --all <collection root> --out <folder>\n"
+		             "  vt-render --pool <pool.iop> --out <folder> [--focus <object id> | --focus first]\n"
+		             "  vt-render --all <collection root> --out <folder> [--focus first]\n"
 		             "\n"
 		             "Renders the working set designator and every data mask, alarm mask and soft key mask\n"
 		             "of an object pool to PNG, plus manifest.json with the hash of every image.\n"
 		             "--all renders each <collection root>/pools/*/*/ into <folder>/<pool id>/.\n"
+		             "--focus draws the focus frame around that object, as if the working set selected it.\n"
+		             "--focus first draws it around the first input field of each data mask.\n"
 		             "\n"
 		             "Exit codes: 0 everything rendered, 1 some image could not be rendered,\n"
 		             "            2 a pool could not be loaded, 3 wrong arguments."
@@ -467,13 +580,16 @@ private:
 
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> parse(const MemoryBlock &data, String &error)
 	{
-		auto workingSet = std::make_shared<isobus::VirtualTerminalServerManagedWorkingSet>();
+		auto workingSet = std::make_shared<isobus::VirtualTerminalServerManagedWorkingSet>(std::make_shared<isobus::ControlFunction>(CLIENT_NAME, CLIENT_ADDRESS, 0));
 		auto bytes = static_cast<const std::uint8_t *>(data.getData());
 		workingSet->add_iop_raw_data(std::vector<std::uint8_t>(bytes, bytes + data.getSize()));
 
 		collector.messages.clear();
-		auto &rawData = workingSet->get_iop_raw_data(0);
-		if (workingSet->parse_iop_into_objects(rawData.data(), static_cast<std::uint32_t>(rawData.size())))
+		bool parsed = false;
+		// The state reads Joined after the join, whatever the result
+		workingSet->start_parsing_thread([&parsed, &workingSet]() { parsed = (isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Success == workingSet->get_object_pool_processing_state()); });
+		workingSet->join_parsing_thread();
+		if (parsed)
 		{
 			return workingSet;
 		}
@@ -492,6 +608,7 @@ private:
 
 	void render_working_set(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
 	{
+		renderedWorkingSet = workingSet;
 		for (const auto &entry : workingSet->get_object_tree())
 		{
 			const auto id = entry.first;
@@ -508,14 +625,12 @@ private:
 				case isobus::VirtualTerminalObjectType::DataMask:
 				{
 					render_mask(workingSet, object, "dm_" + String(id) + ".png");
-					render_screen(workingSet, object);
 				}
 				break;
 
 				case isobus::VirtualTerminalObjectType::AlarmMask:
 				{
 					render_mask(workingSet, object, "am_" + String(id) + ".png");
-					render_screen(workingSet, object);
 				}
 				break;
 
@@ -548,8 +663,7 @@ private:
 				break;
 			}
 		}
-		render_designator(workingSet, false);
-		render_designator(workingSet, true);
+		render_screens(workingSet);
 	}
 
 	/// Asked once per type: a container creates its children
@@ -575,43 +689,92 @@ private:
 		}
 
 		const auto image = paint_image(component->getWidth(), component->getHeight(), [&](Graphics &g) {
-			component->paintEntireComponent(g, true);
+			paint_with_focus(g, *component);
 		});
 		add_image(fileName, mask, image);
 	}
 
-	/// A data or alarm mask next to its soft keys
-	void render_screen(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet,
-	                   const std::shared_ptr<isobus::VTObject> &mask)
+	/// Each data and alarm mask in the VT's screen, then the designator before and after the working set is selected
+	void render_screens(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
 	{
-		const auto fileName = "screen_" + String(mask->get_id()) + ".png";
-		auto maskComponent = JuceManagedWorkingSetCache::create_component(workingSet, mask);
-		if (nullptr == maskComponent)
+		const auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(workingSet->get_working_set_object());
+		if (nullptr == workingSetObject)
 		{
-			add_error(fileName, mask, "the VT created no component for the mask");
+			add_error("ws_designator.png", nullptr, "the pool has no working set object");
+			add_error("ws_designator_active.png", nullptr, "the pool has no working set object");
 			return;
 		}
 
-		const auto softKeyMaskId = get_soft_key_mask_id(mask);
-		auto softKeyMask = find_object(workingSet, softKeyMaskId);
-		std::shared_ptr<Component> softKeyMaskComponent;
-		int pageCount = 0;
-		Colour softKeyBackground;
-		if ((nullptr != softKeyMask) && (isobus::VirtualTerminalObjectType::SoftKeyMask == softKeyMask->get_object_type()))
+		workingSet->set_object_focus(focusObjectID);
+
+		RenderWindow window;
+		// Only a client's version requests write in this folder, and no client is connected
+		VTCore core(serverControlFunction, window, std::filesystem::u8path(directory.getFullPathName().toStdString()));
+		ScreenComponent screen(core);
+		screen.setSize(WorkingSetSelectorComponent::WIDTH + core.get_data_mask_area_size_x_pixels() + core.get_settings().softKeys.total_width(), core.get_data_mask_area_size_y_pixels());
+
+		// Not through the core, whose mask changes run the pool's macros
+		for (const auto &mask : get_masks(workingSet))
 		{
-			softKeyMaskComponent = JuceManagedWorkingSetCache::create_component(workingSet, softKeyMask);
-			pageCount = SoftKeyMaskComponent::get_page_count(softKeyMask, workingSet, dimensions);
-			softKeyBackground = get_background(workingSet, softKeyMask);
+			workingSetObject->set_active_mask(mask->get_id());
+			screen.show_active_mask(workingSet, false);
+			render_screen(screen, workingSet, mask);
 		}
 
-		const auto image = paint_image(dimensions.height + dimensions.total_width(), dimensions.height, [&](Graphics &g) {
-			paint_screen(g, *maskComponent, softKeyMaskComponent.get(), softKeyBackground, pageCount);
+		screen.update_drawn_working_sets({ workingSet });
+		render_designator(screen, workingSet, false);
+		render_designator(screen, workingSet, true);
+	}
+
+	/// Data masks first, then alarm masks
+	static std::vector<std::shared_ptr<isobus::VTObject>> get_masks(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
+	{
+		std::vector<std::shared_ptr<isobus::VTObject>> masks;
+		for (const auto type : { isobus::VirtualTerminalObjectType::DataMask, isobus::VirtualTerminalObjectType::AlarmMask })
+		{
+			for (const auto &entry : workingSet->get_object_tree())
+			{
+				if ((nullptr != entry.second) && (type == entry.second->get_object_type()))
+				{
+					masks.push_back(entry.second);
+				}
+			}
+		}
+		return masks;
+	}
+
+	/// The designator as the selector shows it
+	void render_designator(ScreenComponent &screen, const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, bool active)
+	{
+		const auto button = WorkingSetSelectorComponent::button_bounds(0);
+		const auto image = paint_image(WorkingSetSelectorComponent::WIDTH, button.getBottom() + button.getY(), [&screen, &workingSet, active](Graphics &g) {
+			screen.workingSetSelector.paintEntireComponent(g, true);
+			// The core never selects the working set, so the selector draws no highlight of its own
+			if (active)
+			{
+				screen.workingSetSelector.paint_highlight(g, workingSet);
+			}
 		});
 
-		auto record = add_image(fileName, mask, image);
+		auto record = add_image(active ? "ws_designator_active.png" : "ws_designator.png", workingSet->get_working_set_object(), image);
 		if (nullptr != record)
 		{
-			record->setProperty("soft_key_mask_id", (nullptr != softKeyMaskComponent) ? var(static_cast<int>(softKeyMaskId)) : var());
+			record->setProperty("active", active);
+		}
+	}
+
+	/// A data or alarm mask next to its soft keys, as a Screen Capture sends it
+	void render_screen(ScreenComponent &screen,
+	                   const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet,
+	                   const std::shared_ptr<isobus::VTObject> &mask)
+	{
+		Typeface::clearTypefaceCache();
+		auto record = add_image("screen_" + String(mask->get_id()) + ".png", mask, screen.capture_masks());
+		if (nullptr != record)
+		{
+			const auto softKeyMask = find_object(workingSet, get_soft_key_mask_id(mask));
+			const bool hasSoftKeyMask = (nullptr != softKeyMask) && (isobus::VirtualTerminalObjectType::SoftKeyMask == softKeyMask->get_object_type());
+			record->setProperty("soft_key_mask_id", hasSoftKeyMask ? var(static_cast<int>(softKeyMask->get_id())) : var());
 		}
 	}
 
@@ -624,80 +787,15 @@ private:
 		return std::static_pointer_cast<isobus::DataMask>(mask)->get_soft_key_mask();
 	}
 
-	/// Paints a mask clipped to its bounds
-	static void paint_clipped(Graphics &g, Component &component)
+	void paint_with_focus(Graphics &g, Component &component) const
 	{
-		Graphics::ScopedSaveState state(g);
-		g.reduceClipRegion(component.getBounds());
 		component.paintEntireComponent(g, true);
-	}
-
-	void paint_screen(Graphics &g, Component &mask, Component *softKeyMask, Colour softKeyBackground, int pageCount)
-	{
-		// The mask covers its render area
-		g.fillAll(background);
-		paint_clipped(g, mask);
-
-		const juce::Rectangle<int> softKeyArea(0, 0, dimensions.total_width(), dimensions.height);
-		Graphics::ScopedSaveState state(g);
-		g.setOrigin(dimensions.height, 0);
-		g.reduceClipRegion(softKeyArea);
-		SoftKeyMaskRenderAreaComponent::paint_area(g, softKeyArea, background, true);
-		if (nullptr != softKeyMask)
+		auto mask = dynamic_cast<isobus::VTObject *>(&component);
+		if ((nullptr != mask) && (nullptr != renderedWorkingSet))
 		{
-			paint_clipped(g, *softKeyMask);
-			paint_page_bar(g, softKeyBackground, 0, pageCount);
-		}
-	}
-
-	/// The designator as the selector shows it
-	void render_designator(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, bool active)
-	{
-		const String fileName = active ? "ws_designator_active.png" : "ws_designator.png";
-		auto workingSetObject = workingSet->get_working_set_object();
-		if (nullptr == workingSetObject)
-		{
-			add_error(fileName, nullptr, "the pool has no working set object");
-			return;
-		}
-
-		auto designator = JuceManagedWorkingSetCache::create_component(workingSet, workingSetObject);
-		if (nullptr == designator)
-		{
-			add_error(fileName, workingSetObject, "the VT created no component for it");
-			return;
-		}
-
-		const auto button = WorkingSetSelectorComponent::button_bounds(0);
-		Component column;
-		column.setSize(WorkingSetSelectorComponent::WIDTH, button.getBottom() + button.getY());
-		WorkingSetSelectorComponent::place_designator(*designator, button);
-		column.addAndMakeVisible(*designator);
-
-		const auto image = paint_image(column.getWidth(), column.getHeight(), [&](Graphics &g) {
-			paint_designator(g, column, button, workingSet, active);
-		});
-		column.removeAllChildren();
-
-		auto record = add_image(fileName, workingSetObject, image);
-		if (nullptr != record)
-		{
-			record->setProperty("active", active);
-		}
-	}
-
-	void paint_designator(Graphics &g,
-	                      Component &column,
-	                      juce::Rectangle<int> button,
-	                      const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet,
-	                      bool active)
-	{
-		g.fillAll(background);
-		WorkingSetSelectorComponent::paint_button_background(g, button, workingSet);
-		column.paintEntireComponent(g, true);
-		if (active)
-		{
-			WorkingSetComponent::paint_active_highlight(g, button);
+			auto vtColour = renderedWorkingSet->get_colour(mask->get_background_color());
+			const std::uint16_t focus = focusFirstInput ? VTCore::find_first_input(renderedWorkingSet, mask->get_id()) : focusObjectID;
+			FocusFrame::paint(g, component, focus, Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
 		}
 	}
 
@@ -771,7 +869,7 @@ private:
 
 	void paint_soft_key_page(Graphics &g, Component &softKeyMask, Colour background, int page, int pageCount)
 	{
-		softKeyMask.paintEntireComponent(g, true);
+		paint_with_focus(g, softKeyMask);
 		paint_page_bar(g, background, page, pageCount);
 	}
 
@@ -885,7 +983,8 @@ private:
 		manifest->setProperty("known_issues", Array<var>());
 		manifest->setProperty("pool_sha256", input.sha256.isEmpty() ? var() : var(input.sha256));
 		manifest->setProperty("pool_size", static_cast<int64>(input.data.getSize()));
-		manifest->setProperty("vt_commit", String(AgISOVirtualTerminalApplication::getApplicationBuildInfo()));
+		const std::string gitDescribe(git::Describe());
+		manifest->setProperty("vt_commit", gitDescribe.empty() ? String(ProjectInfo::versionString) : String(gitDescribe + (git::AnyUncommittedChanges() ? "-dirty" : "")));
 		manifest->setProperty("render_settings", describe_settings());
 		manifest->setProperty("load", load.get());
 		manifest->setProperty("images", images);
@@ -896,8 +995,11 @@ private:
 		return directory.getChildFile("manifest.json").replaceWithText(text, false, false, "\n");
 	}
 
-	const Colour background;
+	const std::shared_ptr<isobus::InternalControlFunction> serverControlFunction;
 	ErrorCollector &collector;
+	std::uint16_t focusObjectID = isobus::NULL_OBJECT_ID;
+	bool focusFirstInput = false;
+	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> renderedWorkingSet; ///< Its colour table gives the masks' background colours
 	const SoftKeyMaskDimensions dimensions; // the VT's defaults
 	File directory;
 	Array<var> images;
@@ -914,7 +1016,7 @@ int main(int argc, char *argv[])
 	for (int i = 1; i < argc; i++)
 	{
 		const auto name = String::fromUTF8(argv[i]);
-		if (!StringArray({ "--pool", "--out", "--all" }).contains(name) || (i + 1 >= argc) || (arguments.count(name) > 0))
+		if (!StringArray({ "--pool", "--out", "--all", "--focus" }).contains(name) || (i + 1 >= argc) || (arguments.count(name) > 0))
 		{
 			PoolRenderer::print_usage();
 			return EXIT_USAGE;
@@ -924,7 +1026,9 @@ int main(int argc, char *argv[])
 
 	const bool singlePool = (arguments.count("--pool") > 0) && (0 == arguments.count("--all"));
 	const bool collection = (arguments.count("--all") > 0) && (0 == arguments.count("--pool"));
-	if ((0 == arguments.count("--out")) || !(singlePool || collection))
+	const bool focusFirstInput = (arguments.count("--focus") > 0) && (arguments["--focus"] == "first");
+	const bool validFocus = (0 == arguments.count("--focus")) || focusFirstInput || (singlePool && arguments["--focus"].isNotEmpty() && arguments["--focus"].containsOnly("0123456789") && (arguments["--focus"].getIntValue() < isobus::NULL_OBJECT_ID));
+	if ((0 == arguments.count("--out")) || !(singlePool || collection) || !validFocus)
 	{
 		PoolRenderer::print_usage();
 		return EXIT_USAGE;
@@ -947,7 +1051,16 @@ int main(int argc, char *argv[])
 
 	ExitCode result;
 	{
-		PoolRenderer renderer(errorCollector);
+		const auto serverControlFunction = isobus::CANNetworkManager::CANNetwork.create_internal_control_function(SERVER_NAME, 0);
+		PoolRenderer renderer(errorCollector, serverControlFunction);
+		if (focusFirstInput)
+		{
+			renderer.set_focus_first_input();
+		}
+		else if (arguments.count("--focus") > 0)
+		{
+			renderer.set_focus(static_cast<std::uint16_t>(arguments["--focus"].getIntValue()));
+		}
 		if (singlePool)
 		{
 			result = renderer.render(PoolRenderer::read_pool_input(resolve(arguments["--pool"])), outputDirectory);

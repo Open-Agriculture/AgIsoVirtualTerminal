@@ -120,7 +120,8 @@ void OutputPolygonComponent::paint(Graphics &g)
 
 		// Closed polygons grow their lines inward from the outer edge of the pixels the points name, so lines on the
 		// box edge aren't clipped. Each edge is stroked on its own, as one stroke wider than the shape folds back into a
-		// hole. Open polygons and retraced edges have no inside to grow into, so they stay centred and clip on the box.
+		// hole. Open polygons and the retraced edges of wider lines have no inside to grow into, so they stay centred and
+		// clip on the box. A 1 px line fills the pixels it runs through, so it needs no inside.
 		const float brushWidth = 2.0f * lineWidth - 1.0f;
 		const auto split = [&](std::uint16_t art, Path &inward, Path &inwardCorners, Path &centred, Path &centredCorners) {
 			inward = inwardCorners = centred = centredCorners = Path();
@@ -134,7 +135,7 @@ void OutputPolygonComponent::paint(Graphics &g)
 
 				if (from != to)
 				{
-					const bool grows = bounds_inside(polygonPath, from, to);
+					const bool grows = (lineWidth <= 1.0f) || bounds_inside(polygonPath, from, to);
 					add_line_art(grows ? inward : centred, grows ? inwardCorners : centredCorners, from, to, distance, lineWidth, art);
 				}
 			}
@@ -154,11 +155,19 @@ void OutputPolygonComponent::paint(Graphics &g)
 		const auto fill = (PolygonType::Open != get_type()) ? PictureGraphicComponent::get_shape_fill(*this, parentWorkingSet, get_fill_attributes(), lineColour) : std::nullopt;
 		if (fill.has_value())
 		{
-			Path border = line_art::outline(polygonPath, lineWidth, line_art::SOLID);
-			if (inward)
+			Path border;
+			// A solid border is drawn over the fill, so only line art needs its area
+			if (line_art::SOLID != lineArt)
 			{
-				border = stroke_pieces(inwardLines, inwardCorners, brushWidth, PathStrokeType::rounded);
-				border.addPath(stroke_pieces(centredLines, centredCorners, lineWidth, PathStrokeType::rounded));
+				if (inward)
+				{
+					border = stroke_pieces(inwardLines, inwardCorners, brushWidth, PathStrokeType::rounded);
+					border.addPath(stroke_pieces(centredLines, centredCorners, lineWidth, PathStrokeType::rounded));
+				}
+				else
+				{
+					border = line_art::outline(polygonPath, lineWidth, line_art::SOLID);
+				}
 			}
 			g.setFillType(fill.value());
 			line_art::fill_inside_border(g, inward ? pixelCentres : polygonPath, border, lineArt, PictureGraphicComponent::get_image_type());
@@ -174,12 +183,15 @@ void OutputPolygonComponent::paint(Graphics &g)
 			}
 			// The wide stroke clipped to the inside reaches half a pixel short of the outer edge, the 1 px stroke covers
 			// that. Round corners fill the inner side of concave corners, square ones the outer pixel of convex ones.
-			g.saveState();
-			if (g.reduceClipRegion(pixelCentres))
+			if (lineWidth > 1.0f)
 			{
-				g.fillPath(stroke_pieces(inwardLines, inwardCorners, brushWidth, PathStrokeType::rounded));
+				g.saveState();
+				if (g.reduceClipRegion(pixelCentres))
+				{
+					g.fillPath(stroke_pieces(inwardLines, inwardCorners, brushWidth, PathStrokeType::rounded));
+				}
+				g.restoreState();
 			}
-			g.restoreState();
 			g.fillPath(stroke_pieces(inwardLines, inwardCorners, 1.0f, PathStrokeType::square));
 			g.fillPath(stroke_pieces(centredLines, centredCorners, lineWidth, PathStrokeType::rounded));
 		}

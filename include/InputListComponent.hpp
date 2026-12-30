@@ -26,6 +26,8 @@ public:
 	void onChanged(bool initial);
 
 private:
+	juce::Rectangle<float> get_marker_area() const;
+
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> parentWorkingSet;
 	std::shared_ptr<Component> childComponent;
 

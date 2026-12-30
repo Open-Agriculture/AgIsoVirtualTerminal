@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 project(
   "AgISOVirtualTerminal"
   LANGUAGES CXX C
-  VERSION 1.7.0)
+  VERSION 1.9.0)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
 
@@ -20,6 +20,8 @@ if(MSVC)
   # this. Set before the dependencies are added, so they get it too.
   add_compile_options(/MP)
 endif()
+
+option(AGISOVT_BUILD_TESTS "Build the VT's unit tests" OFF)
 
 set(JUCE_WEB_BROWSER OFF)
 set(BUILD_TESTING OFF)
@@ -38,10 +40,23 @@ if(WIN32)
   endif()
   list(APPEND CAN_DRIVER "SYS_TEC")
   list(APPEND CAN_DRIVER "WindowsCandleLight")
+  list(APPEND CAN_DRIVER "WindowsKvaserCANlib")
+  list(APPEND CAN_DRIVER "CANsub")
 elseif(APPLE)
   set(CAN_DRIVER "MacCANPCAN")
-else()
+elseif(NOT ANDROID)
   set(CAN_DRIVER "SocketCAN")
+endif()
+# Over WiFi, so on every platform; the only one on a phone or tablet, which has
+# no CAN port
+list(APPEND CAN_DRIVER "ProemionCANlink")
+list(APPEND CAN_DRIVER "AX141150")
+if(ANDROID)
+  list(APPEND CAN_DRIVER "AndroidCandleLight")
+endif()
+
+if(AGISOVT_BUILD_TESTS)
+  list(APPEND CAN_DRIVER "VirtualCAN")
 endif()
 
 find_package(JUCE MODULE)
@@ -97,10 +112,11 @@ juce_add_binary_data(
   SOURCES
   ${AGISOVT_TRANSLATION_FILES})
 
-set(AGISOVT_SOURCES
-    "src/ApplicationBuildInfo.cpp"
-    "src/AuxiliaryAssignmentComponent.cpp"
-    "src/ServerMainComponent.cpp"
+add_subdirectory(core)
+
+# vt-render compiles only these, so none of them may reach the app's windows,
+# logger or settings: VtRender fails to link if one does.
+set(AGISOVT_RENDER_SOURCES
     "src/DataMaskComponent.cpp"
     "src/WorkingSetSelectorComponent.cpp"
     "src/WorkingSetLoadingIndicatorComponent.cpp"
@@ -108,6 +124,8 @@ set(AGISOVT_SOURCES
     "src/WorkingSetComponent.cpp"
     "src/AlarmMaskComponent.cpp"
     "src/DataMaskRenderAreaComponent.cpp"
+    "src/ScreenComponent.cpp"
+    "src/AuxiliaryAssignmentComponent.cpp"
     "src/JuceManagedWorkingSetCache.cpp"
     "src/OutputRectangleComponent.cpp"
     "src/OutputStringComponent.cpp"
@@ -122,9 +140,6 @@ set(AGISOVT_SOURCES
     "src/SoftKeyMaskComponent.cpp"
     "src/OutputMeterComponent.cpp"
     "src/InputBooleanComponent.cpp"
-    "src/LoggerComponent.cpp"
-    "src/DiagnosticsComponent.cpp"
-    "src/DiagnosticsWindow.cpp"
     "src/InputNumberComponent.cpp"
     "src/OutputEllipseComponent.cpp"
     "src/OutputLineComponent.cpp"
@@ -133,27 +148,48 @@ set(AGISOVT_SOURCES
     "src/OutputPolygonComponent.cpp"
     "src/InputStringComponent.cpp"
     "src/NumberComponent.cpp"
-    "src/AlarmMaskAudio.cpp"
     "src/NumericKeypadComponent.cpp"
     "src/TouchInputListMenu.cpp"
     "src/AppImages.cpp"
+    "src/InputListComponent.cpp"
+    "src/OutputListComponent.cpp"
+    "src/FocusFrame.cpp"
+    "src/TextDrawingComponent.cpp"
+    "src/StringDrawingComponent.cpp"
+    "src/InputStringFilter.cpp")
+
+set(AGISOVT_APP_SOURCES
+    "src/ApplicationBuildInfo.cpp"
+    "src/ServerMainComponent.cpp"
+    "src/LoggerComponent.cpp"
+    "src/DiagnosticsComponent.cpp"
+    "src/DiagnosticsWindow.cpp"
+    "src/AlarmMaskAudio.cpp"
+    "src/AudioSignalSource.cpp"
     "src/ASCIILogFile.cpp"
     "src/ConfigureHardwareWindow.cpp"
     "src/ConfigureHardwareComponent.cpp"
-    "src/StringEncodingConversions.cpp"
-    "src/InputListComponent.cpp"
-    "src/OutputListComponent.cpp"
     "src/AckSettingsWindow.cpp"
     "src/Settings.cpp"
     "src/UpdateChecker.cpp"
     "src/IndentedToggleButton.cpp"
     "src/VT_NumberComponent.cpp"
-    "src/TextDrawingComponent.cpp"
-    "src/StringDrawingComponent.cpp"
-    "src/VersionStorage.cpp"
-    "src/InputStringFilter.cpp"
-    "src/UILanguage.cpp")
-target_sources(AgISOVirtualTerminal PRIVATE src/Main.cpp ${AGISOVT_SOURCES})
+    "src/UILanguage.cpp"
+    "src/CollapsedButton.cpp"
+    "src/TouchMenuBar.cpp")
+target_sources(
+  AgISOVirtualTerminal PRIVATE src/Main.cpp ${AGISOVT_RENDER_SOURCES}
+                               ${AGISOVT_APP_SOURCES})
+if(ANDROID)
+  # JUCE's Java side (com.rmsl.juce.Java) loads the app as libjuce_jni.so
+  set_target_properties(AgISOVirtualTerminal PROPERTIES OUTPUT_NAME juce_jni)
+  target_sources(
+    AgISOVirtualTerminal
+    PRIVATE src/PhoneLayoutComponent.cpp src/AX141150Driver.cpp
+            src/AndroidCandleLightDriver.cpp)
+  target_compile_definitions(AgISOVirtualTerminal
+                             PRIVATE JUCE_CORE_INCLUDE_JNI_HELPERS=1)
+endif()
 
 target_include_directories(AgISOVirtualTerminal
                            PRIVATE ${CMAKE_CURRENT_LIST_DIR}/include)
@@ -164,6 +200,7 @@ target_link_libraries(
           juce::juce_audio_basics
           juce::juce_audio_utils
           AgISOVTTranslations
+          AgISOVTCore
           isobus::Isobus
           isobus::HardwareIntegration
           isobus::Utility
@@ -182,20 +219,23 @@ if(AGISOVT_BUILD_POOL_RENDERER)
                      JUCE_USE_XINERAMA=0)
   juce_generate_juce_header(VtRender)
   target_sources(VtRender PRIVATE tools/vt-render/vt_render.cpp
-                                  ${AGISOVT_SOURCES})
+                                  ${AGISOVT_RENDER_SOURCES})
   target_include_directories(VtRender PRIVATE ${CMAKE_CURRENT_LIST_DIR}/include)
   target_link_libraries(
     VtRender
-    PRIVATE juce::juce_audio_basics
-            juce::juce_audio_utils
-            juce::juce_gui_extra
+    PRIVATE juce::juce_gui_extra
             juce::juce_cryptography
-            AgISOVTTranslations
+            AgISOVTCore
             isobus::Isobus
             isobus::HardwareIntegration
             isobus::Utility
             cmake_git_version_tracking
     PUBLIC juce::juce_recommended_config_flags)
+endif()
+
+if(AGISOVT_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(test)
 endif()
 
 if(WIN32)

@@ -62,7 +62,7 @@ void OutputLinearBarGraphComponent::paint(Graphics &g)
 
 	if (get_option(Options::DrawBorder))
 	{
-		g.drawRect(0, 0, getWidth(), getHeight(), 3);
+		g.drawRect(0, 0, getWidth(), getHeight(), 1);
 	}
 
 	if (get_option(Options::BarGraphType))
@@ -73,6 +73,22 @@ void OutputLinearBarGraphComponent::paint(Graphics &g)
 	else
 	{
 		g.fillRect(get_band(bounds, horizontal, growsPositive, 0.0f, valuePosition * length));
+	}
+
+	if (get_option(Options::DrawTicks))
+	{
+		// Two short marks with a gap between them, so a tick doesn't hide the value or look like the target line.
+		const int numberOfTicks = get_number_of_ticks();
+		const float thickness = horizontal ? bounds.getHeight() : bounds.getWidth();
+		const float tickLength = jlimit(0.0f, std::max(6.0f, std::round(thickness / 4.0f)), std::floor((thickness - 1.0f) / 2.0f));
+
+		for (int i = 0; i < numberOfTicks; i++)
+		{
+			const float tickPosition = (1 == numberOfTicks) ? 0.5f : static_cast<float>(i) / static_cast<float>(numberOfTicks - 1);
+			auto tick = get_band(bounds, horizontal, growsPositive, std::round(tickPosition * (length - 1.0f)), 1.0f);
+			g.fillRect(horizontal ? tick.removeFromTop(tickLength) : tick.removeFromLeft(tickLength));
+			g.fillRect(horizontal ? tick.removeFromBottom(tickLength) : tick.removeFromRight(tickLength));
+		}
 	}
 
 	if (get_option(Options::DrawTargetLine))

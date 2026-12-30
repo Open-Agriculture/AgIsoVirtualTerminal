@@ -18,15 +18,35 @@ jobs:
     steps:
       - name: Download Packages
         uses: actions/download-artifact@v7
-      - name: Name Deb Packages By Ubuntu Version
+      - name: Name Packages By Platform
+        env:
+          TAG: ${{ github.event.release.tag_name }}
         run: |
-          for deb in Ubuntu*/*.deb; do
-            version="${deb#Ubuntu }"
-            mv "$deb" "$(basename "${deb%.deb}")-ubuntu-${version%% *}.deb"
-          done
+          name="AgIsoVT-${TAG}"
+          mv "Ubuntu deb package"/*.deb "$name-Ubuntu.deb"
+          mv "Linux AppImage"/*.AppImage "$name-Linux-x86_64.AppImage"
+          mv "Windows Installer"/*.exe "$name-Windows.exe"
+          mv "OSX dmg package"/*.dmg "$name-macOS.dmg"
+          mv "vt-render Windows"/vt-render.exe "vt-render-${TAG}-Windows.exe"
       - name: Attach Packages To Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" "Windows Installer"/*.exe "vt-render Windows"/vt-render.exe "OSX dmg package"/*.dmg *.deb "Fedora 44 rpm package"/*.rpm "Linux AppImage"/*.AppImage --clobber
+        run: gh release upload "$TAG" *.exe *.dmg *.deb *.AppImage --clobber
+      - name: Sign And Attach Android APK
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          apk="AgIsoVT-${TAG}-Android-arm64.apk"
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          base64 -d <<< "$KEYSTORE" > "$RUNNER_TEMP/release.p12"
+          # Android only installs an update that is signed with the same key, and CI builds get a new debug key each time
+          "$apksigner" sign --ks "$RUNNER_TEMP/release.p12" --ks-type PKCS12 --ks-pass env:KEYSTORE_PASSWORD --out "$apk" "Android APK"/*.apk
+          "$apksigner" verify --print-certs "$apk" | grep b5738b92bfdbd3cf05675a4900a1c2d2ad16c70e5d3fb1a356c74d72ef8ce800
+          gh release upload "$TAG" "$apk" --clobber
