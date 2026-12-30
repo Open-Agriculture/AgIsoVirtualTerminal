@@ -4,6 +4,7 @@
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
 #include "PictureGraphicComponent.hpp"
+#include "JuceManagedWorkingSetCache.hpp"
 
 #include <functional>
 #include <string_view>
@@ -21,12 +22,10 @@ PictureGraphicComponent::PictureGraphicComponent(std::shared_ptr<isobus::Virtual
 std::optional<FillType> PictureGraphicComponent::get_shape_fill(const Component &shape, std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t fillAttributesId, std::optional<Colour> lineColour)
 {
 	std::optional<FillType> retVal;
-	const auto object = workingSet->get_object_by_id(fillAttributesId);
+	const auto fill = std::dynamic_pointer_cast<isobus::FillAttributes>(workingSet->get_object_by_id(fillAttributesId));
 
-	if ((nullptr != object) && (isobus::VirtualTerminalObjectType::FillAttributes == object->get_object_type()))
+	if (nullptr != fill)
 	{
-		const auto fill = std::static_pointer_cast<isobus::FillAttributes>(object);
-
 		switch (fill->get_type())
 		{
 			case isobus::FillAttributes::FillType::FillWithLineColor:
@@ -40,8 +39,7 @@ std::optional<FillType> PictureGraphicComponent::get_shape_fill(const Component 
 
 			case isobus::FillAttributes::FillType::FillWithSpecifiedColorInFillColorAttribute:
 			{
-				const auto vtColour = workingSet->get_colour(fill->get_background_color());
-				retVal = FillType(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
+				retVal = FillType(JuceManagedWorkingSetCache::get_colour(workingSet, fill->get_background_color()));
 			}
 			break;
 
@@ -115,9 +113,9 @@ std::array<Colour, 256> PictureGraphicComponent::get_palette(std::shared_ptr<iso
 	std::array<Colour, 256> palette;
 	for (std::size_t i = 0; i < palette.size(); i++)
 	{
-		const auto vtColour = workingSet->get_colour(static_cast<std::uint8_t>(i));
+		const auto colour = JuceManagedWorkingSetCache::get_colour(workingSet, static_cast<std::uint8_t>(i));
 		const bool transparent = transparentIndex.has_value() && (transparentIndex.value() == i);
-		palette[i] = Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, transparent ? 0.0f : 1.0f);
+		palette[i] = transparent ? colour.withAlpha(0.0f) : colour;
 	}
 	return palette;
 }

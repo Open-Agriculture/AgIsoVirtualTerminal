@@ -3,6 +3,7 @@
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
 #include "OutputArchedBarGraphComponent.hpp"
+#include "JuceManagedWorkingSetCache.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -24,14 +25,11 @@ OutputArchedBarGraphComponent::OutputArchedBarGraphComponent(std::shared_ptr<iso
 
 std::uint16_t OutputArchedBarGraphComponent::get_referenced_value(std::uint16_t variableReference, std::uint16_t fallback) const
 {
-	if (isobus::NULL_OBJECT_ID != variableReference)
-	{
-		auto child = get_object_by_id(variableReference, parentWorkingSet->get_object_tree());
+	const auto variable = std::dynamic_pointer_cast<isobus::NumberVariable>(get_object_by_id(variableReference, parentWorkingSet->get_object_tree()));
 
-		if ((nullptr != child) && (isobus::VirtualTerminalObjectType::NumberVariable == child->get_object_type()))
-		{
-			return static_cast<std::uint16_t>(std::min<std::uint32_t>(std::static_pointer_cast<isobus::NumberVariable>(child)->get_value(), 0xFFFF));
-		}
+	if (nullptr != variable)
+	{
+		return static_cast<std::uint16_t>(std::min<std::uint32_t>(variable->get_value(), 0xFFFF));
 	}
 	return fallback;
 }
@@ -115,8 +113,7 @@ void OutputArchedBarGraphComponent::paint(Graphics &g)
 	const float endAngle = startAngle + sweep;
 	const bool clockwise = get_option(Options::Deflection);
 
-	const auto vtColour = parentWorkingSet->get_colour(get_colour());
-	const auto colour = Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f);
+	const auto colour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, get_colour());
 	const float valueAngle = get_value_angle(get_referenced_value(get_variable_reference(), get_value()), startAngle, sweep);
 	g.setColour(colour);
 
@@ -142,8 +139,7 @@ void OutputArchedBarGraphComponent::paint(Graphics &g)
 
 	if (get_option(Options::DrawTargetLine))
 	{
-		const auto vtTargetLineColour = parentWorkingSet->get_colour(get_target_line_colour());
-		g.setColour(Colour::fromFloatRGBA(vtTargetLineColour.r, vtTargetLineColour.g, vtTargetLineColour.b, 1.0f));
+		g.setColour(JuceManagedWorkingSetCache::get_colour(parentWorkingSet, get_target_line_colour()));
 		draw_radial_line(g, centre, radiusX, radiusY, bandWidth, get_value_angle(get_referenced_value(get_target_value_reference(), get_target_value()), startAngle, sweep), 1.0f);
 	}
 }

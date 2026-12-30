@@ -76,17 +76,11 @@ void InputListComponent::onChanged(bool initial)
 
 	std::uint32_t selectedIndex = get_value();
 
-	if (isobus::NULL_OBJECT_ID != get_variable_reference())
-	{
-		auto child = get_object_by_id(get_variable_reference(), parentWorkingSet->get_object_tree());
+	const auto variable = std::dynamic_pointer_cast<isobus::NumberVariable>(get_object_by_id(get_variable_reference(), parentWorkingSet->get_object_tree()));
 
-		if (nullptr != child)
-		{
-			if (isobus::VirtualTerminalObjectType::NumberVariable == child->get_object_type())
-			{
-				selectedIndex = std::static_pointer_cast<isobus::NumberVariable>(child)->get_value();
-			}
-		}
+	if (nullptr != variable)
+	{
+		selectedIndex = variable->get_value();
 	}
 
 	if ((get_number_children() > 0) &&

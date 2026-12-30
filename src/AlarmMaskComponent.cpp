@@ -41,7 +41,5 @@ void AlarmMaskComponent::on_content_changed(bool initial)
 
 void AlarmMaskComponent::paint(Graphics &g)
 {
-	auto vtColour = parentWorkingSet->get_colour(backgroundColor);
-
-	g.fillAll(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
+	g.fillAll(JuceManagedWorkingSetCache::get_colour(parentWorkingSet, backgroundColor));
 }

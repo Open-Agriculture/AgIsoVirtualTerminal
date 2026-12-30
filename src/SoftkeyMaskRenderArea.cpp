@@ -78,8 +78,7 @@ void SoftKeyMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobu
 
 		auto softKeyMaskComponent = std::make_shared<SoftKeyMaskComponent>(parentWorkingSet, *std::static_pointer_cast<isobus::SoftKeyMask>(softKeyMask), dimensions, firstKey);
 		softKeyMaskComponent->setInterceptsMouseClicks(false, false);
-		const auto vtColour = parentWorkingSet->get_colour(softKeyMaskComponent->get_background_color());
-		pageBar.set_mask_background(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
+		pageBar.set_mask_background(JuceManagedWorkingSetCache::get_colour(parentWorkingSet, softKeyMaskComponent->get_background_color()));
 		childComponents.emplace_back(softKeyMaskComponent);
 		addAndMakeVisible(*childComponents.back());
 	}
@@ -158,16 +157,16 @@ void SoftKeyMaskRenderAreaComponent::paintOverChildren(Graphics &g)
 	// The key face belongs to the pool
 	if ((!pressedKeyBounds.isEmpty()) && (nullptr != parentWorkingSet) && (!childComponents.empty()))
 	{
-		auto vtColour = parentWorkingSet->get_colour(std::static_pointer_cast<SoftKeyMaskComponent>(childComponents.front())->get_background_color());
+		const auto maskColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, std::static_pointer_cast<SoftKeyMaskComponent>(childComponents.front())->get_background_color());
 
-		g.setColour(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f).contrasting());
+		g.setColour(maskColour.contrasting());
 		g.drawRect(pressedKeyBounds.expanded(PRESSED_RING_WIDTH), PRESSED_RING_WIDTH);
 	}
 
 	if ((nullptr != parentWorkingSet) && (!childComponents.empty()))
 	{
-		auto vtColour = parentWorkingSet->get_colour(std::static_pointer_cast<SoftKeyMaskComponent>(childComponents.front())->get_background_color());
-		FocusFrame::paint(g, *this, parentWorkingSet->get_object_focus(), Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
+		const auto maskColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, std::static_pointer_cast<SoftKeyMaskComponent>(childComponents.front())->get_background_color());
+		FocusFrame::paint(g, *this, parentWorkingSet->get_object_focus(), maskColour);
 	}
 }
 

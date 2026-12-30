@@ -10,17 +10,12 @@
 #include "ColourMapComponent.hpp"
 #include "ContainerComponent.hpp"
 #include "DataMaskComponent.hpp"
-#include "ExtendedInputAttributesComponent.hpp"
-#include "FillAttributesComponent.hpp"
 #include "InputBooleanComponent.hpp"
 #include "InputListComponent.hpp"
 #include "InputNumberComponent.hpp"
 #include "InputStringComponent.hpp"
 #include "KeyComponent.hpp"
 #include "KeyGroupComponent.hpp"
-#include "LineAttributesComponent.hpp"
-#include "MacroComponent.hpp"
-#include "NumberVariableComponent.hpp"
 #include "ObjectPointerComponent.hpp"
 #include "OutputArchedBarGraphComponent.hpp"
 #include "OutputEllipseComponent.hpp"
@@ -34,7 +29,6 @@
 #include "OutputStringComponent.hpp"
 #include "PictureGraphicComponent.hpp"
 #include "SoftKeyMaskComponent.hpp"
-#include "StringVariableComponent.hpp"
 #include "WorkingSetComponent.hpp"
 
 #include <algorithm>
@@ -233,4 +227,10 @@ void JuceManagedWorkingSetCache::set_softkey_mask_dimension_info(const SoftKeyMa
 const SoftKeyMaskDimensions &JuceManagedWorkingSetCache::get_softkey_mask_dimension_info()
 {
 	return softKeyDimensionInfo;
+}
+
+Colour JuceManagedWorkingSetCache::get_colour(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, std::uint8_t colourIndex)
+{
+	const auto vtColour = workingSet->get_colour(colourIndex);
+	return Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f);
 }
