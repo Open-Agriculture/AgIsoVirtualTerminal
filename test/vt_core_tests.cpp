@@ -379,6 +379,15 @@ TEST_F(VTCoreTests, ListsTheSpecialControlsObjectAsSupportedFromVersion6On)
 	EXPECT_EQ(1, std::count(supportedObjects.begin(), supportedObjects.end(), SPECIAL_CONTROLS));
 }
 
+TEST_F(VTCoreTests, ListsTheAuxiliaryType2ObjectsAsSupported)
+{
+	const auto supportedObjects = core.get_supported_objects();
+
+	EXPECT_EQ(1, std::count(supportedObjects.begin(), supportedObjects.end(), static_cast<std::uint8_t>(isobus::VirtualTerminalObjectType::AuxiliaryFunctionType2)));
+	EXPECT_EQ(1, std::count(supportedObjects.begin(), supportedObjects.end(), static_cast<std::uint8_t>(isobus::VirtualTerminalObjectType::AuxiliaryInputType2)));
+	EXPECT_TRUE(std::is_sorted(supportedObjects.begin(), supportedObjects.end()));
+}
+
 TEST_F(VTCoreTests, ReportsTheDataMaskSizeInItsSettings)
 {
 	core.get_settings().dataMaskSize = 240;
