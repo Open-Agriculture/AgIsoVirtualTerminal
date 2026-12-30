@@ -80,7 +80,7 @@ void OutputLinearBarGraphComponent::paint(Graphics &g)
 		// Two short marks with a gap between them, so a tick doesn't hide the value or look like the target line. 6 px clears the border.
 		const int numberOfTicks = get_number_of_ticks();
 		const float thickness = horizontal ? bounds.getHeight() : bounds.getWidth();
-		const float tickLength = jlimit(0.0f, std::max(6.0f, std::round(thickness / 4.0f)), std::floor(thickness / 2.0f) - 1.0f);
+		const float tickLength = jlimit(0.0f, std::max(6.0f, std::round(thickness / 4.0f)), std::floor((thickness - 1.0f) / 2.0f));
 
 		for (int i = 0; i < numberOfTicks; i++)
 		{
