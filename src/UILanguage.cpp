@@ -31,6 +31,17 @@ void UILanguage::apply(const std::string &languageCode)
 	juce::LocalisedStrings::setCurrentMappings(mappings.isEmpty() ? nullptr : new juce::LocalisedStrings(mappings, false));
 }
 
+juce::StringArray UILanguage::get_codes()
+{
+	juce::StringArray codes;
+
+	for (int i = 0; i < TranslationFiles::namedResourceListSize; i++)
+	{
+		codes.add(juce::String(TranslationFiles::namedResourceList[i]).upToLastOccurrenceOf("_json", false, false));
+	}
+	return codes;
+}
+
 juce::String UILanguage::quote(const juce::String &text)
 {
 	return "\"" + text.replace("\"", "\\\"").replace("\n", "\\n") + "\"";

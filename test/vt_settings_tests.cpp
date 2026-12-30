@@ -179,3 +179,21 @@ TEST_F(VTSettingsTests, LayoutWithEnoughKeysIsKept)
 	EXPECT_EQ(2, settings.softKeys.columnCount);
 	EXPECT_EQ(6, settings.softKeys.rowCount);
 }
+
+TEST_F(VTSettingsTests, UniversalTerminalGenerationFollowsTheVersion)
+{
+	settings.version = isobus::VirtualTerminalBase::VTVersion::Version2OrOlder;
+	EXPECT_EQ(1, settings.get_universal_terminal_generation());
+
+	settings.version = isobus::VirtualTerminalBase::VTVersion::Version3;
+	EXPECT_EQ(2, settings.get_universal_terminal_generation());
+
+	settings.version = isobus::VirtualTerminalBase::VTVersion::Version4;
+	EXPECT_EQ(2, settings.get_universal_terminal_generation());
+
+	settings.version = isobus::VirtualTerminalBase::VTVersion::Version5;
+	EXPECT_EQ(2, settings.get_universal_terminal_generation());
+
+	settings.version = isobus::VirtualTerminalBase::VTVersion::Version6;
+	EXPECT_EQ(3, settings.get_universal_terminal_generation());
+}

@@ -18,6 +18,9 @@
 
 #include "JuceHeader.h"
 
+#include <map>
+#include <optional>
+#include <utility>
 #include <vector>
 
 class VTCore;
@@ -48,9 +51,16 @@ public:
 	// Used to calculate button release events
 	void mouseUp(const MouseEvent &event) override;
 
+	/// @brief Releases the held Button if its touch is gone. JUCE sends no mouseUp for a touch that ends behind a dialog.
+	void release_lost_press();
+
 	bool needsRepaint() const;
 
 	void set_has_started(bool started);
+
+	/// @brief Opens an input object for the operator, when the working set asks for it with Select Input Object
+	/// @param[in] objectID The input object, which has to be on the shown mask
+	void open_input_for_working_set(std::uint16_t objectID);
 
 	/// @brief Gives up the keyboard focus and destroys the text caret which goes with it.
 	/// @details Windows shows its touch keyboard whenever the thread owns a caret. JUCE creates
@@ -82,9 +92,30 @@ private:
 
 	int to_pool_coordinate(float renderedCoordinate) const;
 
+	/// @brief Returns true if a Button is held by another touch, so this one is ignored (ISO 11783-6 4.6.18)
+	bool is_held_by_other_touch(const MouseEvent &event) const;
+
+	/// @brief Releases the held Button and runs its On Key Release macro
+	void release_press();
+
+	/// @brief On Android, shows an input dialog inside the VT, as other windows don't get the keyboard there
+	/// @param[in] dialog The dialog, before it enters its modal state
+	void show_input_dialog(Component &dialog);
+
 	void begin_open_input(std::shared_ptr<isobus::VTObject> object);
 	bool end_open_input();
+
+	/// @brief Opens the dialog of an Input List, Number or String
+	/// @param[in] clickedObject The input object
+	/// @param[in] touchScreenPosition Where it was touched, to find the touched copy of an Input List shown more than once
+	/// @param[in] selectedByWorkingSet True when the working set selected it, so the selection was already reported
+	void open_input(std::shared_ptr<isobus::VTObject> clickedObject, juce::Point<int> touchScreenPosition, bool selectedByWorkingSet);
+
 	void close_input_dialogs();
+	/// @brief Tells the working set an input it had open is closed
+	/// @param[in] workingSet The working set of the input
+	/// @param[in] objectID The closed input
+	void report_input_closed(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID);
 	void close_input_modals();
 	void follow_open_input_list();
 	std::unique_ptr<TouchInputListMenu> build_input_list_menu(const std::shared_ptr<isobus::InputList> &list, juce::Rectangle<int> fieldBounds);
@@ -115,8 +146,12 @@ private:
 	int designedMaskSize = 0;
 	std::uint16_t activeMaskID = isobus::NULL_OBJECT_ID;
 	std::uint16_t pressedButtonID = isobus::NULL_OBJECT_ID;
+	std::optional<juce::MouseInputSource> pressedTouch; ///< The touch or mouse that holds pressedButtonID
+	juce::Time pressedTime; ///< When pressedTouch went down, as JUCE reuses a lifted finger's source for the next one
+	std::uint16_t firstInputID = isobus::NULL_OBJECT_ID; ///< The input framed while nothing has focus, with frameFirstInput
+	bool firstInputDismissed = false; ///< Something had focus on this mask, so its first input isn't framed again
 	juce::Point<int> pressedButtonPoint; ///< Where the press landed, in pool coordinates
-	bool pressCancelled = false; ///< This touch's press was released early, so lifting it does nothing
+	std::map<std::pair<juce::MouseInputSource::InputSourceType, int>, std::uint16_t> touchedObjectIDs; ///< The object each touch landed on, by source type and index, as its lift only counts on that one
 	bool needToRepaintActiveArea = false;
 	bool hasStarted = false;
 

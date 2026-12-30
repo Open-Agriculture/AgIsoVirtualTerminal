@@ -5,52 +5,86 @@
 *******************************************************************************/
 #include "InputStringFilter.hpp"
 
-#include <algorithm>
-
-InputStringFilter::InputStringFilter(int maximumLength, std::shared_ptr<isobus::InputAttributes> inputAttributes) :
+InputStringFilter::InputStringFilter(int maximumLength, std::shared_ptr<isobus::VTObject> attributes, bool isWideString, SourceEncoding encoding) :
   maximumLength(maximumLength),
-  hasValidation(nullptr != inputAttributes),
-  charactersAreValid(hasValidation && (isobus::InputAttributes::ValidationType::ValidCharactersAreListed == inputAttributes->get_validation_type()))
+  encoding(encoding),
+  isWideString(isWideString)
 {
-	if (hasValidation)
+	const auto type = (nullptr != attributes) ? attributes->get_object_type() : isobus::VirtualTerminalObjectType::ObjectPointer;
+
+	if ((isobus::VirtualTerminalObjectType::InputAttributes == type) && !isWideString)
 	{
-		// An 8-bit string, so each byte is the Latin-1 character with that code
-		for (const auto byte : inputAttributes->get_validation_string())
-		{
-			validationCharacters += static_cast<juce::juce_wchar>(static_cast<std::uint8_t>(byte));
-		}
+		inputAttributes = std::static_pointer_cast<isobus::InputAttributes>(attributes);
+
+		// In the string's own encoding, so a character is checked by its byte code
+		std::string utf8;
+		convert_string_to_utf_8(encoding, inputAttributes->get_validation_string(), utf8);
+		validationCharacters = juce::String::fromUTF8(utf8.c_str(), static_cast<int>(utf8.size()));
+	}
+	else if ((isobus::VirtualTerminalObjectType::ExtendedInputAttributes == type) && isWideString)
+	{
+		extendedInputAttributes = std::static_pointer_cast<isobus::ExtendedInputAttributes>(attributes);
 	}
 }
 
 juce::String InputStringFilter::filterNewText(juce::TextEditor &editor, const juce::String &newInput)
 {
 	juce::String allowed;
+	int room = maximumLength - (count_utf16_units(editor.getText()) - count_utf16_units(editor.getHighlightedText()));
 
 	for (const auto character : newInput)
 	{
 		if (is_allowed(character))
 		{
+			room -= count_utf16_units(juce::String::charToString(character));
+
+			if (room < 0)
+			{
+				break;
+			}
 			allowed += character;
 		}
 	}
 
-	const int room = maximumLength - (editor.getTotalNumChars() - editor.getHighlightedRegion().getLength());
-	return allowed.substring(0, std::max(0, room));
+	// The editor replaces the selected text even with nothing, so refused text would delete it
+	if (allowed.isEmpty() && newInput.isNotEmpty())
+	{
+		allowed = editor.getHighlightedText();
+	}
+	return allowed;
 }
 
 bool InputStringFilter::is_allowed(juce::juce_wchar character) const
 {
-	return !hasValidation || (validationCharacters.containsChar(character) == charactersAreValid);
+	bool allowed = true;
+
+	if (!isWideString)
+	{
+		// A character the encoding doesn't have can't be stored either
+		std::uint8_t byte = 0;
+		allowed = encode_character(encoding, static_cast<std::uint32_t>(character), byte) && ((nullptr == inputAttributes) || inputAttributes->is_character_valid(byte));
+	}
+	else if (nullptr != extendedInputAttributes)
+	{
+		allowed = extendedInputAttributes->is_code_point_valid(static_cast<std::uint32_t>(character));
+	}
+	return allowed;
 }
 
 juce::String InputStringFilter::get_description() const
 {
 	juce::String description = TRANS("Up to {count} characters.").replace("{count}", juce::String(maximumLength));
 
-	if (hasValidation)
+	if (nullptr != inputAttributes)
 	{
+		const bool charactersAreValid = (isobus::InputAttributes::ValidationType::ValidCharactersAreListed == inputAttributes->get_validation_type());
 		description << "\n"
 		            << (charactersAreValid ? TRANS("Allowed characters:") : TRANS("Characters not allowed:")) << " " << validationCharacters;
 	}
 	return description;
+}
+
+int InputStringFilter::count_utf16_units(const juce::String &text)
+{
+	return static_cast<int>(juce::CharPointer_UTF16::getBytesRequiredFor(text.getCharPointer()) / sizeof(juce::CharPointer_UTF16::CharType));
 }

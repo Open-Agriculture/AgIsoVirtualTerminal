@@ -93,7 +93,7 @@ void SoftKeyMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobu
 		if (maskChanged || (nullptr == keyUnderPress) || (pressedKeyID != keyUnderPress->get_id()))
 		{
 			pressedKeyBounds = {};
-			ownerServer.release_held_buttons();
+			ownerServer.release_held_buttons(VTCore::HeldKind::SoftKey, VTCore::ReleaseReason::Released);
 		}
 	}
 	repaint();
@@ -123,6 +123,24 @@ void SoftKeyMaskRenderAreaComponent::update_page_bar(int pageCount)
 
 	// Otherwise the rebuilt mask component covers it
 	pageBar.toFront(false);
+}
+
+bool SoftKeyMaskRenderAreaComponent::is_held_by_other_touch(const MouseEvent &event) const
+{
+	return (!pressedKeyBounds.isEmpty()) && (event.source != pressedTouch);
+}
+
+void SoftKeyMaskRenderAreaComponent::release_press()
+{
+	pressedKeyBounds = {};
+	repaint();
+
+	if (nullptr != parentWorkingSet)
+	{
+		// The pressed Key, not the one under the touch, as a macro can have changed the mask since
+		ownerServer.process_macro(parentWorkingSet->get_object_by_id(pressedKeyID), isobus::EventID::OnKeyRelease, isobus::VirtualTerminalObjectType::Key, parentWorkingSet);
+	}
+	ownerServer.release_held_buttons(VTCore::HeldKind::SoftKey, VTCore::ReleaseReason::Released);
 }
 
 void SoftKeyMaskRenderAreaComponent::paint(Graphics &g)
@@ -155,6 +173,11 @@ void SoftKeyMaskRenderAreaComponent::paintOverChildren(Graphics &g)
 
 void SoftKeyMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 {
+	if ((!event.mods.isLeftButtonDown()) || is_held_by_other_touch(event))
+	{
+		return;
+	}
+
 	if (nullptr != parentWorkingSet)
 	{
 		// Do a top down search to see if they clicked on some interactable object
@@ -207,7 +230,7 @@ void SoftKeyMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 				                            clickedObject->get_id(),
 				                            activeDataOrAlarmMask->get_id(),
 				                            keyCode,
-				                            true);
+				                            VTCore::HeldKind::SoftKey);
 
 				const SoftKeyMaskDimensions &keyDimensions = JuceManagedWorkingSetCache::get_softkey_mask_dimension_info();
 
@@ -220,6 +243,8 @@ void SoftKeyMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 					{
 						pressedKeyBounds = keyBounds;
 						pressedKeyID = clickedObject->get_id();
+						pressedTouch = event.source;
+						pressedTime = event.source.getLastMouseDownTime();
 						repaint();
 					}
 				}
@@ -230,75 +255,28 @@ void SoftKeyMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 
 void SoftKeyMaskRenderAreaComponent::mouseDrag(const MouseEvent &event)
 {
-	if ((!pressedKeyBounds.isEmpty()) && (!pressedKeyBounds.contains(event.getEventRelativeTo(this).getPosition())))
+	if ((!pressedKeyBounds.isEmpty()) && (!is_held_by_other_touch(event)) && (!pressedKeyBounds.contains(event.getEventRelativeTo(this).getPosition())))
 	{
 		pressedKeyBounds = {};
 		repaint();
-		ownerServer.release_held_buttons(true);
+		ownerServer.release_held_buttons(VTCore::HeldKind::SoftKey, VTCore::ReleaseReason::Aborted);
 	}
 }
 
 void SoftKeyMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 {
-	if ((!pressedKeyBounds.isEmpty()) && (nullptr != parentWorkingSet))
+	if ((!pressedKeyBounds.isEmpty()) && (!is_held_by_other_touch(event)))
 	{
-		// Do a top down search to see if they clicked on some interactable object
-		auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(parentWorkingSet->get_working_set_object());
-
-		if (nullptr != workingSetObject)
-		{
-			auto activeDataOrAlarmMask = parentWorkingSet->get_object_by_id(workingSetObject->get_active_mask());
-			std::shared_ptr<isobus::VTObject> softkeyMask;
-
-			if (isobus::VirtualTerminalObjectType::AlarmMask == activeDataOrAlarmMask->get_object_type())
-			{
-				auto child = activeDataOrAlarmMask->get_object_by_id(std::static_pointer_cast<isobus::AlarmMask>(activeDataOrAlarmMask)->get_soft_key_mask(), parentWorkingSet->get_object_tree());
-
-				if ((nullptr != child) && (isobus::VirtualTerminalObjectType::SoftKeyMask == child->get_object_type()))
-				{
-					softkeyMask = child;
-				}
-			}
-			else if (isobus::VirtualTerminalObjectType::DataMask == activeDataOrAlarmMask->get_object_type())
-			{
-				auto child = activeDataOrAlarmMask->get_object_by_id(std::static_pointer_cast<isobus::DataMask>(activeDataOrAlarmMask)->get_soft_key_mask(), parentWorkingSet->get_object_tree());
-
-				if ((nullptr != child) && (isobus::VirtualTerminalObjectType::SoftKeyMask == child->get_object_type()))
-				{
-					softkeyMask = child;
-				}
-			}
-
-			auto relativeEvent = event.getEventRelativeTo(this);
-			auto clickedObject = getClickedChildRecursive(softkeyMask, relativeEvent.getMouseDownX(), relativeEvent.getMouseDownY());
-
-			ownerServer.process_macro(clickedObject, isobus::EventID::OnKeyRelease, isobus::VirtualTerminalObjectType::Key, parentWorkingSet);
-
-			std::uint8_t keyCode = 1;
-
-			if (nullptr != clickedObject)
-			{
-				if (isobus::VirtualTerminalObjectType::Key == clickedObject->get_object_type())
-				{
-					keyCode = std::static_pointer_cast<isobus::Key>(clickedObject)->get_key_code();
-				}
-
-				ownerServer.send_soft_key_activation_message(isobus::VirtualTerminalBase::KeyActivationCode::ButtonUnlatchedOrReleased,
-				                                             clickedObject->get_id(),
-				                                             activeDataOrAlarmMask->get_id(),
-				                                             keyCode,
-				                                             ownerServer.get_active_working_set()->get_control_function());
-				ownerServer.set_button_released(ownerServer.get_active_working_set(),
-				                                clickedObject->get_id(),
-				                                activeDataOrAlarmMask->get_id(),
-				                                keyCode,
-				                                true);
-			}
-			ownerServer.release_held_buttons();
-		}
+		release_press();
 	}
-	pressedKeyBounds = {};
-	repaint();
+}
+
+void SoftKeyMaskRenderAreaComponent::release_lost_press()
+{
+	if ((!pressedKeyBounds.isEmpty()) && ((!pressedTouch->isDragging()) || (pressedTouch->getLastMouseDownTime() != pressedTime)))
+	{
+		release_press();
+	}
 }
 
 std::shared_ptr<isobus::VTObject> SoftKeyMaskRenderAreaComponent::getClickedChildRecursive(std::shared_ptr<isobus::VTObject> object, int x, int y, std::vector<std::uint16_t> path)

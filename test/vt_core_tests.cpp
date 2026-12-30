@@ -22,7 +22,9 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -53,6 +55,77 @@ const Bytes TEST_POOL = {
 	0xA0, 0x0F, 0x06, 0x28, 0x00, 0x28, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
 	// Button 4001: key code 2
 	0xA1, 0x0F, 0x06, 0x28, 0x00, 0x28, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00
+};
+
+const Bytes INPUT_POOL = {
+	// Working Set 0: selectable, active mask 1000
+	0x00, 0x00, 0x00, 0x00, 0x01, 0xE8, 0x03, 0x00, 0x00, 0x00,
+	// Data Mask 1000: Input List 5000 at 0,0 and Input List 5001 at 48,0
+	0xE8, 0x03, 0x01, 0x00, 0xFF, 0xFF, 0x02, 0x00, 0x88, 0x13, 0x00, 0x00, 0x00, 0x00, 0x89, 0x13, 0x30, 0x00, 0x00, 0x00,
+	// Input List 5000: 40 by 40, no variable or items, enabled
+	0x88, 0x13, 0x0A, 0x28, 0x00, 0x28, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x01, 0x00,
+	// Input List 5001: 40 by 40, no variable, item Output String 6001, enabled
+	0x89, 0x13, 0x0A, 0x28, 0x00, 0x28, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x01, 0x00, 0x71, 0x17,
+	// Font Attributes 6000: black, 6x8
+	0x70, 0x17, 0x17, 0x00, 0x00, 0x00, 0x00, 0x00,
+	// Output String 6001: 40 by 16, "A"
+	0x71, 0x17, 0x0B, 0x28, 0x00, 0x10, 0x00, 0x01, 0x70, 0x17, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x00, 0x41, 0x00
+};
+const Bytes NULL_ITEM_POOL = {
+	// Working Set 0: selectable, active mask 1000
+	0x00, 0x00, 0x00, 0x00, 0x01, 0xE8, 0x03, 0x00, 0x00, 0x00,
+	// Data Mask 1000: Input List 5000 at 0,0
+	0xE8, 0x03, 0x01, 0x00, 0xFF, 0xFF, 0x01, 0x00, 0x88, 0x13, 0x00, 0x00, 0x00, 0x00,
+	// Input List 5000: 40 by 40, no variable, one NULL item, enabled
+	0x88, 0x13, 0x0A, 0x28, 0x00, 0x28, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x01, 0x00, 0xFF, 0xFF
+};
+const Bytes FIRST_INPUT_POOL = {
+	// Working Set 0: selectable, active mask 1000
+	0x00, 0x00, 0x00, 0x00, 0x01, 0xE8, 0x03, 0x00, 0x00, 0x00,
+	// Data Mask 1000: Object Pointer 7000, hidden Container 3001, Input List 5000, Container 3002
+	0xE8, 0x03, 0x01, 0x00, 0xFF, 0xFF, 0x04, 0x00,
+	0x58, 0x1B, 0x00, 0x00, 0x00, 0x00, 0xB9, 0x0B, 0x00, 0x00, 0x00, 0x00, 0x88, 0x13, 0x00, 0x00, 0x00, 0x00, 0xBA, 0x0B, 0x30, 0x00, 0x00, 0x00,
+	// Object Pointer 7000: Container 3000
+	0x58, 0x1B, 0x1B, 0xB8, 0x0B,
+	// Container 3000: 40 by 40, shown, Object Pointer 7001
+	0xB8, 0x0B, 0x03, 0x28, 0x00, 0x28, 0x00, 0x00, 0x01, 0x00, 0x59, 0x1B, 0x00, 0x00, 0x00, 0x00,
+	// Object Pointer 7001: back to Container 3000
+	0x59, 0x1B, 0x1B, 0xB8, 0x0B,
+	// Container 3001: 40 by 40, hidden, Input List 5002
+	0xB9, 0x0B, 0x03, 0x28, 0x00, 0x28, 0x00, 0x01, 0x01, 0x00, 0x8A, 0x13, 0x00, 0x00, 0x00, 0x00,
+	// Container 3002: 40 by 40, shown, Input List 5001
+	0xBA, 0x0B, 0x03, 0x28, 0x00, 0x28, 0x00, 0x00, 0x01, 0x00, 0x89, 0x13, 0x00, 0x00, 0x00, 0x00,
+	// Input List 5000: 40 by 40, no variable, one NULL item, enabled
+	0x88, 0x13, 0x0A, 0x28, 0x00, 0x28, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x01, 0x00, 0xFF, 0xFF,
+	// Input List 5001: 40 by 40, no variable, item Output String 6001, enabled
+	0x89, 0x13, 0x0A, 0x28, 0x00, 0x28, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x01, 0x00, 0x71, 0x17,
+	// Input List 5002: 40 by 40, no variable, item Output String 6001, enabled
+	0x8A, 0x13, 0x0A, 0x28, 0x00, 0x28, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x01, 0x00, 0x71, 0x17,
+	// Font Attributes 6000: black, 6x8
+	0x70, 0x17, 0x17, 0x00, 0x00, 0x00, 0x00, 0x00,
+	// Output String 6001: 40 by 16, "A"
+	0x71, 0x17, 0x0B, 0x28, 0x00, 0x10, 0x00, 0x01, 0x70, 0x17, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x00, 0x41, 0x00
+};
+const Bytes OUTPUT_LIST_INPUT_POOL = {
+	// Working Set 0: selectable, active mask 1000
+	0x00, 0x00, 0x00, 0x00, 0x01, 0xE8, 0x03, 0x00, 0x00, 0x00,
+	// Data Mask 1000: Output List 4000, Input List 5002
+	0xE8, 0x03, 0x01, 0x00, 0xFF, 0xFF, 0x02, 0x00,
+	0xA0, 0x0F, 0x00, 0x00, 0x00, 0x00, 0x8A, 0x13, 0x00, 0x00, 0x30, 0x00,
+	// Output List 4000: 40 by 40, Number Variable 9000, items Input List 5000 and Container 3000
+	0xA0, 0x0F, 0x25, 0x28, 0x00, 0x28, 0x00, 0x28, 0x23, 0x00, 0x02, 0x00, 0x88, 0x13, 0xB8, 0x0B,
+	// Number Variable 9000: 1
+	0x28, 0x23, 0x15, 0x01, 0x00, 0x00, 0x00,
+	// Container 3000: 40 by 40, shown, Input List 5001
+	0xB8, 0x0B, 0x03, 0x28, 0x00, 0x28, 0x00, 0x00, 0x01, 0x00, 0x89, 0x13, 0x00, 0x00, 0x00, 0x00,
+	// Input Lists 5000, 5001 and 5002: 40 by 40, no variable, item Output String 6001, enabled
+	0x88, 0x13, 0x0A, 0x28, 0x00, 0x28, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x01, 0x00, 0x71, 0x17,
+	0x89, 0x13, 0x0A, 0x28, 0x00, 0x28, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x01, 0x00, 0x71, 0x17,
+	0x8A, 0x13, 0x0A, 0x28, 0x00, 0x28, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x01, 0x00, 0x71, 0x17,
+	// Font Attributes 6000: black, 6x8
+	0x70, 0x17, 0x17, 0x00, 0x00, 0x00, 0x00, 0x00,
+	// Output String 6001: 40 by 16, "A"
+	0x71, 0x17, 0x0B, 0x28, 0x00, 0x10, 0x00, 0x01, 0x70, 0x17, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x00, 0x41, 0x00
 };
 // clang-format on
 
@@ -129,14 +202,47 @@ public:
 		record("update_ack_button_visibility");
 	}
 
+	void open_input(WorkingSetPtr workingSet, std::uint16_t objectID) override
+	{
+		record("open_input", workingSet, objectID);
+	}
+
 	void set_alarm_sound(isobus::AlarmMask::AcousticSignal signal) override
 	{
 		record("set_alarm_sound", nullptr, static_cast<std::uint32_t>(signal));
+		alarmSoundPlaying = (isobus::AlarmMask::AcousticSignal::None != signal);
+	}
+
+	bool is_alarm_sound_playing() const override
+	{
+		return alarmSoundPlaying;
+	}
+
+	void play_audio_signal(std::uint8_t, std::uint16_t, std::uint16_t, std::uint16_t, std::uint8_t volumePercent) override
+	{
+		record("play_audio_signal", nullptr, volumePercent);
+	}
+
+	void stop_audio_signal() override
+	{
+		record("stop_audio_signal");
+	}
+
+	void set_audio_signal_volume(std::uint8_t volumePercent) override
+	{
+		record("set_audio_signal_volume", nullptr, volumePercent);
 	}
 
 	void on_alarm_shown() override
 	{
 		record("on_alarm_shown");
+	}
+
+	void show_operator_notice(WorkingSetPtr workingSet, OperatorNotice notice, std::uint8_t errorCodes, std::uint16_t faultingObjectID) override
+	{
+		record("show_operator_notice", workingSet, static_cast<std::uint32_t>(notice));
+		lastNoticeErrorCodes = errorCodes;
+		lastNoticeFaultingObjectID = faultingObjectID;
 	}
 
 	void post(std::function<void()> work) override
@@ -190,6 +296,9 @@ public:
 	std::vector<WorkingSetPtr> drawnWorkingSets; ///< The list the last update_drawn_working_sets call got
 	std::vector<std::function<void()>> posted;
 	std::uint16_t abortedObjectID = isobus::NULL_OBJECT_ID;
+	std::uint8_t lastNoticeErrorCodes = 0;
+	std::uint16_t lastNoticeFaultingObjectID = isobus::NULL_OBJECT_ID;
+	bool alarmSoundPlaying = false; ///< Until the test ends the clip, as a real one would
 	std::atomic<std::uint32_t> updateRequests{ 0 }; ///< The only call that comes from the CAN thread
 
 private:
@@ -257,6 +366,19 @@ TEST_F(VTCoreTests, ReportsTheVersionInItsSettings)
 	EXPECT_EQ(isobus::VirtualTerminalBase::VTVersion::Version6, core.get_version());
 }
 
+TEST_F(VTCoreTests, ListsTheSpecialControlsObjectAsSupportedFromVersion6On)
+{
+	constexpr auto SPECIAL_CONTROLS = static_cast<std::uint8_t>(isobus::VirtualTerminalObjectType::WorkingSetSpecialControls);
+
+	core.get_settings().version = isobus::VirtualTerminalBase::VTVersion::Version5;
+	auto supportedObjects = core.get_supported_objects();
+	EXPECT_EQ(0, std::count(supportedObjects.begin(), supportedObjects.end(), SPECIAL_CONTROLS));
+
+	core.get_settings().version = isobus::VirtualTerminalBase::VTVersion::Version6;
+	supportedObjects = core.get_supported_objects();
+	EXPECT_EQ(1, std::count(supportedObjects.begin(), supportedObjects.end(), SPECIAL_CONTROLS));
+}
+
 TEST_F(VTCoreTests, ReportsTheDataMaskSizeInItsSettings)
 {
 	core.get_settings().dataMaskSize = 240;
@@ -276,6 +398,45 @@ TEST_F(VTCoreTests, StoresAndLoadsAVersionUnderIsoData)
 	ASSERT_EQ(1U, versions.size());
 	EXPECT_EQ(LABEL_7, Bytes(versions.front().begin(), versions.front().end()));
 	EXPECT_EQ(pool, core.load_version(LABEL_7, clientNAME));
+}
+
+TEST_F(VTCoreTests, ReportsTheMinimumCharacterSetAsSupportedWideChars)
+{
+	std::uint8_t numberOfRanges = 0;
+	Bytes ranges;
+
+	EXPECT_EQ(0, static_cast<int>(core.get_supported_wide_chars(0, 0x0000, 0x3FFF, numberOfRanges, ranges)));
+
+	// The example of ISO 11783-6:2018 D.11
+	const Bytes expected = { 0x20, 0x00, 0x7E, 0x00, 0xA0, 0x00, 0x7E, 0x01, 0xC6, 0x02, 0xC7, 0x02, 0xC9, 0x02, 0xC9, 0x02, 0xD8, 0x02, 0xDD, 0x02, 0x7E, 0x03, 0x7E, 0x03, 0x84, 0x03, 0x8A, 0x03, 0x8C, 0x03, 0x8C, 0x03, 0x8E, 0x03, 0xA1, 0x03, 0xA3, 0x03, 0xCE, 0x03, 0x01, 0x04, 0x0C, 0x04, 0x0E, 0x04, 0x4F, 0x04, 0x51, 0x04, 0x5C, 0x04, 0x5E, 0x04, 0x5F, 0x04, 0xAC, 0x20, 0xAC, 0x20 };
+	EXPECT_EQ(15, numberOfRanges);
+	EXPECT_EQ(expected, ranges);
+}
+
+TEST_F(VTCoreTests, CutsTheSupportedWideCharsToTheInquiryRange)
+{
+	std::uint8_t numberOfRanges = 0;
+	Bytes ranges;
+
+	EXPECT_EQ(0, static_cast<int>(core.get_supported_wide_chars(0, 0x0041, 0x00A5, numberOfRanges, ranges)));
+
+	const Bytes expected = { 0x41, 0x00, 0x7E, 0x00, 0xA0, 0x00, 0xA5, 0x00 };
+	EXPECT_EQ(2, numberOfRanges);
+	EXPECT_EQ(expected, ranges);
+}
+
+TEST_F(VTCoreTests, ChecksTheCodePlaneAndInquiryRangeOfSupportedWideChars)
+{
+	using ErrorCode = isobus::VirtualTerminalBase::SupportedWideCharsErrorCode;
+	std::uint8_t numberOfRanges = 0;
+	Bytes ranges;
+
+	EXPECT_EQ(0, static_cast<int>(core.get_supported_wide_chars(16, 0x0000, 0xFFFF, numberOfRanges, ranges)));
+	EXPECT_EQ(0, numberOfRanges);
+	EXPECT_TRUE(ranges.empty());
+
+	EXPECT_EQ(ErrorCode::ErrorInCodePlane, core.get_supported_wide_chars(17, 0x0000, 0xFFFF, numberOfRanges, ranges));
+	EXPECT_EQ(ErrorCode::AnyOtherError, core.get_supported_wide_chars(0, 0x0100, 0x00FF, numberOfRanges, ranges));
 }
 
 TEST_F(VTCoreTests, ForwardsIdentifyVtToTheWindow)
@@ -304,6 +465,9 @@ protected:
 		clientBus.open();
 
 		ASSERT_TRUE(wait_for([this] { return serverControlFunction->get_address_valid(); }, std::chrono::seconds(1)));
+		// The server claims an address of 128 or more, so the stack holds its messages back for 250 ms after the
+		// claim (ISO 11783-5). A test that freezes the clock during that time would never see them.
+		ASSERT_TRUE(wait_for([this] { return !serverControlFunction->is_in_post_claim_quiet_period(); }, std::chrono::seconds(1)));
 	}
 
 	void TearDown() override
@@ -372,6 +536,11 @@ protected:
 	static std::uint8_t destination_of(const isobus::CANMessageFrame &frame)
 	{
 		return static_cast<std::uint8_t>((frame.identifier >> 8) & 0xFF);
+	}
+
+	static std::uint16_t word_at(const isobus::CANMessageFrame &frame, std::size_t index)
+	{
+		return static_cast<std::uint16_t>(frame.data[index] | (frame.data[index + 1] << 8));
 	}
 
 	// The server transmits its frames in order, so everything it sent before the marker arrives before it
@@ -467,12 +636,36 @@ protected:
 		return pump_until([this] { return !window.posted.empty(); });
 	}
 
+	// Returns the error bits of the server's response, or 0xFF when there was none
+	std::uint8_t send_audio_command(std::uint8_t clientAddress, const std::array<std::uint8_t, 8> &command)
+	{
+		isobus::CANMessageFrame response = {};
+
+		response.data[1] = 0xFF;
+		send(clientAddress, command);
+		EXPECT_TRUE(pump_until([&] { return read_from_server(command[0], response); }));
+		EXPECT_EQ(clientAddress, destination_of(response));
+		return response.data[1];
+	}
+
+	std::uint8_t control_audio_signal(std::uint8_t clientAddress, std::uint8_t activations, std::uint16_t onTimeMs, std::uint16_t offTimeMs)
+	{
+		constexpr std::uint16_t FREQUENCY_HZ = 3000;
+
+		return send_audio_command(clientAddress, { 0xA3, activations, static_cast<std::uint8_t>(FREQUENCY_HZ), static_cast<std::uint8_t>(FREQUENCY_HZ >> 8), static_cast<std::uint8_t>(onTimeMs), static_cast<std::uint8_t>(onTimeMs >> 8), static_cast<std::uint8_t>(offTimeMs), static_cast<std::uint8_t>(offTimeMs >> 8) });
+	}
+
+	std::uint8_t set_audio_volume(std::uint8_t clientAddress, std::uint8_t volumePercent)
+	{
+		return send_audio_command(clientAddress, { 0xA4, volumePercent, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+	}
+
 	static isobus::NAME client_name(std::uint8_t address)
 	{
 		return isobus::NAME{ 0xA00082000F010000ULL | address };
 	}
 
-	bool start_client(std::uint8_t address)
+	bool claim_address(std::uint8_t address)
 	{
 		const isobus::NAME name = client_name(address);
 		isobus::CANMessageFrame claim = {};
@@ -492,9 +685,36 @@ protected:
 			ADD_FAILURE() << "The server did not see the address claim of " << static_cast<int>(address);
 			return false;
 		}
+		return true;
+	}
 
+	bool start_client(std::uint8_t address)
+	{
+		if (!claim_address(address))
+		{
+			return false;
+		}
 		send(address, { 0xFF, 0x01, 0x05, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
 		return true;
+	}
+
+	// Claims the member's address after its master announced it with a Working Set Member message
+	bool start_member(std::uint8_t masterAddress, std::uint8_t memberAddress)
+	{
+		constexpr std::uint32_t WORKING_SET_MEMBER_PGN = 0xFE0C;
+		const isobus::NAME name = client_name(memberAddress);
+		isobus::CANMessageFrame announcement = {};
+
+		announcement.channel = 0;
+		announcement.identifier = (6U << 26) | (WORKING_SET_MEMBER_PGN << 8) | masterAddress;
+		announcement.isExtendedFrame = true;
+		announcement.dataLength = 8;
+		for (std::uint8_t i = 0; i < 8; i++)
+		{
+			announcement.data[i] = static_cast<std::uint8_t>(name.get_full_name() >> (8 * i));
+		}
+		clientBus.write_frame(announcement);
+		return claim_address(memberAddress);
 	}
 
 	// Returns the client's working set, or nullptr if its object pool did not parse
@@ -521,6 +741,46 @@ protected:
 		return (parsedSuccessfully && (window.drawnWorkingSets.end() != found)) ? *found : nullptr;
 	}
 
+	void send_get_memory(std::uint8_t address, std::uint32_t size)
+	{
+		send(address, { 0xC0, 0xFF, static_cast<std::uint8_t>(size), static_cast<std::uint8_t>(size >> 8), static_cast<std::uint8_t>(size >> 16), static_cast<std::uint8_t>(size >> 24), 0xFF, 0xFF });
+	}
+
+	static bool is_tp_session_active()
+	{
+		return !isobus::CANNetworkManager::CANNetwork.get_active_transport_protocol_sessions(0).empty();
+	}
+
+	// Sends the first packet of an Object Pool Transfer session, then aborts it once the core saw its progress
+	bool break_pool_transfer(std::uint8_t address, const Bytes &pool)
+	{
+		constexpr std::uint32_t TP_CM_PDU_FORMAT = 0xEC;
+		constexpr std::uint32_t TP_DT_PDU_FORMAT = 0xEB;
+		const std::size_t size = pool.size() + 1;
+
+		send_get_memory(address, static_cast<std::uint32_t>(pool.size()));
+		send_to_server(TP_CM_PDU_FORMAT, address, { 0x10, static_cast<std::uint8_t>(size), static_cast<std::uint8_t>(size >> 8), static_cast<std::uint8_t>((size + 6) / 7), 0xFF, 0x00, 0xE7, 0x00 });
+		if (!pump_until([] { return is_tp_session_active(); }))
+		{
+			return false;
+		}
+		send_to_server(TP_DT_PDU_FORMAT, address, { 0x01, 0x11, pool[0], pool[1], pool[2], pool[3], pool[4], pool[5] });
+		// Returns true from its second call on with the progress above 0 %
+		const bool progressSeen = pump_until([this] { return core.update_object_pool_transfers(); });
+		send_to_server(TP_CM_PDU_FORMAT, address, { 0xFF, 0x03, 0xFF, 0xFF, 0xFF, 0x00, 0xE7, 0x00 });
+		return progressSeen && pump_until([] { return !is_tp_session_active(); });
+	}
+
+	// Sends Get Memory for the whole pool, then the first transferredSize bytes of it in one Object Pool Transfer
+	bool start_pool_transfer(std::uint8_t address, const Bytes &pool, std::size_t transferredSize)
+	{
+		Bytes transfer = { 0x11 };
+
+		send_get_memory(address, static_cast<std::uint32_t>(pool.size()));
+		transfer.insert(transfer.end(), pool.begin(), pool.begin() + static_cast<std::ptrdiff_t>(transferredSize));
+		return send_over_tp(address, transfer);
+	}
+
 	isobus::VirtualCANPlugin clientBus;
 	std::uint8_t markerCount = 0;
 	ManualClock clock;
@@ -543,6 +803,26 @@ TEST_F(VTCoreBusTests, ReloadingTheActivePoolWithTheSameMaskClosesTheInputDialog
 	EXPECT_LT(repainted, window.index_of("update_ack_button_visibility", nullptr));
 }
 
+TEST_F(VTCoreBusTests, ReloadingTheSameMaskReportsOnlyChangedSoftKeys)
+{
+	const auto workingSet = connect_client(0x50);
+	ASSERT_NE(nullptr, workingSet);
+	drain_client_bus();
+
+	// Replace Data Mask 1000 with one that uses Soft Key Mask 3000.
+	std::uint8_t mask[] = { 0xE8, 0x03, 0x01, 0x00, 0xB8, 0x0B, 0x00, 0x00 };
+	ASSERT_TRUE(workingSet->parse_iop_into_objects(mask, sizeof(mask)));
+	core.object_pool_parse_finished(workingSet, true);
+
+	const auto status = read_all_from_server(0xFE);
+	ASSERT_EQ(1U, status.size());
+	EXPECT_EQ(1000, word_at(status.front(), 2));
+	EXPECT_EQ(3000, word_at(status.front(), 4));
+
+	core.object_pool_parse_finished(workingSet, true);
+	EXPECT_TRUE(read_all_from_server(0xFE).empty());
+}
+
 TEST_F(VTCoreBusTests, DeletingAnInactivePoolReleasesItsButtonsAndTellsTheRenderers)
 {
 	const auto active = connect_client(0x32);
@@ -550,8 +830,8 @@ TEST_F(VTCoreBusTests, DeletingAnInactivePoolReleasesItsButtonsAndTellsTheRender
 	ASSERT_NE(nullptr, active);
 	ASSERT_NE(nullptr, inactive);
 	ASSERT_EQ(active, core.get_active_working_set());
-	core.set_button_held(active, 7, 1000, 1, false);
-	core.set_button_held(inactive, 8, 1000, 1, false);
+	core.set_button_held(active, 7, 1000, 1, VTCore::HeldKind::Button);
+	core.set_button_held(inactive, 8, 1000, 1, VTCore::HeldKind::Button);
 	window.calls.clear();
 	drain_client_bus();
 
@@ -569,7 +849,7 @@ TEST_F(VTCoreBusTests, DeletingAnInactivePoolReleasesItsButtonsAndTellsTheRender
 	EXPECT_EQ(active, core.get_active_working_set());
 	EXPECT_EQ(0U, window.count("working_set_cleared"));
 
-	core.release_held_buttons();
+	core.release_held_buttons(VTCore::HeldKind::Button, VTCore::ReleaseReason::Released);
 	const auto keptReleased = read_all_from_server(0x01);
 	ASSERT_EQ(1U, keptReleased.size());
 	EXPECT_EQ(0x32, destination_of(keptReleased.front()));
@@ -594,6 +874,112 @@ TEST_F(VTCoreBusTests, DeletingThePoolWhoseAlarmIsShownSilencesItAndShowsTheOthe
 	EXPECT_EQ(dataWorkingSet, core.get_active_working_set());
 	EXPECT_EQ(1U, window.count("show_active_mask", dataWorkingSet));
 	EXPECT_EQ((std::vector<std::uint32_t>{ none }), window.values_of("set_alarm_sound"));
+}
+
+TEST_F(VTCoreBusTests, OnlyTheWorkingSetWhoseToneIsPlayingCanReplaceIt)
+{
+	constexpr std::uint8_t AUDIO_DEVICE_IS_BUSY = 0x01;
+	ASSERT_NE(nullptr, connect_client(0x3A));
+	ASSERT_NE(nullptr, connect_client(0x3B));
+	drain_client_bus();
+
+	EXPECT_EQ(0, control_audio_signal(0x3A, 2, 1000, 500));
+	EXPECT_EQ(AUDIO_DEVICE_IS_BUSY, control_audio_signal(0x3B, 2, 1000, 500));
+	EXPECT_EQ(0, control_audio_signal(0x3A, 1, 1000, 0));
+	EXPECT_EQ(2U, window.count("play_audio_signal"));
+	EXPECT_EQ(0U, window.count("stop_audio_signal"));
+
+	EXPECT_EQ(0, control_audio_signal(0x3A, 0, 0, 0));
+	EXPECT_EQ(1U, window.count("stop_audio_signal"));
+	EXPECT_EQ(0, control_audio_signal(0x3B, 2, 1000, 500));
+	EXPECT_EQ(3U, window.count("play_audio_signal"));
+}
+
+TEST_F(VTCoreBusTests, TheAudioDeviceIsFreeOnceTheTonePlayedOut)
+{
+	const auto first = connect_client(0x3A);
+	const auto second = connect_client(0x3B);
+	ASSERT_NE(nullptr, first);
+	ASSERT_NE(nullptr, second);
+	freeze_clock();
+
+	core.control_audio_signal(2, 3000, 40, 10, first->get_control_function());
+	clock.advance_ms(99);
+	EXPECT_TRUE(core.get_is_audio_device_busy(second->get_control_function()));
+	clock.advance_ms(1);
+	EXPECT_FALSE(core.get_is_audio_device_busy(second->get_control_function()));
+}
+
+TEST_F(VTCoreBusTests, TheToneOfAMemberBelongsToItsWorkingSet)
+{
+	constexpr std::uint8_t AUDIO_DEVICE_IS_BUSY = 0x01;
+	ASSERT_NE(nullptr, connect_client(0x3A));
+	ASSERT_NE(nullptr, connect_client(0x3B));
+	ASSERT_TRUE(start_member(0x3A, 0x5A));
+	drain_client_bus();
+
+	EXPECT_EQ(0, set_audio_volume(0x3A, 30));
+	EXPECT_EQ(0, control_audio_signal(0x5A, 1, 10000, 0));
+	EXPECT_EQ((std::vector<std::uint32_t>{ 30 }), window.values_of("play_audio_signal"));
+	EXPECT_EQ(AUDIO_DEVICE_IS_BUSY, control_audio_signal(0x3B, 1, 1000, 0));
+	EXPECT_EQ(0, control_audio_signal(0x3A, 0, 0, 0));
+	EXPECT_EQ(1U, window.count("stop_audio_signal"));
+
+	EXPECT_EQ(0, control_audio_signal(0x5A, 1, 10000, 0));
+	send(0x3A, { 0xB2, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+	EXPECT_TRUE(pump_until([this] { return 2U <= window.count("stop_audio_signal"); }));
+}
+
+TEST_F(VTCoreBusTests, TheVolumeOfAWorkingSetAppliesToItsPlayingAndNextTones)
+{
+	ASSERT_NE(nullptr, connect_client(0x3A));
+	ASSERT_NE(nullptr, connect_client(0x3B));
+	drain_client_bus();
+
+	EXPECT_EQ(0, control_audio_signal(0x3A, 1, 10000, 0));
+	EXPECT_EQ(0, set_audio_volume(0x3B, 20));
+	EXPECT_EQ(0, set_audio_volume(0x3A, 40));
+	EXPECT_EQ((std::vector<std::uint32_t>{ 40 }), window.values_of("set_audio_signal_volume"));
+
+	EXPECT_EQ(0, control_audio_signal(0x3A, 1, 10000, 0));
+	EXPECT_EQ(0, set_audio_volume(0x3A, 150));
+	EXPECT_EQ(0, control_audio_signal(0x3A, 0, 0, 0));
+	EXPECT_EQ(0, control_audio_signal(0x3B, 1, 10000, 0));
+	EXPECT_EQ((std::vector<std::uint32_t>{ 100, 40, 20 }), window.values_of("play_audio_signal"));
+	EXPECT_EQ((std::vector<std::uint32_t>{ 40, 100 }), window.values_of("set_audio_signal_volume"));
+}
+
+TEST_F(VTCoreBusTests, AnAudibleAlarmEndsTheToneAndTellsItsWorkingSet)
+{
+	constexpr std::uint8_t AUDIO_DEVICE_IS_BUSY = 0x01;
+	constexpr std::uint8_t AUDIO_SIGNAL_TERMINATION = 0x0A;
+	ASSERT_NE(nullptr, connect_client(0x3A));
+	ASSERT_NE(nullptr, connect_client(0x3B));
+	drain_client_bus();
+	EXPECT_EQ(0, control_audio_signal(0x3A, 1, 10000, 0));
+
+	ASSERT_TRUE(change_active_mask(0x3B, 2000));
+	window.run_posted();
+
+	EXPECT_EQ(1U, window.count("stop_audio_signal"));
+	const auto terminations = read_all_from_server(AUDIO_SIGNAL_TERMINATION);
+	ASSERT_EQ(1U, terminations.size());
+	EXPECT_EQ(0x3A, destination_of(terminations.front()));
+	EXPECT_EQ(0x01, terminations.front().data[1]);
+	EXPECT_EQ(AUDIO_DEVICE_IS_BUSY, control_audio_signal(0x3A, 1, 1000, 0));
+
+	window.alarmSoundPlaying = false;
+	EXPECT_EQ(0, control_audio_signal(0x3A, 1, 1000, 0));
+}
+
+TEST_F(VTCoreBusTests, DeletingThePoolOfTheWorkingSetWhoseToneIsPlayingStopsIt)
+{
+	ASSERT_NE(nullptr, connect_client(0x3A));
+	drain_client_bus();
+	EXPECT_EQ(0, control_audio_signal(0x3A, 1, 10000, 0));
+
+	send(0x3A, { 0xB2, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+	EXPECT_TRUE(pump_until([this] { return 1U <= window.count("stop_audio_signal"); }));
 }
 
 TEST_F(VTCoreBusTests, SwitchingBetweenAudibleAlarmsRestartsTheRightClip)
@@ -705,6 +1091,59 @@ TEST_F(VTCoreBusTests, SwitchingWorkingSetsHidesAndShowsTheMasksOfTheirOwnPools)
 	EXPECT_EQ(7, second->get_object_by_id(1000)->get_background_color());
 }
 
+TEST_F(VTCoreBusTests, FirstStatusAfterAMaskChangeIncludesTheNewSoftKeyMask)
+{
+	// clang-format off
+	const Bytes pool = {
+		// Working Set 0, active mask 1000
+		0x00, 0x00, 0x00, 0x00, 0x01, 0xE8, 0x03, 0x00, 0x00, 0x00,
+		// Data Mask 1000 with Soft Key Mask 3000
+		0xE8, 0x03, 0x01, 0x00, 0xB8, 0x0B, 0x00, 0x00,
+		// Alarm Mask 2000 with Soft Key Mask 3001
+		0xD0, 0x07, 0x02, 0x00, 0xB9, 0x0B, 0x00, 0x00, 0x00, 0x00,
+		// Soft Key Masks 3000 and 3001
+		0xB8, 0x0B, 0x04, 0x00, 0x00, 0x00,
+		0xB9, 0x0B, 0x04, 0x00, 0x00, 0x00
+	};
+	// clang-format on
+	ASSERT_NE(nullptr, connect_client(0x3F, pool));
+
+	ASSERT_TRUE(change_active_mask(0x3F, 2000));
+	drain_client_bus();
+	window.run_posted();
+	const auto alarmStatus = read_all_from_server(0xFE);
+	ASSERT_FALSE(alarmStatus.empty());
+	EXPECT_EQ(2000, word_at(alarmStatus.front(), 2));
+	EXPECT_EQ(3001, word_at(alarmStatus.front(), 4));
+
+	ASSERT_TRUE(change_active_mask(0x3F, 1000));
+	drain_client_bus();
+	window.run_posted();
+	const auto dataStatus = read_all_from_server(0xFE);
+	ASSERT_FALSE(dataStatus.empty());
+	EXPECT_EQ(1000, word_at(dataStatus.front(), 2));
+	EXPECT_EQ(3000, word_at(dataStatus.front(), 4));
+}
+
+TEST_F(VTCoreBusTests, AHiddenSoftKeyMaskIsReportedOnlyWhenItsAlarmIsShown)
+{
+	ASSERT_NE(nullptr, connect_client(0x51));
+	window.posted.clear();
+
+	// Give hidden Alarm Mask 2000 Soft Key Mask 3000, then activate it before the display catches up.
+	send(0x51, { 0xAE, 0x02, 0xD0, 0x07, 0xB8, 0x0B, 0xFF, 0xFF });
+	send(0x51, { 0xAD, 0x00, 0x00, 0xD0, 0x07, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([this] { return 2U <= window.posted.size(); }));
+	drain_client_bus();
+	window.run_posted();
+
+	const auto status = read_all_from_server(0xFE);
+	ASSERT_FALSE(status.empty());
+	EXPECT_EQ(1U, status.size());
+	EXPECT_EQ(2000, word_at(status.front(), 2));
+	EXPECT_EQ(3000, word_at(status.front(), 4));
+}
+
 TEST_F(VTCoreBusTests, ChangingTheShownSoftKeyMaskRedrawsTheSoftKeys)
 {
 	const auto workingSet = connect_client(0x38);
@@ -719,6 +1158,167 @@ TEST_F(VTCoreBusTests, ChangingTheShownSoftKeyMaskRedrawsTheSoftKeys)
 
 	EXPECT_EQ(1U, window.count("show_active_soft_key_mask", workingSet));
 	EXPECT_EQ((std::vector<std::uint32_t>{ 1 }), window.values_of("show_active_soft_key_mask"));
+}
+
+TEST_F(VTCoreBusTests, AnInputTheWorkingSetOpensIsOpenedAfterTheCommand)
+{
+	const auto workingSet = connect_client(0x3A, INPUT_POOL);
+	ASSERT_NE(nullptr, workingSet);
+	window.calls.clear();
+	window.posted.clear();
+
+	send(0x3A, { 0xA2, 0x89, 0x13, 0x00, 0xFF, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([this] { return !window.posted.empty(); }));
+	EXPECT_EQ(0U, window.count("open_input"));
+	window.run_posted();
+
+	EXPECT_EQ(1U, window.count("open_input", workingSet));
+	EXPECT_EQ((std::vector<std::uint32_t>{ 5001 }), window.values_of("open_input"));
+	// A container the command showed is drawn before the input opens
+	const auto repainted = window.index_of("repaint_data_and_soft_key_mask", nullptr);
+	EXPECT_LE(0, repainted);
+	EXPECT_LT(repainted, window.index_of("open_input", workingSet));
+}
+
+TEST_F(VTCoreBusTests, AnInputClosedByEscBeforeItOpensIsNotOpened)
+{
+	const auto workingSet = connect_client(0x48, INPUT_POOL);
+	ASSERT_NE(nullptr, workingSet);
+	window.calls.clear();
+	window.posted.clear();
+	isobus::CANMessageFrame response = {};
+
+	send(0x48, { 0xA2, 0x89, 0x13, 0x00, 0xFF, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([this] { return !window.posted.empty(); }));
+	send(0x48, { 0x92, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([&] { return read_from_server(0x92, response); }));
+	window.run_posted();
+
+	EXPECT_EQ(0U, window.count("open_input"));
+	EXPECT_EQ(isobus::NULL_OBJECT_ID, workingSet->get_object_open_for_input());
+}
+
+TEST_F(VTCoreBusTests, AnInputWithoutAnEditorIsOnlySelected)
+{
+	const auto workingSet = connect_client(0x3A, INPUT_POOL);
+	ASSERT_NE(nullptr, workingSet);
+
+	// An Input List without items has nothing to open
+	send(0x3A, { 0xA2, 0x88, 0x13, 0x00, 0xFF, 0xFF, 0xFF, 0xFF });
+	isobus::CANMessageFrame response = {};
+	ASSERT_TRUE(pump_until([&] { return read_from_server(0xA2, response); }));
+	EXPECT_EQ(1, response.data[3]);
+	EXPECT_EQ(0, response.data[4]);
+	EXPECT_EQ(isobus::NULL_OBJECT_ID, workingSet->get_object_open_for_input());
+
+	// So another input can still be opened
+	send(0x3A, { 0xA2, 0x89, 0x13, 0x00, 0xFF, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([&] { return read_from_server(0xA2, response); }));
+	EXPECT_EQ(0x89, response.data[1]);
+	EXPECT_EQ(2, response.data[3]);
+	EXPECT_EQ(0, response.data[4]);
+	EXPECT_EQ(5001, workingSet->get_object_open_for_input());
+}
+
+TEST_F(VTCoreBusTests, TheFirstEnabledInputFieldIsFoundInChildOrder)
+{
+	const auto workingSet = connect_client(0x40, FIRST_INPUT_POOL);
+	ASSERT_NE(nullptr, workingSet);
+
+	// The pointer loop ends, and the hidden container and NULL-item list are skipped
+	EXPECT_EQ(5001, VTCore::find_first_input(workingSet, 1000));
+
+	// A shown container comes first in child order
+	std::static_pointer_cast<isobus::Container>(workingSet->get_object_by_id(3001))->set_hidden(false);
+	EXPECT_EQ(5002, VTCore::find_first_input(workingSet, 1000));
+
+	// A disabled field is skipped
+	std::static_pointer_cast<isobus::InputList>(workingSet->get_object_by_id(5002))->set_option(isobus::InputList::Options::Enabled, false);
+	EXPECT_EQ(5001, VTCore::find_first_input(workingSet, 1000));
+	std::static_pointer_cast<isobus::InputList>(workingSet->get_object_by_id(5001))->set_option(isobus::InputList::Options::Enabled, false);
+	EXPECT_EQ(isobus::NULL_OBJECT_ID, VTCore::find_first_input(workingSet, 1000));
+
+	// Only a data mask has a first input field
+	EXPECT_EQ(isobus::NULL_OBJECT_ID, VTCore::find_first_input(workingSet, 3002));
+	EXPECT_EQ(isobus::NULL_OBJECT_ID, VTCore::find_first_input(workingSet, isobus::NULL_OBJECT_ID));
+}
+
+TEST_F(VTCoreBusTests, OnlyTheShownItemOfAnOutputListIsSearched)
+{
+	const auto workingSet = connect_client(0x61, OUTPUT_LIST_INPUT_POOL);
+	ASSERT_NE(nullptr, workingSet);
+	const auto variable = std::static_pointer_cast<isobus::NumberVariable>(workingSet->get_object_by_id(9000));
+
+	// The variable picks the Container, so the list in the first item is skipped
+	EXPECT_EQ(5001, VTCore::find_first_input(workingSet, 1000));
+	variable->set_value(0);
+	EXPECT_EQ(5000, VTCore::find_first_input(workingSet, 1000));
+
+	// An index past the end shows nothing
+	variable->set_value(255);
+	EXPECT_EQ(5002, VTCore::find_first_input(workingSet, 1000));
+}
+
+TEST_F(VTCoreBusTests, AnInputListWithNoItemIsNotTheFirstInputField)
+{
+	const auto workingSet = connect_client(0x60, INPUT_POOL);
+	ASSERT_NE(nullptr, workingSet);
+	EXPECT_EQ(5001, VTCore::find_first_input(workingSet, 1000));
+}
+
+TEST_F(VTCoreBusTests, AnInputListWithOnlyNullItemsIsOnlySelected)
+{
+	const auto workingSet = connect_client(0x3C, NULL_ITEM_POOL);
+	ASSERT_NE(nullptr, workingSet);
+
+	send(0x3C, { 0xA2, 0x88, 0x13, 0x00, 0xFF, 0xFF, 0xFF, 0xFF });
+	isobus::CANMessageFrame response = {};
+	ASSERT_TRUE(pump_until([&] { return read_from_server(0xA2, response); }));
+	EXPECT_EQ(1, response.data[3]);
+	EXPECT_EQ(0, response.data[4]);
+	EXPECT_EQ(isobus::NULL_OBJECT_ID, workingSet->get_object_open_for_input());
+}
+
+TEST_F(VTCoreBusTests, AnInputAnotherWorkingSetsAlarmHidesBeforeItOpensIsClosed)
+{
+	const auto inputWorkingSet = connect_client(0x3D, INPUT_POOL);
+	const auto alarmWorkingSet = connect_client(0x3E);
+	ASSERT_NE(nullptr, inputWorkingSet);
+	ASSERT_NE(nullptr, alarmWorkingSet);
+	ASSERT_EQ(inputWorkingSet, core.get_active_working_set());
+	window.calls.clear();
+
+	// The alarm is queued first, so the input is still on screen when the VT answers
+	ASSERT_TRUE(change_active_mask(0x3E, 2000));
+	send(0x3D, { 0xA2, 0x89, 0x13, 0x00, 0xFF, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([this] { return 2U <= window.posted.size(); }));
+	drain_client_bus();
+	window.run_posted();
+
+	EXPECT_EQ(alarmWorkingSet, core.get_active_working_set());
+	EXPECT_EQ(0U, window.count("open_input"));
+	isobus::CANMessageFrame esc = {};
+	ASSERT_TRUE(pump_until([&] { return read_from_server(0x04, esc); }));
+	EXPECT_EQ(0x3D, destination_of(esc));
+	EXPECT_EQ(0x89, esc.data[1]);
+	EXPECT_EQ(0x13, esc.data[2]);
+	// So the working set can open an input again once it is back
+	EXPECT_EQ(isobus::NULL_OBJECT_ID, inputWorkingSet->get_object_open_for_input());
+}
+
+TEST_F(VTCoreBusTests, AnInputTheWorkingSetOnlySelectsIsNotOpened)
+{
+	const auto workingSet = connect_client(0x3B, INPUT_POOL);
+	ASSERT_NE(nullptr, workingSet);
+	window.calls.clear();
+	window.posted.clear();
+
+	send(0x3B, { 0xA2, 0x88, 0x13, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([this] { return !window.posted.empty(); }));
+	window.run_posted();
+
+	EXPECT_EQ(0U, window.count("open_input"));
+	EXPECT_EQ(5000, workingSet->get_object_focus());
 }
 
 TEST_F(VTCoreBusTests, AMaskChangeQueuedBeforeThePoolWasDeletedIsIgnored)
@@ -781,7 +1381,7 @@ TEST_F(VTCoreBusTests, AHeldButtonRepeatsEvery200Milliseconds)
 	drain_client_bus();
 	freeze_clock();
 
-	core.set_button_held(workingSet, 5, 1000, 1, false);
+	core.set_button_held(workingSet, 5, 1000, 1, VTCore::HeldKind::Button);
 	clock.advance_ms(199);
 	core.repeat_held_buttons();
 	EXPECT_TRUE(read_all_from_server(0x01).empty());
@@ -804,7 +1404,7 @@ TEST_F(VTCoreBusTests, AHeldButtonRepeatsEvery200Milliseconds)
 	EXPECT_EQ(1U, read_all_from_server(0x01).size());
 
 	clock.advance_ms(150);
-	core.set_button_held(workingSet, 5, 1000, 1, false);
+	core.set_button_held(workingSet, 5, 1000, 1, VTCore::HeldKind::Button);
 	clock.advance_ms(199);
 	core.repeat_held_buttons();
 	EXPECT_TRUE(read_all_from_server(0x01).empty());
@@ -821,14 +1421,8 @@ TEST_F(VTCoreBusTests, AReleasedButtonStopsRepeating)
 	drain_client_bus();
 	freeze_clock();
 
-	core.set_button_held(workingSet, 5, 1000, 1, false);
-	core.set_button_released(workingSet, 5, 1000, 1, false);
-	clock.advance_ms(200);
-	core.repeat_held_buttons();
-	EXPECT_TRUE(read_all_from_server(0x01).empty());
-
-	core.set_button_held(workingSet, 6, 1000, 1, false);
-	core.release_held_buttons();
+	core.set_button_held(workingSet, 6, 1000, 1, VTCore::HeldKind::Button);
+	core.release_held_buttons(VTCore::HeldKind::Button, VTCore::ReleaseReason::Released);
 	const auto released = read_all_from_server(0x01);
 	ASSERT_EQ(1U, released.size());
 	EXPECT_EQ(0, released.front().data[1]);
@@ -846,18 +1440,47 @@ TEST_F(VTCoreBusTests, AnAbortedPressIsSentAsAbortedFromVersion4)
 	drain_client_bus();
 
 	core.get_settings().version = isobus::VirtualTerminalBase::VTVersion::Version3;
-	core.set_button_held(workingSet, 5, 1000, 1, false);
-	core.release_held_buttons(true);
+	core.set_button_held(workingSet, 5, 1000, 1, VTCore::HeldKind::Button);
+	core.release_held_buttons(VTCore::HeldKind::Button, VTCore::ReleaseReason::Aborted);
 	const auto version3 = read_all_from_server(0x01);
 	ASSERT_EQ(1U, version3.size());
 	EXPECT_EQ(0, version3.front().data[1]);
 
 	core.get_settings().version = isobus::VirtualTerminalBase::VTVersion::Version4;
-	core.set_button_held(workingSet, 5, 1000, 1, false);
-	core.release_held_buttons(true);
+	core.set_button_held(workingSet, 5, 1000, 1, VTCore::HeldKind::Button);
+	core.release_held_buttons(VTCore::HeldKind::Button, VTCore::ReleaseReason::Aborted);
 	const auto version4 = read_all_from_server(0x01);
 	ASSERT_EQ(1U, version4.size());
 	EXPECT_EQ(3, version4.front().data[1]);
+}
+
+TEST_F(VTCoreBusTests, ReleasingAButtonKeepsTheSoftKeyHeld)
+{
+	const auto workingSet = connect_client(0x62);
+	ASSERT_NE(nullptr, workingSet);
+	drain_client_bus();
+	freeze_clock();
+	core.set_button_held(workingSet, 5, 1000, 1, VTCore::HeldKind::Button);
+	core.set_button_held(workingSet, 3001, 1000, 1, VTCore::HeldKind::SoftKey);
+
+	core.release_held_buttons(VTCore::HeldKind::Button, VTCore::ReleaseReason::Released);
+	const auto released = read_all_from_server(0x01);
+	ASSERT_EQ(1U, released.size());
+	EXPECT_EQ(0, released.front().data[1]);
+	EXPECT_EQ(5, released.front().data[2]);
+
+	clock.advance_ms(200);
+	core.repeat_held_buttons();
+	const auto repeated = read_all_from_server(0x00);
+	ASSERT_EQ(1U, repeated.size());
+	EXPECT_EQ(2, repeated.front().data[1]);
+	EXPECT_EQ(3001, word_at(repeated.front(), 2));
+
+	core.release_held_buttons(VTCore::HeldKind::SoftKey, VTCore::ReleaseReason::Released);
+	const auto softKeyReleased = read_all_from_server(0x00);
+	ASSERT_EQ(1U, softKeyReleased.size());
+	EXPECT_EQ(0, softKeyReleased.front().data[1]);
+	EXPECT_EQ(3001, word_at(softKeyReleased.front(), 2));
 }
 
 TEST_F(VTCoreBusTests, TheAckKeyKeepsItsPressDestinationAndMask)
@@ -904,7 +1527,7 @@ TEST_F(VTCoreBusTests, AMaskChangeWhileHeldRepeatsTheOldMaskUntilReleased)
 {
 	const auto workingSet = connect_client(0x46);
 	ASSERT_NE(nullptr, workingSet);
-	core.set_button_held(workingSet, 3001, 1000, 1, true);
+	core.set_button_held(workingSet, 3001, 1000, 1, VTCore::HeldKind::SoftKey);
 	ASSERT_TRUE(change_active_mask(0x46, 2000));
 	freeze_clock();
 
@@ -924,7 +1547,7 @@ TEST_F(VTCoreBusTests, AMaskChangeWhileHeldRepeatsTheOldMaskUntilReleased)
 	ASSERT_FALSE(status.empty());
 	EXPECT_EQ(2000, status.back().data[2] | (status.back().data[3] << 8));
 
-	core.release_held_buttons();
+	core.release_held_buttons(VTCore::HeldKind::SoftKey, VTCore::ReleaseReason::Released);
 	const auto released = read_all_from_server(0x00);
 	ASSERT_EQ(1U, released.size());
 	EXPECT_EQ(0, released.front().data[1]);
@@ -1045,11 +1668,6 @@ protected:
 		return messages;
 	}
 
-	static std::uint16_t word_at(const isobus::CANMessageFrame &frame, std::size_t index)
-	{
-		return static_cast<std::uint16_t>(frame.data[index] | (frame.data[index + 1] << 8));
-	}
-
 	WorkingSetPtr workingSet;
 };
 
@@ -1166,4 +1784,183 @@ TEST_F(VTCoreTouchTests, AVersion3VTDoesNotFocusATouchedButton)
 
 	EXPECT_TRUE(read_selections().empty());
 	EXPECT_EQ(isobus::NULL_OBJECT_ID, workingSet->get_object_focus());
+}
+
+class VTCoreLanguageTests : public VTCoreBusTests
+{
+protected:
+	void SetUp() override
+	{
+		VTCoreBusTests::SetUp();
+		core.get_settings().version = isobus::VirtualTerminalBase::VTVersion::Version6;
+	}
+
+	// Working Set 0 and Data Mask 1000, with the raw bytes of the Working Set's language list (2 per code), and a
+	// Working Set Special Controls object with the raw bytes of its language and country pairs (4 per pair) if given
+	static Bytes pool_with_languages(const std::string &workingSetLanguages, const std::optional<std::string> &specialControlsPairs = std::nullopt)
+	{
+		Bytes pool = { 0x00, 0x00, 0x00, 0x00, 0x01, 0xE8, 0x03, 0x00, 0x00, static_cast<std::uint8_t>(workingSetLanguages.size() / 2) };
+
+		pool.insert(pool.end(), workingSetLanguages.begin(), workingSetLanguages.end());
+		pool.insert(pool.end(), { 0xE8, 0x03, 0x01, 0x00, 0xFF, 0xFF, 0x00, 0x00 });
+		if (specialControlsPairs)
+		{
+			const auto bytesToFollow = static_cast<std::uint8_t>(5 + specialControlsPairs->size());
+
+			// Object 5000, type 47, no Colour Map or Colour Palette
+			pool.insert(pool.end(), { 0x88, 0x13, 0x2F, bytesToFollow, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, static_cast<std::uint8_t>(specialControlsPairs->size() / 4) });
+			pool.insert(pool.end(), specialControlsPairs->begin(), specialControlsPairs->end());
+		}
+		return pool;
+	}
+};
+
+TEST_F(VTCoreLanguageTests, TheLanguagesOfAllWorkingSetsAreCombined)
+{
+	ASSERT_NE(nullptr, connect_client(0x50, pool_with_languages("ende")));
+	ASSERT_NE(nullptr, connect_client(0x51, pool_with_languages("fren")));
+
+	EXPECT_EQ((std::set<std::string>{ "de", "en", "fr" }), core.get_working_set_languages());
+}
+
+TEST_F(VTCoreLanguageTests, TheSpecialControlsPairsReplaceTheWorkingSetLanguages)
+{
+	// A pair with two spaces as its country has no country
+	ASSERT_NE(nullptr, connect_client(0x52, pool_with_languages("en", "deDEfr  ")));
+
+	EXPECT_EQ((std::set<std::string>{ "de-DE", "fr" }), core.get_working_set_languages());
+}
+
+TEST_F(VTCoreLanguageTests, AVersion5VTIgnoresTheSpecialControlsPairs)
+{
+	core.get_settings().version = isobus::VirtualTerminalBase::VTVersion::Version5;
+	ASSERT_NE(nullptr, connect_client(0x5A, pool_with_languages("en", "deDE")));
+
+	EXPECT_EQ((std::set<std::string>{ "en" }), core.get_working_set_languages());
+}
+
+TEST_F(VTCoreLanguageTests, TheLanguageIsLowerCaseAndTheCountryUpperCase)
+{
+	ASSERT_NE(nullptr, connect_client(0x53, pool_with_languages("DE")));
+	ASSERT_NE(nullptr, connect_client(0x54, pool_with_languages("", "ENus")));
+
+	EXPECT_EQ((std::set<std::string>{ "de", "en-US" }), core.get_working_set_languages());
+}
+
+TEST_F(VTCoreLanguageTests, CodesThatAreNotTwoLettersAreLeftOut)
+{
+	ASSERT_NE(nullptr, connect_client(0x55, pool_with_languages(std::string("en\xFF\xFF"
+	                                                                        "d1  ",
+	                                                                        8))));
+	ASSERT_NE(nullptr, connect_client(0x56, pool_with_languages("", std::string("de\xFF\xFF"
+	                                                                            "1xUSfr1x",
+	                                                                            12))));
+
+	EXPECT_EQ((std::set<std::string>{ "de", "en", "fr" }), core.get_working_set_languages());
+}
+
+TEST_F(VTCoreLanguageTests, ASpecialControlsObjectWithoutPairsLeavesTheWorkingSetLanguages)
+{
+	ASSERT_NE(nullptr, connect_client(0x57, pool_with_languages("es", std::string())));
+
+	EXPECT_EQ((std::set<std::string>{ "es" }), core.get_working_set_languages());
+}
+
+TEST_F(VTCoreLanguageTests, AWorkingSetWithoutAnObjectPoolHasNoLanguages)
+{
+	ASSERT_TRUE(start_client(0x58));
+	ASSERT_NE(nullptr, connect_client(0x59, pool_with_languages("it")));
+
+	EXPECT_EQ((std::set<std::string>{ "it" }), core.get_working_set_languages());
+}
+
+TEST_F(VTCoreBusTests, ARejectedPoolTellsTheOperatorWhy)
+{
+	// Data Mask 1000 gets an object type that doesn't exist
+	Bytes faultyPool = TEST_POOL;
+	faultyPool[12] = 0x7F;
+	ASSERT_TRUE(start_client(0x5A));
+	ASSERT_TRUE(start_pool_transfer(0x5A, faultyPool, faultyPool.size()));
+
+	send(0x5A, { 0x12, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([&] { return 1U == window.count("show_operator_notice"); }));
+
+	EXPECT_EQ(static_cast<std::uint32_t>(VTCoreWindow::OperatorNotice::ObjectPoolRejected), window.values_of("show_operator_notice").front());
+	EXPECT_EQ(0x01, window.lastNoticeErrorCodes);
+	EXPECT_EQ(1000, window.lastNoticeFaultingObjectID);
+}
+
+TEST_F(VTCoreBusTests, ALostWorkingSetTellsTheOperator)
+{
+	const auto workingSet = connect_client(0x5B);
+	ASSERT_NE(nullptr, workingSet);
+	freeze_clock();
+
+	clock.advance_ms(3100);
+	ASSERT_TRUE(pump_until([&] { return 1U == window.count("on_working_set_disconnect", workingSet); }));
+
+	EXPECT_EQ(1U, window.count("show_operator_notice", workingSet));
+	EXPECT_EQ(static_cast<std::uint32_t>(VTCoreWindow::OperatorNotice::ConnectionLost), window.values_of("show_operator_notice").front());
+}
+
+TEST_F(VTCoreBusTests, AWorkingSetLostAfterDeletingItsPoolIsNoNotice)
+{
+	const auto workingSet = connect_client(0x5C);
+	ASSERT_NE(nullptr, workingSet);
+	send(0x5C, { 0xB2, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+	ASSERT_TRUE(pump_until([&] { return 1U == window.count("on_working_set_disconnect", workingSet); }));
+	freeze_clock();
+
+	clock.advance_ms(3100);
+	ASSERT_TRUE(pump_until([&] { return 2U == window.count("on_working_set_disconnect", workingSet); }));
+
+	EXPECT_EQ(0U, window.count("show_operator_notice"));
+}
+
+TEST_F(VTCoreBusTests, AStoppedPoolTransferTellsTheOperatorOnce)
+{
+	ASSERT_TRUE(start_client(0x5D));
+	ASSERT_TRUE(start_pool_transfer(0x5D, TEST_POOL, 20));
+	freeze_clock();
+	core.update_object_pool_transfers();
+
+	clock.advance_ms(5900);
+	core.update_object_pool_transfers();
+	EXPECT_EQ(0U, window.count("show_operator_notice"));
+
+	clock.advance_ms(200);
+	core.update_object_pool_transfers();
+	clock.advance_ms(10000);
+	core.update_object_pool_transfers();
+
+	EXPECT_EQ(1U, window.count("show_operator_notice"));
+	EXPECT_EQ(static_cast<std::uint32_t>(VTCoreWindow::OperatorNotice::ObjectPoolTransferAborted), window.values_of("show_operator_notice").front());
+}
+
+TEST_F(VTCoreBusTests, ABrokenPoolTransferSessionTellsTheOperator)
+{
+	ASSERT_TRUE(start_client(0x5E));
+	ASSERT_TRUE(break_pool_transfer(0x5E, TEST_POOL));
+	freeze_clock();
+	EXPECT_FALSE(core.update_object_pool_transfers());
+
+	clock.advance_ms(6100);
+	core.update_object_pool_transfers();
+
+	ASSERT_EQ(1U, window.count("show_operator_notice"));
+	EXPECT_EQ(static_cast<std::uint32_t>(VTCoreWindow::OperatorNotice::ObjectPoolTransferAborted), window.values_of("show_operator_notice").front());
+}
+
+TEST_F(VTCoreBusTests, ATransferredPoolWithoutItsEndTellsTheOperator)
+{
+	ASSERT_TRUE(start_client(0x5F));
+	ASSERT_TRUE(start_pool_transfer(0x5F, TEST_POOL, TEST_POOL.size()));
+	freeze_clock();
+	core.update_object_pool_transfers();
+
+	clock.advance_ms(6100);
+	core.update_object_pool_transfers();
+
+	ASSERT_EQ(1U, window.count("show_operator_notice"));
+	EXPECT_EQ(static_cast<std::uint32_t>(VTCoreWindow::OperatorNotice::ObjectPoolTransferAborted), window.values_of("show_operator_notice").front());
 }

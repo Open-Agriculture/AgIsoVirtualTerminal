@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 project(
   "AgISOVirtualTerminal"
   LANGUAGES CXX C
-  VERSION 1.8.0)
+  VERSION 1.9.0)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
 
@@ -41,10 +41,18 @@ if(WIN32)
   list(APPEND CAN_DRIVER "SYS_TEC")
   list(APPEND CAN_DRIVER "WindowsCandleLight")
   list(APPEND CAN_DRIVER "WindowsKvaserCANlib")
+  list(APPEND CAN_DRIVER "CANsub")
 elseif(APPLE)
   set(CAN_DRIVER "MacCANPCAN")
-else()
+elseif(NOT ANDROID)
   set(CAN_DRIVER "SocketCAN")
+endif()
+# Over WiFi, so on every platform; the only one on a phone or tablet, which has
+# no CAN port
+list(APPEND CAN_DRIVER "ProemionCANlink")
+list(APPEND CAN_DRIVER "AX141150")
+if(ANDROID)
+  list(APPEND CAN_DRIVER "AndroidCandleLight")
 endif()
 
 if(AGISOVT_BUILD_TESTS)
@@ -142,7 +150,6 @@ set(AGISOVT_RENDER_SOURCES
     "src/NumericKeypadComponent.cpp"
     "src/TouchInputListMenu.cpp"
     "src/AppImages.cpp"
-    "src/StringEncodingConversions.cpp"
     "src/InputListComponent.cpp"
     "src/OutputListComponent.cpp"
     "src/FocusFrame.cpp"
@@ -157,6 +164,7 @@ set(AGISOVT_APP_SOURCES
     "src/DiagnosticsComponent.cpp"
     "src/DiagnosticsWindow.cpp"
     "src/AlarmMaskAudio.cpp"
+    "src/AudioSignalSource.cpp"
     "src/ASCIILogFile.cpp"
     "src/ConfigureHardwareWindow.cpp"
     "src/ConfigureHardwareComponent.cpp"
@@ -167,10 +175,21 @@ set(AGISOVT_APP_SOURCES
     "src/VT_NumberComponent.cpp"
     "src/UILanguage.cpp"
     "src/CollapsedButton.cpp"
-    "src/TouchLookAndFeel.cpp")
+    "src/TouchLookAndFeel.cpp"
+    "src/TouchMenuBar.cpp")
 target_sources(
   AgISOVirtualTerminal PRIVATE src/Main.cpp ${AGISOVT_RENDER_SOURCES}
                                ${AGISOVT_APP_SOURCES})
+if(ANDROID)
+  # JUCE's Java side (com.rmsl.juce.Java) loads the app as libjuce_jni.so
+  set_target_properties(AgISOVirtualTerminal PROPERTIES OUTPUT_NAME juce_jni)
+  target_sources(
+    AgISOVirtualTerminal
+    PRIVATE src/PhoneLayoutComponent.cpp src/AX141150Driver.cpp
+            src/AndroidCandleLightDriver.cpp)
+  target_compile_definitions(AgISOVirtualTerminal
+                             PRIVATE JUCE_CORE_INCLUDE_JNI_HELPERS=1)
+endif()
 
 target_include_directories(AgISOVirtualTerminal
                            PRIVATE ${CMAKE_CURRENT_LIST_DIR}/include)

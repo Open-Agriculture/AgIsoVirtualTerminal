@@ -113,11 +113,32 @@ public:
 	{
 	}
 
+	void open_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>, std::uint16_t) override
+	{
+	}
+
 	void set_alarm_sound(isobus::AlarmMask::AcousticSignal) override
 	{
 	}
 
 	void on_alarm_shown() override
+	{
+	}
+
+	bool is_alarm_sound_playing() const override
+	{
+		return false;
+	}
+
+	void play_audio_signal(std::uint8_t, std::uint16_t, std::uint16_t, std::uint16_t, std::uint8_t) override
+	{
+	}
+
+	void stop_audio_signal() override
+	{
+	}
+
+	void set_audio_signal_volume(std::uint8_t) override
 	{
 	}
 
@@ -127,6 +148,10 @@ public:
 	}
 
 	void post(std::function<void()>) override
+	{
+	}
+
+	void show_operator_notice(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>, OperatorNotice, std::uint8_t, std::uint16_t) override
 	{
 	}
 };
@@ -144,6 +169,12 @@ public:
 	void set_focus(std::uint16_t objectID)
 	{
 		focusObjectID = objectID;
+	}
+
+	/// Draws the focus frame around the first input field of each data mask, as the VT's Frame the first input field setting does
+	void set_focus_first_input()
+	{
+		focusFirstInput = true;
 	}
 
 	ExitCode render(const PoolInput &input, const File &outputDirectory)
@@ -264,13 +295,14 @@ public:
 	static void print_usage()
 	{
 		std::cout << "Usage:\n"
-		             "  vt-render --pool <pool.iop> --out <folder> [--focus <object id>]\n"
-		             "  vt-render --all <collection root> --out <folder>\n"
+		             "  vt-render --pool <pool.iop> --out <folder> [--focus <object id> | --focus first]\n"
+		             "  vt-render --all <collection root> --out <folder> [--focus first]\n"
 		             "\n"
 		             "Renders the working set designator and every data mask, alarm mask and soft key mask\n"
 		             "of an object pool to PNG, plus manifest.json with the hash of every image.\n"
 		             "--all renders each <collection root>/pools/*/*/ into <folder>/<pool id>/.\n"
 		             "--focus draws the focus frame around that object, as if the working set selected it.\n"
+		             "--focus first draws it around the first input field of each data mask.\n"
 		             "\n"
 		             "Exit codes: 0 everything rendered, 1 some image could not be rendered,\n"
 		             "            2 a pool could not be loaded, 3 wrong arguments."
@@ -762,7 +794,8 @@ private:
 		if ((nullptr != mask) && (nullptr != renderedWorkingSet))
 		{
 			auto vtColour = renderedWorkingSet->get_colour(mask->get_background_color());
-			FocusFrame::paint(g, component, focusObjectID, Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
+			const std::uint16_t focus = focusFirstInput ? VTCore::find_first_input(renderedWorkingSet, mask->get_id()) : focusObjectID;
+			FocusFrame::paint(g, component, focus, Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
 		}
 	}
 
@@ -965,6 +998,7 @@ private:
 	const std::shared_ptr<isobus::InternalControlFunction> serverControlFunction;
 	ErrorCollector &collector;
 	std::uint16_t focusObjectID = isobus::NULL_OBJECT_ID;
+	bool focusFirstInput = false;
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> renderedWorkingSet; ///< Its colour table gives the masks' background colours
 	const SoftKeyMaskDimensions dimensions; // the VT's defaults
 	File directory;
@@ -992,7 +1026,8 @@ int main(int argc, char *argv[])
 
 	const bool singlePool = (arguments.count("--pool") > 0) && (0 == arguments.count("--all"));
 	const bool collection = (arguments.count("--all") > 0) && (0 == arguments.count("--pool"));
-	const bool validFocus = (0 == arguments.count("--focus")) || (singlePool && arguments["--focus"].isNotEmpty() && arguments["--focus"].containsOnly("0123456789") && (arguments["--focus"].getIntValue() < isobus::NULL_OBJECT_ID));
+	const bool focusFirstInput = (arguments.count("--focus") > 0) && (arguments["--focus"] == "first");
+	const bool validFocus = (0 == arguments.count("--focus")) || focusFirstInput || (singlePool && arguments["--focus"].isNotEmpty() && arguments["--focus"].containsOnly("0123456789") && (arguments["--focus"].getIntValue() < isobus::NULL_OBJECT_ID));
 	if ((0 == arguments.count("--out")) || !(singlePool || collection) || !validFocus)
 	{
 		PoolRenderer::print_usage();
@@ -1018,7 +1053,11 @@ int main(int argc, char *argv[])
 	{
 		const auto serverControlFunction = isobus::CANNetworkManager::CANNetwork.create_internal_control_function(SERVER_NAME, 0);
 		PoolRenderer renderer(errorCollector, serverControlFunction);
-		if (arguments.count("--focus") > 0)
+		if (focusFirstInput)
+		{
+			renderer.set_focus_first_input();
+		}
+		else if (arguments.count("--focus") > 0)
 		{
 			renderer.set_focus(static_cast<std::uint16_t>(arguments["--focus"].getIntValue()));
 		}

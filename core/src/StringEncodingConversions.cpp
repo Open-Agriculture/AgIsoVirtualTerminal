@@ -8,6 +8,7 @@
 //================================================================================================
 #include "StringEncodingConversions.hpp"
 
+#include <algorithm>
 #include <cstdint>
 
 // Tables below courtesy of Tutf8e, used under MIT License
@@ -198,6 +199,58 @@ static void add_character(std::uint16_t character, std::string &output)
 		output.push_back(0x80 | ((character >> 6) & 0x3F));
 		output.push_back(0x80 | (character & 0x3F));
 	}
+}
+
+bool encode_character(SourceEncoding encoding, std::uint32_t codePoint, std::uint8_t &output)
+{
+	auto table = getTable(encoding);
+
+	// 0xFFFF marks the codes an encoding leaves undefined
+	for (std::uint16_t i = 0; (i < 256) && (codePoint < 0xFFFF); i++)
+	{
+		if (table[i] == codePoint)
+		{
+			output = static_cast<std::uint8_t>(i);
+			return true;
+		}
+	}
+	return false;
+}
+
+std::string encode_string(const std::u16string &text, SourceEncoding encoding, bool isWideString, std::size_t length)
+{
+	std::string output = isWideString ? "\xFF\xFE" : "";
+
+	for (const char16_t unit : text)
+	{
+		std::uint8_t byte = 0;
+
+		if (isWideString)
+		{
+			output.push_back(static_cast<char>(unit & 0xFF));
+			output.push_back(static_cast<char>(unit >> 8));
+		}
+		else if (encode_character(encoding, unit, byte))
+		{
+			output.push_back(static_cast<char>(byte));
+		}
+	}
+
+	output.resize(std::min(output.size(), length));
+
+	// The cut can split a surrogate pair, and its first half alone is not a character
+	const std::size_t wholeUnitBytes = output.size() - (output.size() % 2);
+	if (isWideString && (0 != wholeUnitBytes) && (0xD8 == (static_cast<std::uint8_t>(output[wholeUnitBytes - 1]) & 0xFC)))
+	{
+		output.resize(wholeUnitBytes - 2);
+	}
+
+	// A WideString space is 0x20 0x00. An odd last byte is ignored, but counts towards the length.
+	while (output.size() < length)
+	{
+		output.push_back((isWideString && (1 == (output.size() % 2))) ? '\0' : ' ');
+	}
+	return output;
 }
 
 void convert_string_to_utf_8(SourceEncoding encoding, const std::string &input, std::string &output)

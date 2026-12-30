@@ -28,6 +28,14 @@ public:
 		std::uint16_t imageId; ///< The saved image number, 0 when none was saved
 	};
 
+	/// @brief What the operator is told about a working set
+	enum class OperatorNotice
+	{
+		ObjectPoolRejected,
+		ObjectPoolTransferAborted,
+		ConnectionLost
+	};
+
 	virtual ~VTCoreWindow() = default;
 
 	/// @brief Asks for VTCore::update() to run soon
@@ -79,6 +87,11 @@ public:
 	/// @brief Shows the acknowledge button when the active mask is an alarm mask and the setting asks for it
 	virtual void update_ack_button_visibility() = 0;
 
+	/// @brief Opens an input on the shown data mask, as the working set asked with Select Input Object
+	/// @param[in] workingSet The working set that selected the input
+	/// @param[in] objectID The input object
+	virtual void open_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t objectID) = 0;
+
 	/// @brief Plays the alarm clip of the signal, replacing the one that is playing
 	/// @param[in] signal The acoustic signal of the alarm mask now shown, None when no alarm is shown
 	virtual void set_alarm_sound(isobus::AlarmMask::AcousticSignal signal) = 0;
@@ -86,9 +99,34 @@ public:
 	/// @brief Called when a different alarm mask is shown, also one without a sound
 	virtual void on_alarm_shown() = 0;
 
+	/// @brief Returns true while the alarm clip is playing
+	virtual bool is_alarm_sound_playing() const = 0;
+
+	/// @brief Plays the tone of a Control Audio Signal command, replacing the one that is playing
+	/// @param[in] activations How many times the tone is played, 1 to 255
+	/// @param[in] frequencyHz The tone frequency
+	/// @param[in] onTimeMs How long each tone is played, more than 0
+	/// @param[in] offTimeMs The pause after each tone
+	/// @param[in] volumePercent The volume, 0 to 100
+	virtual void play_audio_signal(std::uint8_t activations, std::uint16_t frequencyHz, std::uint16_t onTimeMs, std::uint16_t offTimeMs, std::uint8_t volumePercent) = 0;
+
+	/// @brief Stops the tone that is playing, if any
+	virtual void stop_audio_signal() = 0;
+
+	/// @brief Changes the volume of the tone that is playing
+	/// @param[in] volumePercent The volume, 0 to 100
+	virtual void set_audio_signal_volume(std::uint8_t volumePercent) = 0;
+
 	/// @brief Runs the work later on the thread that owns the core, and drops it if the window or the core is gone by then
 	/// @param[in] work What to run
 	virtual void post(std::function<void()> work) = 0;
+
+	/// @brief Tells the operator that something went wrong with a working set
+	/// @param[in] workingSet The working set it happened to
+	/// @param[in] notice What happened
+	/// @param[in] errorCodes For a rejected pool, the error codes of its End of Object Pool response
+	/// @param[in] faultingObjectID For a rejected pool, the faulty object, or NULL_OBJECT_ID
+	virtual void show_operator_notice(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, OperatorNotice notice, std::uint8_t errorCodes, std::uint16_t faultingObjectID) = 0;
 };
 
 #endif // VT_CORE_WINDOW_HPP

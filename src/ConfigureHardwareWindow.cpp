@@ -14,9 +14,9 @@ ConfigureHardwareWindow::ConfigureHardwareWindow(ServerMainComponent &parentComp
   content(*this, canDrivers)
 {
 	setOpaque(true);
-	setSize(400, 280);
-	content.setSize(400, 280);
-	setContentNonOwned(&content, false);
+	content.setSize(ConfigureHardwareComponent::WIDTH, ConfigureHardwareComponent::HEIGHT);
+	// The window grows by its title bar, so the buttons at the bottom of the content are never cut off
+	setContentNonOwned(&content, true);
 }
 
 void ConfigureHardwareWindow::closeButtonPressed()
