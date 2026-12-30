@@ -2,6 +2,11 @@
 ** @file       BusTrafficNames.cpp
 ** @author     Sujan Dumaru
 ** @copyright  The Open-Agriculture Developers
+**
+** The PGNs, device classes and functions are from the isobus.net export
+** (https://www.isobus.net/isobus/attachments/isoExport_csv.zip), the VT commands
+** from ISO 11783-6 and the process data commands from ISO 11783-10.
+** The names were shortened by hand, so this file can't be generated from them.
 *******************************************************************************/
 #include "BusTrafficNames.hpp"
 
