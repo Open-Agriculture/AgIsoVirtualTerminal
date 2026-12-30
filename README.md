@@ -40,7 +40,7 @@ It runs on Windows, Linux, and macOS, and there is an experimental Android app.
 - **Masks:** data masks, alarm masks, and soft key masks
 - **Keys and buttons:** key objects and buttons, including latching buttons
 - **Inputs:** numbers, Booleans, strings, and lists
-- **Outputs:** numbers, strings, lists, linear bar graphs (without tick marks), arched bar graphs, and meters
+- **Outputs:** numbers, strings, lists, linear bar graphs, arched bar graphs, and meters
 - **Graphics:** rectangles, ellipses, polygons, lines, picture graphics (with and without run-length encoding), and colour maps
 - **Sound:** the alarm mask beeps, and the tones an implement plays with Control Audio Signal
 - **Layout:** containers and object pointers

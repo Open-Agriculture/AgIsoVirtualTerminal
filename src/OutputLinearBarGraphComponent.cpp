@@ -75,6 +75,22 @@ void OutputLinearBarGraphComponent::paint(Graphics &g)
 		g.fillRect(get_band(bounds, horizontal, growsPositive, 0.0f, valuePosition * length));
 	}
 
+	if (get_option(Options::DrawTicks))
+	{
+		// Two short marks with a gap between them, so a tick doesn't hide the value or look like the target line. 6 px clears the border.
+		const int numberOfTicks = get_number_of_ticks();
+		const float thickness = horizontal ? bounds.getHeight() : bounds.getWidth();
+		const float tickLength = jlimit(0.0f, std::max(6.0f, std::round(thickness / 4.0f)), std::floor(thickness / 2.0f) - 1.0f);
+
+		for (int i = 0; i < numberOfTicks; i++)
+		{
+			const float tickPosition = (1 == numberOfTicks) ? 0.5f : static_cast<float>(i) / static_cast<float>(numberOfTicks - 1);
+			auto tick = get_band(bounds, horizontal, growsPositive, std::round(tickPosition * (length - 1.0f)), 1.0f);
+			g.fillRect(horizontal ? tick.removeFromTop(tickLength) : tick.removeFromLeft(tickLength));
+			g.fillRect(horizontal ? tick.removeFromBottom(tickLength) : tick.removeFromRight(tickLength));
+		}
+	}
+
 	if (get_option(Options::DrawTargetLine))
 	{
 		auto vtTargetLineColour = parentWorkingSet->get_colour(get_target_line_colour());
