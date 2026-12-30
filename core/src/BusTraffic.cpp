@@ -15,6 +15,7 @@
 constexpr std::uint8_t ROLE_OF_SENDER_MASK = 0x03; ///< Bits 1 to 2 of byte 3 of a connection abort
 constexpr std::uint8_t ROLE_OF_SENDER_ORIGINATOR = 0x00;
 constexpr std::uint8_t ROLE_OF_SENDER_RECEIVER = 0x01;
+constexpr std::uint8_t FAST_PACKET_FRAME_COUNTER_MASK = 0x1F;
 
 void BusTraffic::set_enabled(bool shouldCount)
 {
@@ -62,18 +63,18 @@ void BusTraffic::add_frame(const isobus::CANMessageFrame &frame, std::uint32_t t
 			handle_connection_management(frame, source, destination, Transfer::ExtendedTransportProtocol, timestamp_ms);
 			break;
 
-		default:
-		{
-			const std::uint32_t command = BusTrafficNames::get_command(parameterGroupNumber, { frame.data, frame.dataLength });
-
-			if (Entry *entry = find_or_create_entry(source, destination, parameterGroupNumber, command, Transfer::None))
+		case isobus::CANLibParameterGroupNumber::GNSSPositionData:
+		case isobus::CANLibParameterGroupNumber::Datum:
+			// Only the first frame of a fast packet has its size
+			if ((2 <= frame.dataLength) && (0 == (frame.data[0] & FAST_PACKET_FRAME_COUNTER_MASK)))
 			{
-				entry->row.messageCount++;
-				entry->row.size = frame.dataLength;
-				entry->row.lastSeenTimestamp_ms = timestamp_ms;
+				count_message(source, destination, parameterGroupNumber, BusTrafficNames::NO_COMMAND, frame.data[1], timestamp_ms);
 			}
-		}
-		break;
+			break;
+
+		default:
+			count_message(source, destination, parameterGroupNumber, BusTrafficNames::get_command(parameterGroupNumber, { frame.data, frame.dataLength }), frame.dataLength, timestamp_ms);
+			break;
 	}
 }
 
@@ -128,6 +129,16 @@ BusTraffic::Entry *BusTraffic::find_or_create_entry(std::uint8_t source, std::ui
 		found = entries.emplace(key, Entry{ row, 0 }).first;
 	}
 	return &found->second;
+}
+
+void BusTraffic::count_message(std::uint8_t source, std::uint8_t destination, std::uint32_t parameterGroupNumber, std::uint32_t command, std::uint32_t size, std::uint32_t timestamp_ms)
+{
+	if (Entry *entry = find_or_create_entry(source, destination, parameterGroupNumber, command, Transfer::None))
+	{
+		entry->row.messageCount++;
+		entry->row.size = size;
+		entry->row.lastSeenTimestamp_ms = timestamp_ms;
+	}
 }
 
 void BusTraffic::handle_connection_management(const isobus::CANMessageFrame &frame, std::uint8_t source, std::uint8_t destination, Transfer transfer, std::uint32_t timestamp_ms)

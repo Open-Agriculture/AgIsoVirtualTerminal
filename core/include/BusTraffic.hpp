@@ -28,7 +28,7 @@ public:
 	/// @brief How a message was sent
 	enum class Transfer
 	{
-		None, ///< In a single frame
+		None, ///< In a single frame, or as an NMEA 2000 fast packet
 		TransportProtocol,
 		ExtendedTransportProtocol
 	};
@@ -93,6 +93,9 @@ private:
 	/// @brief Returns the entry of a row, creating it if needed
 	/// @returns The entry, or nullptr if it is new and there are MAXIMUM_ROWS rows already
 	Entry *find_or_create_entry(std::uint8_t source, std::uint8_t destination, std::uint32_t parameterGroupNumber, std::uint32_t command, Transfer transfer);
+
+	/// @brief Counts a message that was not sent with a transport protocol
+	void count_message(std::uint8_t source, std::uint8_t destination, std::uint32_t parameterGroupNumber, std::uint32_t command, std::uint32_t size, std::uint32_t timestamp_ms);
 
 	/// @brief Handles the opening, a later block or the abort of a transfer
 	void handle_connection_management(const isobus::CANMessageFrame &frame, std::uint8_t source, std::uint8_t destination, Transfer transfer, std::uint32_t timestamp_ms);

@@ -29,6 +29,8 @@ constexpr std::uint32_t TP_DT_80_TO_ALL = 0x1CEBFF80;
 constexpr std::uint32_t ETP_CM_80_TO_26 = 0x1CC82680;
 constexpr std::uint32_t ETP_CM_26_TO_80 = 0x1CC88026;
 constexpr std::uint32_t ETP_DT_80_TO_26 = 0x1CC72680;
+constexpr std::uint32_t GNSS_POSITION_FROM_80 = 0x0DF80580;
+constexpr std::uint32_t DATUM_FROM_80 = 0x19F81480;
 
 class BusTrafficTest : public testing::Test
 {
@@ -127,6 +129,36 @@ TEST_F(BusTrafficTest, AnExtendedTransferHasAFourByteSize)
 	EXPECT_EQ(1u, transfer.messageCount);
 	EXPECT_EQ(70000u, transfer.size);
 	EXPECT_EQ(Transfer::ExtendedTransportProtocol, transfer.transfer);
+}
+
+TEST_F(BusTrafficTest, AFastPacketIsCountedOnceWithItsWholeSize)
+{
+	add(GNSS_POSITION_FROM_80, { 0x43, 0, 0, 0, 0, 0, 0, 0 }, 5);
+	EXPECT_TRUE(traffic.get_rows(0).empty()) << "first frame missed";
+
+	for (std::uint8_t sequence = 0; sequence < 2; sequence++)
+	{
+		for (std::uint8_t frameCounter = 0; frameCounter < 7; frameCounter++)
+		{
+			const auto firstByte = static_cast<std::uint8_t>((sequence << 5) | frameCounter);
+			const std::uint8_t secondByte = (0 == frameCounter) ? 43 : 0xFF;
+			add(GNSS_POSITION_FROM_80, { firstByte, secondByte, 0, 0, 0, 0, 0, 0 }, 10);
+		}
+	}
+	add(DATUM_FROM_80, { 0x20, 20, 0, 0, 0, 0, 0, 0 });
+	add(DATUM_FROM_80, { 0x21, 0, 0, 0, 0, 0, 0, 0 });
+	add(DATUM_FROM_80, { 0x40 });
+
+	EXPECT_EQ(2u, traffic.get_rows(0).size());
+
+	const auto position = row(0x80, 0xFF, 0x1F805);
+	EXPECT_EQ(2u, position.messageCount);
+	EXPECT_EQ(43u, position.size);
+	EXPECT_EQ(10u, position.lastSeenTimestamp_ms);
+
+	const auto datum = row(0x80, 0xFF, 0x1F814);
+	EXPECT_EQ(1u, datum.messageCount);
+	EXPECT_EQ(20u, datum.size);
 }
 
 TEST_F(BusTrafficTest, AnAbortCountsOnTheTransferItEnds)
