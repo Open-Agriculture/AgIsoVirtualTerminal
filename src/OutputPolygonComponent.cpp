@@ -87,17 +87,13 @@ void OutputPolygonComponent::paint(Graphics &g)
 		std::uint16_t lineArt = line_art::SOLID;
 		auto lineColour = Colour::fromFloatRGBA(0.0f, 0.0f, 0.0f, 1.0);
 
-		if (isobus::NULL_OBJECT_ID != get_line_attributes())
-		{
-			auto child = get_object_by_id(get_line_attributes(), parentWorkingSet->get_object_tree());
+		const auto line = std::dynamic_pointer_cast<isobus::LineAttributes>(get_object_by_id(get_line_attributes(), parentWorkingSet->get_object_tree()));
 
-			if ((nullptr != child) && (isobus::VirtualTerminalObjectType::LineAttributes == child->get_object_type()))
-			{
-				auto line = std::static_pointer_cast<isobus::LineAttributes>(child);
-				lineWidth = line->get_width();
-				lineArt = line->get_line_art_bit_pattern();
-				lineColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, line->get_background_color());
-			}
+		if (nullptr != line)
+		{
+			lineWidth = line->get_width();
+			lineArt = line->get_line_art_bit_pattern();
+			lineColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, line->get_background_color());
 		}
 
 		for (std::uint16_t i = 0; i < get_number_of_points() - 1; i++)

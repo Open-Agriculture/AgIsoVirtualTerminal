@@ -49,11 +49,10 @@ OutputEllipseComponent::OutputEllipseComponent(std::shared_ptr<isobus::VirtualTe
 
 void OutputEllipseComponent::paint(Graphics &g)
 {
-	auto child = get_object_by_id(get_line_attributes(), parentWorkingSet->get_object_tree());
+	const auto line = std::dynamic_pointer_cast<isobus::LineAttributes>(get_object_by_id(get_line_attributes(), parentWorkingSet->get_object_tree()));
 
-	if ((nullptr != child) && (isobus::VirtualTerminalObjectType::LineAttributes == child->get_object_type()))
+	if (nullptr != line)
 	{
-		auto line = std::static_pointer_cast<isobus::LineAttributes>(child);
 		const auto lineColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, line->get_background_color());
 		const auto fill = PictureGraphicComponent::get_shape_fill(*this, parentWorkingSet, get_fill_attributes(), lineColour);
 

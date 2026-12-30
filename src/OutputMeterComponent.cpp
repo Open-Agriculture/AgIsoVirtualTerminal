@@ -68,14 +68,11 @@ void OutputMeterComponent::paint(Graphics &g)
 	}
 
 	std::uint32_t needleValue = get_value();
-	if (isobus::NULL_OBJECT_ID != get_variable_reference())
-	{
-		auto varNum = get_object_by_id(get_variable_reference(), parentWorkingSet->get_object_tree());
+	const auto variable = std::dynamic_pointer_cast<isobus::NumberVariable>(get_object_by_id(get_variable_reference(), parentWorkingSet->get_object_tree()));
 
-		if ((nullptr != varNum) && (isobus::VirtualTerminalObjectType::NumberVariable == varNum->get_object_type()))
-		{
-			needleValue = std::static_pointer_cast<isobus::NumberVariable>(varNum)->get_value();
-		}
+	if (nullptr != variable)
+	{
+		needleValue = variable->get_value();
 	}
 
 	float position = 0.0f;

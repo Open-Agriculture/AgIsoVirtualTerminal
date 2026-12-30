@@ -22,12 +22,10 @@ PictureGraphicComponent::PictureGraphicComponent(std::shared_ptr<isobus::Virtual
 std::optional<FillType> PictureGraphicComponent::get_shape_fill(const Component &shape, std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t fillAttributesId, std::optional<Colour> lineColour)
 {
 	std::optional<FillType> retVal;
-	const auto object = workingSet->get_object_by_id(fillAttributesId);
+	const auto fill = std::dynamic_pointer_cast<isobus::FillAttributes>(workingSet->get_object_by_id(fillAttributesId));
 
-	if ((nullptr != object) && (isobus::VirtualTerminalObjectType::FillAttributes == object->get_object_type()))
+	if (nullptr != fill)
 	{
-		const auto fill = std::static_pointer_cast<isobus::FillAttributes>(object);
-
 		switch (fill->get_type())
 		{
 			case isobus::FillAttributes::FillType::FillWithLineColor:

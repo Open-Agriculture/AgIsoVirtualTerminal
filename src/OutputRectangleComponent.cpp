@@ -17,13 +17,11 @@ OutputRectangleComponent::OutputRectangleComponent(std::shared_ptr<isobus::Virtu
 
 void OutputRectangleComponent::paint(Graphics &g)
 {
-	std::shared_ptr<isobus::LineAttributes> line;
 	std::optional<Colour> lineColour;
-	auto lineObject = get_object_by_id(get_line_attributes(), parentWorkingSet->get_object_tree());
+	const auto line = std::dynamic_pointer_cast<isobus::LineAttributes>(get_object_by_id(get_line_attributes(), parentWorkingSet->get_object_tree()));
 
-	if ((nullptr != lineObject) && (isobus::VirtualTerminalObjectType::LineAttributes == lineObject->get_object_type()))
+	if (nullptr != line)
 	{
-		line = std::static_pointer_cast<isobus::LineAttributes>(lineObject);
 		lineColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, line->get_background_color());
 	}
 

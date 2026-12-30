@@ -25,14 +25,11 @@ OutputArchedBarGraphComponent::OutputArchedBarGraphComponent(std::shared_ptr<iso
 
 std::uint16_t OutputArchedBarGraphComponent::get_referenced_value(std::uint16_t variableReference, std::uint16_t fallback) const
 {
-	if (isobus::NULL_OBJECT_ID != variableReference)
-	{
-		auto child = get_object_by_id(variableReference, parentWorkingSet->get_object_tree());
+	const auto variable = std::dynamic_pointer_cast<isobus::NumberVariable>(get_object_by_id(variableReference, parentWorkingSet->get_object_tree()));
 
-		if ((nullptr != child) && (isobus::VirtualTerminalObjectType::NumberVariable == child->get_object_type()))
-		{
-			return static_cast<std::uint16_t>(std::min<std::uint32_t>(std::static_pointer_cast<isobus::NumberVariable>(child)->get_value(), 0xFFFF));
-		}
+	if (nullptr != variable)
+	{
+		return static_cast<std::uint16_t>(std::min<std::uint32_t>(variable->get_value(), 0xFFFF));
 	}
 	return fallback;
 }
