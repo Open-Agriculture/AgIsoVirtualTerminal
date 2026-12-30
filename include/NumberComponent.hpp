@@ -10,6 +10,7 @@
 #define NUMBER_COMPONENT_HPP
 
 #include "TextDrawingComponent.hpp"
+#include "isobus/isobus/isobus_language_command_interface.hpp"
 #include "isobus/isobus/isobus_virtual_terminal_objects.hpp"
 #include "isobus/isobus/isobus_virtual_terminal_server_managed_working_set.hpp"
 
@@ -19,6 +20,10 @@ class NumberComponent : public TextDrawingComponent
 {
 public:
 	NumberComponent(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
+
+	/// @brief Sets the decimal symbol that every number object is drawn with
+	/// @param[in] symbol The VT's decimal symbol setting
+	static void set_decimal_symbol(isobus::LanguageCommandInterface::DecimalSymbols symbol);
 
 	/// @brief Returns the decimal a pool's float scale was written as
 	/// @param[in] scale The object's scale
@@ -36,6 +41,8 @@ protected:
 	void paintNumber(Graphics &g, bool enabled = true);
 
 private:
+	static char decimalSymbol;
+
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(NumberComponent)
 };
 
