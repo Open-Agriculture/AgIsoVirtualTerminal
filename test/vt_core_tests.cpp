@@ -636,6 +636,18 @@ protected:
 		return pump_until([this] { return !window.posted.empty(); });
 	}
 
+	bool send_select_active_working_set(std::uint8_t clientAddress, std::uint8_t targetAddress)
+	{
+		const std::uint64_t name = client_name(targetAddress).get_full_name();
+		Bytes command = { 0x90 };
+
+		for (std::uint32_t i = 0; i < 8; i++)
+		{
+			command.push_back(static_cast<std::uint8_t>(name >> (8 * i)));
+		}
+		return send_over_tp(clientAddress, command);
+	}
+
 	// Returns the error bits of the server's response, or 0xFF when there was none
 	std::uint8_t send_audio_command(std::uint8_t clientAddress, const std::array<std::uint8_t, 8> &command)
 	{
@@ -1127,6 +1139,36 @@ TEST_F(VTCoreBusTests, SwitchingWorkingSetsHidesAndShowsTheMasksOfTheirOwnPools)
 	EXPECT_EQ(second, core.get_active_working_set());
 	EXPECT_EQ(5, first->get_object_by_id(1000)->get_background_color());
 	EXPECT_EQ(7, second->get_object_by_id(1000)->get_background_color());
+}
+
+// The stack runs the macros of the masks when a client asks for the switch
+TEST_F(VTCoreBusTests, SelectActiveWorkingSetRunsTheMaskMacrosOnce)
+{
+	// clang-format off
+	const Bytes tonePool = {
+		// Working Set 0: selectable, active mask 1000
+		0x00, 0x00, 0x00, 0x00, 0x01, 0xE8, 0x03, 0x00, 0x00, 0x00,
+		// Data Mask 1000: On Show and On Hide run macro 10
+		0xE8, 0x03, 0x01, 0x00, 0xFF, 0xFF, 0x00, 0x02, 0x03, 0x0A, 0x04, 0x0A,
+		// Macro 10: plays a tone
+		0x0A, 0x00, 0x1C, 0x08, 0x00, 0xA3, 0x01, 0xB8, 0x0B, 0xE8, 0x03, 0x00, 0x00
+	};
+	// clang-format on
+	core.get_settings().version = isobus::VirtualTerminalBase::VTVersion::Version6;
+	const auto first = connect_client(0x36, tonePool);
+	const auto second = connect_client(0x37);
+	ASSERT_NE(nullptr, first);
+	ASSERT_NE(nullptr, second);
+	ASSERT_EQ(first, core.get_active_working_set());
+	window.calls.clear();
+
+	ASSERT_TRUE(send_select_active_working_set(0x36, 0x37));
+	ASSERT_TRUE(pump_until([&] { return second == core.get_active_working_set(); }));
+	EXPECT_EQ(1U, window.count("play_audio_signal"));
+
+	ASSERT_TRUE(send_select_active_working_set(0x37, 0x36));
+	ASSERT_TRUE(pump_until([&] { return first == core.get_active_working_set(); }));
+	EXPECT_EQ(2U, window.count("play_audio_signal"));
 }
 
 TEST_F(VTCoreBusTests, FirstStatusAfterAMaskChangeIncludesTheNewSoftKeyMask)

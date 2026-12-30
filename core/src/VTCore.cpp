@@ -274,6 +274,14 @@ void VTCore::select_working_set(std::shared_ptr<isobus::VirtualTerminalServerMan
 	}
 }
 
+bool VTCore::activate_requested_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
+{
+	serverRunsMaskMacros = true;
+	const bool activated = VirtualTerminalServer::activate_requested_working_set(workingSet);
+	serverRunsMaskMacros = false;
+	return activated;
+}
+
 void VTCore::show_working_set(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
 {
 	const auto position = std::find(managedWorkingSetList.begin(), managedWorkingSetList.end(), workingSet);
@@ -418,10 +426,13 @@ void VTCore::change_selected_working_set(std::uint8_t index)
 			// While it is still the active working set, so a Change Active Mask in an On ESC macro hides and shows its masks
 			escape_open_input(activeWorkingSet);
 			process_macro(activeWorkingSet->get_working_set_object(), isobus::EventID::OnDeactivate, isobus::VirtualTerminalObjectType::WorkingSet, activeWorkingSet);
-			// Read after the macros, as a Change Active Mask in them has already shown its new mask
-			const auto hiddenMask = activeWorkingSet->get_object_by_id(std::static_pointer_cast<isobus::WorkingSet>(activeWorkingSet->get_working_set_object())->get_active_mask());
-			process_macro(hiddenMask, isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::DataMask, activeWorkingSet);
-			process_macro(hiddenMask, isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::AlarmMask, activeWorkingSet);
+			if (!serverRunsMaskMacros)
+			{
+				// Read after the macros, as a Change Active Mask in them has already shown its new mask
+				const auto hiddenMask = activeWorkingSet->get_object_by_id(std::static_pointer_cast<isobus::WorkingSet>(activeWorkingSet->get_working_set_object())->get_active_mask());
+				process_macro(hiddenMask, isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::DataMask, activeWorkingSet);
+				process_macro(hiddenMask, isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::AlarmMask, activeWorkingSet);
+			}
 		}
 
 		activeWorkingSetMasterAddress = ws->get_control_function()->get_address();
@@ -447,7 +458,7 @@ void VTCore::change_selected_working_set(std::uint8_t index)
 
 		report_status();
 
-		if (!maskChangedByActivate && (workingSetChanged || (previousActiveMask != activeWorkingSetDataMaskObjectID)))
+		if (!serverRunsMaskMacros && !maskChangedByActivate && (workingSetChanged || (previousActiveMask != activeWorkingSetDataMaskObjectID)))
 		{
 			if (!workingSetChanged)
 			{
