@@ -15,17 +15,6 @@
 
 namespace
 {
-	// Colour indices of the VT's standard palette
-	constexpr std::uint8_t BLACK = 0;
-	constexpr std::uint8_t WHITE = 1;
-	constexpr std::uint8_t GREEN = 2;
-	constexpr std::uint8_t SILVER = 7;
-	constexpr std::uint8_t GREY = 8;
-	constexpr std::uint8_t BLUE = 9;
-	constexpr std::uint8_t RED = 12;
-	constexpr std::uint8_t YELLOW = 14;
-	constexpr std::uint8_t NAVY = 15;
-
 	constexpr float TITLE_FONT_HEIGHT = 18.0f;
 	constexpr float TEXT_FONT_HEIGHT = 14.0f;
 	constexpr float SMALL_FONT_HEIGHT = 11.0f;
@@ -422,7 +411,7 @@ bool AuxiliaryAssignmentComponent::LearnedInput::update_lever(const isobus::Virt
 
 void AuxiliaryAssignmentComponent::paint(juce::Graphics &g)
 {
-	g.fillAll(get_vt_colour(WHITE));
+	g.fillAll(findColour(juce::ListBox::backgroundColourId));
 	paint_header(g);
 
 	if (View::Overview == view)
@@ -455,14 +444,14 @@ void AuxiliaryAssignmentComponent::paintOverChildren(juce::Graphics &g)
 	{
 		if (get_is_row_dimmed(row))
 		{
-			g.setColour(get_vt_colour(WHITE).withAlpha(0.6f));
+			g.setColour(findColour(juce::ListBox::backgroundColourId).withAlpha(0.6f));
 			g.fillRect(get_row_bounds(row));
 		}
 	}
 
 	if (0 <= pressedSoftKeySlot)
 	{
-		g.setColour(get_vt_colour(GREY).contrasting());
+		g.setColour(findColour(juce::ListBox::textColourId));
 		g.drawRect(get_soft_key_bounds(pressedSoftKeySlot).expanded(PRESSED_RING_WIDTH), PRESSED_RING_WIDTH);
 	}
 }
@@ -768,7 +757,7 @@ void AuxiliaryAssignmentComponent::paint_header(juce::Graphics &g) const
 		title = "Choose an input";
 	}
 
-	g.setColour(get_vt_colour(NAVY));
+	g.setColour(findColour(juce::ResizableWindow::backgroundColourId));
 	g.fillRect(header);
 
 	if (1 < get_page_count())
@@ -776,7 +765,7 @@ void AuxiliaryAssignmentComponent::paint_header(juce::Graphics &g) const
 		const juce::String pageText = juce::String(page + 1) + "/" + juce::String(get_page_count());
 		const auto font = get_font(TEXT_FONT_HEIGHT);
 		const auto pageArea = area.removeFromRight(juce::GlyphArrangement::getStringWidthInt(font, pageText) + MARGIN);
-		g.setColour(get_vt_colour(WHITE));
+		g.setColour(findColour(juce::Label::textColourId));
 		g.setFont(font);
 		g.drawText(pageText, pageArea, juce::Justification::centredRight, false);
 	}
@@ -785,13 +774,13 @@ void AuxiliaryAssignmentComponent::paint_header(juce::Graphics &g) const
 	{
 		const auto font = get_font(TEXT_FONT_HEIGHT, true);
 		const auto badge = area.removeFromRight(juce::GlyphArrangement::getStringWidthInt(font, "LEARN") + 4 * MARGIN).reduced(MARGIN, 2 * MARGIN - 1);
-		g.setColour(get_vt_colour(YELLOW));
+		g.setColour(findColour(juce::TextEditor::highlightColourId));
 		g.fillRect(badge);
-		g.setColour(get_vt_colour(BLACK));
+		g.setColour(findColour(juce::TextButton::textColourOffId));
 		g.setFont(font);
 		g.drawText("LEARN", badge, juce::Justification::centred, false);
 	}
-	draw_text(g, title, area, get_font(TITLE_FONT_HEIGHT, true), get_vt_colour(WHITE));
+	draw_text(g, title, area, get_font(TITLE_FONT_HEIGHT, true), findColour(juce::Label::textColourId));
 }
 
 void AuxiliaryAssignmentComponent::paint_statistics(juce::Graphics &g) const
@@ -810,12 +799,12 @@ void AuxiliaryAssignmentComponent::paint_statistics(juce::Graphics &g) const
 	{
 		auto tileArea = area.removeFromLeft(tileWidth);
 		area.removeFromLeft(MARGIN);
-		g.setColour(get_vt_colour(NAVY));
+		g.setColour(findColour(juce::ListBox::outlineColourId));
 		g.drawRect(tileArea, 2);
+		g.setColour(findColour(juce::ListBox::textColourId));
 		tileArea.reduce(2 * MARGIN, MARGIN);
 		g.setFont(get_font(NUMBER_FONT_HEIGHT, true));
 		g.drawText(juce::String(tile.first), tileArea.removeFromTop(tileArea.getHeight() * 2 / 3), juce::Justification::centred, false);
-		g.setColour(get_vt_colour(BLACK));
 		g.setFont(get_font(TEXT_FONT_HEIGHT));
 		g.drawText(tile.second, tileArea, juce::Justification::centred, false);
 	}
@@ -828,7 +817,9 @@ void AuxiliaryAssignmentComponent::paint_row(juce::Graphics &g, int row) const
 	const auto *input = get_input_on_row(row);
 	juce::String firstLine;
 	juce::String secondLine;
-	auto firstLineColour = get_vt_colour(BLACK);
+	const auto textColour = findColour(juce::ListBox::textColourId);
+	const auto dimmedTextColour = textColour.withMultipliedAlpha(0.6f);
+	auto firstLineColour = textColour;
 	int textCell = 2;
 
 	if (View::Overview == view)
@@ -859,7 +850,7 @@ void AuxiliaryAssignmentComponent::paint_row(juce::Graphics &g, int row) const
 		const int users = count_functions_using(snapshot, input->workingSet, input->objectID);
 		const auto result = vtServer.check_auxiliary_assignment(selectedFunction.workingSet, selectedFunction.objectID, input->workingSet, input->objectID);
 		firstLine = (Result::Allowed == result) ? juce::String("Can be assigned") : get_result_text(result);
-		firstLineColour = get_vt_colour((Result::Allowed == result) ? GREEN : GREY);
+		firstLineColour = (Result::Allowed == result) ? textColour : dimmedTextColour;
 		secondLine = get_type_text(input->workingSet, input->objectID) + ((0 < users) ? (", drives " + juce::String(users)) : juce::String());
 	}
 	else if (nullptr != function)
@@ -871,33 +862,28 @@ void AuxiliaryAssignmentComponent::paint_row(juce::Graphics &g, int row) const
 		switch (function->state)
 		{
 			case Snapshot::State::Assigned:
-			{
-				firstLineColour = get_vt_colour(GREEN);
-			}
-			break;
-
 			case Snapshot::State::Assigning:
 			{
-				firstLineColour = get_vt_colour(BLUE);
+				firstLineColour = textColour;
 			}
 			break;
 
 			case Snapshot::State::Failed:
 			{
-				firstLineColour = get_vt_colour(RED);
+				firstLineColour = juce::Colours::orange;
 			}
 			break;
 
 			default:
 			{
-				firstLineColour = get_vt_colour(GREY);
+				firstLineColour = dimmedTextColour;
 			}
 			break;
 		}
 
 		if ((View::Assignments == view) && (Selection{ function->workingSet, function->objectID } == selectedFunction))
 		{
-			g.setColour(get_vt_colour(YELLOW));
+			g.setColour(findColour(juce::TextEditor::highlightColourId));
 			g.fillRect(bounds);
 		}
 	}
@@ -908,20 +894,20 @@ void AuxiliaryAssignmentComponent::paint_row(juce::Graphics &g, int row) const
 		{
 			const auto from = get_cell(bounds, 1);
 			const auto to = get_cell(bounds, 2);
-			g.setColour(get_vt_colour(GREY));
+			g.setColour(dimmedTextColour);
 			draw_triangle(g, juce::Rectangle<float>(static_cast<float>(from.getRight() + MARGIN), static_cast<float>(from.getCentreY() - 6), static_cast<float>(ARROW_WIDTH - 2 * MARGIN), 12.0f), 0.0f);
 
 			if (nullptr == function->inputWorkingSet)
 			{
-				g.setColour(get_vt_colour(SILVER));
+				g.setColour(findColour(juce::ListBox::outlineColourId));
 				g.drawRect(to.getUnion(get_cell(bounds, 3)), 1);
 			}
 		}
 
 		auto textArea = bounds.withLeft(get_cell(bounds, textCell).getX()).reduced(MARGIN, MARGIN);
 		draw_text(g, firstLine, textArea.removeFromTop(textArea.getHeight() / 2), get_font(TEXT_FONT_HEIGHT, true), firstLineColour);
-		draw_text(g, secondLine, textArea, get_font(SMALL_FONT_HEIGHT), get_vt_colour(GREY));
-		g.setColour(get_vt_colour(SILVER));
+		draw_text(g, secondLine, textArea, get_font(SMALL_FONT_HEIGHT), dimmedTextColour);
+		g.setColour(findColour(juce::ListBox::outlineColourId));
 		g.drawHorizontalLine(bounds.getBottom(), static_cast<float>(bounds.getX()), static_cast<float>(bounds.getRight()));
 	}
 }
@@ -929,7 +915,7 @@ void AuxiliaryAssignmentComponent::paint_row(juce::Graphics &g, int row) const
 void AuxiliaryAssignmentComponent::paint_footer(juce::Graphics &g) const
 {
 	auto footer = get_footer_row();
-	g.setColour(get_vt_colour(SILVER));
+	g.setColour(findColour(juce::ResizableWindow::backgroundColourId));
 	g.fillRect(get_row_bounds(get_rows_per_page()).withBottom(getHeight()));
 
 	// The pressed control is drawn first
@@ -937,31 +923,26 @@ void AuxiliaryAssignmentComponent::paint_footer(juce::Graphics &g) const
 	{
 		footer.setLeft(get_cell(footer, 2).getX());
 	}
-	draw_text(g, message.isNotEmpty() ? message : get_prompt(), footer.reduced(2 * MARGIN, 0), get_font(TEXT_FONT_HEIGHT, isMessageAnError), get_vt_colour((message.isNotEmpty() && isMessageAnError) ? RED : BLACK));
+	draw_text(g, message.isNotEmpty() ? message : get_prompt(), footer.reduced(2 * MARGIN, 0), get_font(TEXT_FONT_HEIGHT, isMessageAnError), (message.isNotEmpty() && isMessageAnError) ? juce::Colours::orange : findColour(juce::Label::textColourId));
 }
 
 void AuxiliaryAssignmentComponent::paint_soft_keys(juce::Graphics &g) const
 {
 	const auto &dimensions = JuceManagedWorkingSetCache::get_softkey_mask_dimension_info();
 	const auto keys = get_soft_keys();
-	g.setColour(get_vt_colour(GREY));
+	g.setColour(findColour(juce::ResizableWindow::backgroundColourId));
 	g.fillRect(getLocalBounds().removeFromRight(dimensions.total_width()));
 
 	for (std::size_t slot = 0; slot < keys.size(); slot++)
 	{
 		const auto bounds = get_soft_key_bounds(static_cast<int>(slot));
 		const auto &key = keys.at(slot);
-		const auto labelColour = get_vt_colour(key.isEnabled ? BLACK : GREY);
-		auto background = key.isEnabled ? WHITE : SILVER;
-
 		// Lit like the LEARN badge while learn mode is on
-		if ((SoftKey::Learn == key.action) && get_is_learn_mode_wanted())
-		{
-			background = YELLOW;
-		}
-		g.setColour(get_vt_colour(background));
+		const bool isLit = (SoftKey::Learn == key.action) && get_is_learn_mode_wanted();
+		const auto labelColour = findColour(juce::TextButton::textColourOffId).withMultipliedAlpha(key.isEnabled ? 1.0f : 0.5f);
+		g.setColour(findColour(isLit ? juce::TextEditor::highlightColourId : juce::TextButton::buttonColourId));
 		g.fillRect(bounds);
-		g.setColour(get_vt_colour(BLACK));
+		g.setColour(findColour(juce::ComboBox::outlineColourId));
 		g.drawRect(bounds, 1);
 		g.setColour(labelColour);
 
@@ -1309,13 +1290,6 @@ juce::String AuxiliaryAssignmentComponent::get_type_text(const WorkingSetPointer
 	}
 	parts.removeEmptyStrings();
 	return parts.joinIntoString(", ");
-}
-
-juce::Colour AuxiliaryAssignmentComponent::get_vt_colour(std::uint8_t colourIndex)
-{
-	static const isobus::VTColourTable colourTable;
-	const auto colour = colourTable.get_colour(colourIndex);
-	return juce::Colour::fromFloatRGBA(colour.r, colour.g, colour.b, 1.0f);
 }
 
 juce::Font AuxiliaryAssignmentComponent::get_font(float height, bool isBold)

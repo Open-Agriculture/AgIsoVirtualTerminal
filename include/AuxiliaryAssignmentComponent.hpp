@@ -230,7 +230,6 @@ private:
 	static juce::String get_result_text(Result result);
 	static juce::String get_state_text(AuxiliaryControlSnapshot::State state);
 	static juce::String get_type_text(const WorkingSetPointer &workingSet, std::uint16_t objectID);
-	static juce::Colour get_vt_colour(std::uint8_t colourIndex);
 	static juce::Font get_font(float height, bool isBold = false);
 
 	isobus::VirtualTerminalServer &vtServer;
