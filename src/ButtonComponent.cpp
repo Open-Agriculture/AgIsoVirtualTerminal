@@ -40,24 +40,16 @@ ButtonComponent::ButtonComponent(std::shared_ptr<isobus::VirtualTerminalServerMa
 
 void ButtonComponent::paint(Graphics &g)
 {
-	auto vtColour = parentWorkingSet->get_colour(backgroundColor);
+	const auto background = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, backgroundColor);
 
-	if (true == get_option(Options::TransparentBackground))
-	{
-		g.fillAll(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 0.0f));
-	}
-	else
-	{
-		g.fillAll(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
-	}
+	g.fillAll(get_option(Options::TransparentBackground) ? background.withAlpha(0.0f) : background);
 }
 
 void ButtonComponent::paintOverChildren(Graphics &g)
 {
 	if (false == get_option(Options::NoBorder) && false == get_option(Options::SuppressBorder))
 	{
-		auto vtColour = parentWorkingSet->get_colour(get_border_colour());
-		const auto borderColour = Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f);
+		const auto borderColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, get_border_colour());
 		g.setColour(borderColour);
 		g.drawRect(0, 0, get_width(), get_height(), 4);
 

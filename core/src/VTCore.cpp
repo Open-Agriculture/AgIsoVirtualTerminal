@@ -978,11 +978,11 @@ std::uint16_t VTCore::find_first_child_input(const std::shared_ptr<isobus::Virtu
 std::uint32_t VTCore::get_output_list_index(const isobus::OutputList &list, const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
 {
 	std::uint32_t selectedIndex = list.get_value();
-	auto variable = workingSet->get_object_by_id(list.get_variable_reference());
+	const auto variable = std::dynamic_pointer_cast<isobus::NumberVariable>(workingSet->get_object_by_id(list.get_variable_reference()));
 
-	if ((nullptr != variable) && (isobus::VirtualTerminalObjectType::NumberVariable == variable->get_object_type()))
+	if (nullptr != variable)
 	{
-		selectedIndex = std::static_pointer_cast<isobus::NumberVariable>(variable)->get_value();
+		selectedIndex = variable->get_value();
 	}
 	return selectedIndex;
 }
