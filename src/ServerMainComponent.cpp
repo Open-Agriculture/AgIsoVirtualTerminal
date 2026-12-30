@@ -495,7 +495,7 @@ void ServerMainComponent::paint(juce::Graphics &g)
 		statusText = canAdapterConnected ? TRANS("CAN Connected") : TRANS("CAN Disconnected");
 	}
 	g.setColour(statusColour);
-	g.fillEllipse(statusArea.removeFromLeft(statusArea.getHeight()).reduced(7).toFloat());
+	g.fillEllipse(statusArea.removeFromLeft(24).withSizeKeepingCentre(10, 10).toFloat());
 	g.setColour(getLookAndFeel().findColour(juce::Label::textColourId));
 	g.setFont(14.0f);
 	g.drawText(statusText, statusArea, juce::Justification::centredLeft);

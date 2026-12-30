@@ -17,10 +17,23 @@ class TouchLookAndFeel : public LookAndFeel_V4
 public:
 	TouchLookAndFeel() = default;
 
-	/// @brief Returns the height of the menu bar. Everything else about the menu bar is derived
-	/// from this by JUCE, so the font and the item widths grow along with it.
+	/// @brief Returns the height of the menu bar
 	/// @returns Twice the standard menu bar height
 	int getDefaultMenuBarHeight() override;
+
+	/// @brief Returns the font of the menu bar, which JUCE would enlarge along with the bar
+	/// @param[in] menuBar The menu bar
+	/// @param[in] itemIndex The index of the menu
+	/// @param[in] itemText The name of the menu
+	/// @returns The font of a standard menu bar, or a smaller one if the names would not fit
+	Font getMenuBarFont(MenuBarComponent &menuBar, int itemIndex, const String &itemText) override;
+
+	/// @brief Returns the width of a menu's name in the menu bar
+	/// @param[in] menuBar The menu bar
+	/// @param[in] itemIndex The index of the menu
+	/// @param[in] itemText The name of the menu
+	/// @returns The width in a standard menu bar, or less if the names would not fit
+	int getMenuBarItemWidth(MenuBarComponent &menuBar, int itemIndex, const String &itemText) override;
 
 	/// @brief Returns the size of one item of an opened menu. A taller menu bar which opens
 	/// desktop sized menu items would only solve half of the problem.
@@ -35,10 +48,26 @@ public:
 	                               int &idealWidth,
 	                               int &idealHeight) override;
 
-	/// @brief The factor by which the menu bar and its menus are enlarged
+	/// @brief The factor by which the menu bar and the items of its menus are made taller
 	static constexpr int TOUCH_SCALE = 2;
 
 private:
+	/// @brief Returns the font of a standard height menu bar
+	/// @param[in] menuBar The menu bar
+	/// @returns The font
+	Font get_standard_menu_bar_font(MenuBarComponent &menuBar);
+
+	/// @brief Returns the width of a menu's name in a standard height menu bar
+	/// @param[in] menuBar The menu bar
+	/// @param[in] itemText The name of the menu
+	/// @returns The width, including the space around the name
+	float get_standard_item_width(MenuBarComponent &menuBar, const String &itemText);
+
+	/// @brief Returns how much the names have to shrink to fit in the menu bar
+	/// @param[in] menuBar The menu bar
+	/// @returns The scale, 1 if they fit
+	float get_fitting_scale(MenuBarComponent &menuBar);
+
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(TouchLookAndFeel)
 };
 
