@@ -188,7 +188,7 @@ void SoftKeyMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 			auto activeDataOrAlarmMask = parentWorkingSet->get_object_by_id(workingSetObject->get_active_mask());
 			std::shared_ptr<isobus::VTObject> softkeyMask;
 
-			if (isobus::VirtualTerminalObjectType::AlarmMask == activeDataOrAlarmMask->get_object_type())
+			if ((nullptr != activeDataOrAlarmMask) && (isobus::VirtualTerminalObjectType::AlarmMask == activeDataOrAlarmMask->get_object_type()))
 			{
 				auto child = activeDataOrAlarmMask->get_object_by_id(std::static_pointer_cast<isobus::AlarmMask>(activeDataOrAlarmMask)->get_soft_key_mask(), parentWorkingSet->get_object_tree());
 
@@ -197,7 +197,7 @@ void SoftKeyMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 					softkeyMask = child;
 				}
 			}
-			else if (isobus::VirtualTerminalObjectType::DataMask == activeDataOrAlarmMask->get_object_type())
+			else if ((nullptr != activeDataOrAlarmMask) && (isobus::VirtualTerminalObjectType::DataMask == activeDataOrAlarmMask->get_object_type()))
 			{
 				auto child = activeDataOrAlarmMask->get_object_by_id(std::static_pointer_cast<isobus::DataMask>(activeDataOrAlarmMask)->get_soft_key_mask(), parentWorkingSet->get_object_tree());
 
@@ -225,8 +225,8 @@ void SoftKeyMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 				                                             clickedObject->get_id(),
 				                                             activeDataOrAlarmMask->get_id(),
 				                                             keyCode,
-				                                             ownerServer.get_active_working_set()->get_control_function());
-				ownerServer.set_button_held(ownerServer.get_active_working_set(),
+				                                             parentWorkingSet->get_control_function());
+				ownerServer.set_button_held(parentWorkingSet,
 				                            clickedObject->get_id(),
 				                            activeDataOrAlarmMask->get_id(),
 				                            keyCode,

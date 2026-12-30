@@ -410,9 +410,15 @@ void VTCore::change_selected_working_set(std::uint8_t index)
 			escape_open_input(activeWorkingSet);
 			process_macro(activeWorkingSet->get_working_set_object(), isobus::EventID::OnDeactivate, isobus::VirtualTerminalObjectType::WorkingSet, activeWorkingSet);
 			// Read after the macros, as a Change Active Mask in them has already shown its new mask
-			const auto hiddenMask = activeWorkingSet->get_object_by_id(std::static_pointer_cast<isobus::WorkingSet>(activeWorkingSet->get_working_set_object())->get_active_mask());
-			process_macro(hiddenMask, isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::DataMask, activeWorkingSet);
-			process_macro(hiddenMask, isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::AlarmMask, activeWorkingSet);
+			const auto hiddenWorkingSetObject = std::static_pointer_cast<isobus::WorkingSet>(activeWorkingSet->get_working_set_object());
+
+			// Load Version clears the pool, and it stays empty if the stored one can't be parsed
+			if (nullptr != hiddenWorkingSetObject)
+			{
+				const auto hiddenMask = activeWorkingSet->get_object_by_id(hiddenWorkingSetObject->get_active_mask());
+				process_macro(hiddenMask, isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::DataMask, activeWorkingSet);
+				process_macro(hiddenMask, isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::AlarmMask, activeWorkingSet);
+			}
 		}
 
 		activeWorkingSetMasterAddress = ws->get_control_function()->get_address();
@@ -533,9 +539,15 @@ void VTCore::send_alarm_ack_command(KeyActivationCode activationCode)
 	{
 		if (activeWorkingSetMasterAddress == ws->get_control_function()->get_address())
 		{
-			alarmAckKeyMaskId = std::static_pointer_cast<isobus::WorkingSet>(ws->get_working_set_object())->get_active_mask();
-			alarmAckKeyWs = ws->get_control_function();
-			send_soft_key_activation_message(activationCode, isobus::NULL_OBJECT_ID, alarmAckKeyMaskId, 0, alarmAckKeyWs);
+			const auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(ws->get_working_set_object());
+
+			// Load Version clears the pool until the stored one is parsed. A press that isn't sent must not leave a release behind
+			if (nullptr != workingSetObject)
+			{
+				alarmAckKeyMaskId = workingSetObject->get_active_mask();
+				alarmAckKeyWs = ws->get_control_function();
+				send_soft_key_activation_message(activationCode, isobus::NULL_OBJECT_ID, alarmAckKeyMaskId, 0, alarmAckKeyWs);
+			}
 			return;
 		}
 	}
