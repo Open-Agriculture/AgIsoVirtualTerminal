@@ -236,7 +236,7 @@ private:
 	AuxiliaryControlSnapshot snapshot;
 	std::vector<std::shared_ptr<juce::Component>> designators;
 	std::vector<std::pair<juce::Rectangle<int>, juce::Colour>> designatorBackgrounds;
-	std::map<std::pair<isobus::VirtualTerminalServerManagedWorkingSet *, std::uint16_t>, LearnedInput> learnedInputs;
+	std::map<std::pair<WorkingSetPointer, std::uint16_t>, LearnedInput> learnedInputs; ///< Owns the working sets, so a new one never gets the address of an old one
 	Selection selectedFunction;
 	Selection selectedInput;
 	juce::String message;

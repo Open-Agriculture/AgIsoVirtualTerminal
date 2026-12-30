@@ -314,7 +314,7 @@ void AuxiliaryAssignmentComponent::on_assignment_event(const isobus::VirtualTerm
 
 void AuxiliaryAssignmentComponent::on_input_status(const isobus::VirtualTerminalServer::AuxiliaryInputStatus &status)
 {
-	auto &learned = learnedInputs[std::make_pair(status.inputWorkingSet.get(), status.inputObjectID)];
+	auto &learned = learnedInputs[std::make_pair(status.inputWorkingSet, status.inputObjectID)];
 	const bool isPress = learned.update(status, get_input_function_type(status.inputWorkingSet, status.inputObjectID));
 
 	// Units repeat the status while a control is held, only the press picks it
