@@ -266,7 +266,14 @@ void ScreenComponent::on_ack_button_state_change()
 
 void ScreenComponent::on_aux_button_click()
 {
-	core.show_auxiliary_page();
+	if (core.get_is_auxiliary_page_shown())
+	{
+		core.close_auxiliary_page();
+	}
+	else
+	{
+		core.show_auxiliary_page();
+	}
 
 	if (core.get_is_auxiliary_page_shown())
 	{

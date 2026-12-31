@@ -280,6 +280,20 @@ void VTCore::show_working_set(const std::shared_ptr<isobus::VirtualTerminalServe
 	change_selected_working_set(static_cast<std::uint8_t>(std::distance(managedWorkingSetList.begin(), position)));
 }
 
+void VTCore::show_first_working_set()
+{
+	for (std::size_t i = 0; (nullptr == activeWorkingSet) && (!auxiliaryPageShown) && (i < managedWorkingSetList.size()); i++)
+	{
+		const auto &nextWorkingSet = managedWorkingSetList.at(i);
+
+		if ((isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined == nextWorkingSet->get_object_pool_processing_state()) &&
+		    (0 == rejectedWorkingSets.count(nextWorkingSet)))
+		{
+			change_selected_working_set(static_cast<std::uint8_t>(i));
+		}
+	}
+}
+
 void VTCore::object_pool_deleted(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
 {
 	stop_presenting_working_set(workingSet);
@@ -1141,6 +1155,21 @@ void VTCore::show_auxiliary_page()
 	}
 }
 
+void VTCore::close_auxiliary_page()
+{
+	if (auxiliaryPageShown)
+	{
+		const auto previous = std::find(managedWorkingSetList.begin(), managedWorkingSetList.end(), lastDataMaskWorkingSet);
+		auxiliaryPageShown = false;
+
+		if ((managedWorkingSetList.end() != previous) && (0 == rejectedWorkingSets.count(*previous)))
+		{
+			show_working_set(*previous);
+		}
+		show_first_working_set();
+	}
+}
+
 bool VTCore::get_is_auxiliary_page_shown() const
 {
 	return auxiliaryPageShown;
@@ -1264,16 +1293,7 @@ void VTCore::stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminal
 	// The stack already cleared activeWorkingSet if this one was active
 	show_highest_priority_alarm();
 
-	for (std::size_t i = 0; (nullptr == activeWorkingSet) && (!auxiliaryPageShown) && (i < managedWorkingSetList.size()); i++)
-	{
-		const auto &nextWorkingSet = managedWorkingSetList.at(i);
-
-		if ((isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined == nextWorkingSet->get_object_pool_processing_state()) &&
-		    (0 == rejectedWorkingSets.count(nextWorkingSet)))
-		{
-			change_selected_working_set(static_cast<std::uint8_t>(i));
-		}
-	}
+	show_first_working_set();
 	window.update_drawn_working_sets(managedWorkingSetList);
 	window.update_ack_button_visibility();
 	update_alarm_sound();

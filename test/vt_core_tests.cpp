@@ -1073,6 +1073,35 @@ TEST_F(VTCoreBusTests, TheAuxiliaryPageStaysUntilTheOperatorSelectsAWorkingSet)
 	EXPECT_EQ(core.get_working_sets().front(), core.get_active_working_set());
 }
 
+TEST_F(VTCoreBusTests, ClosingTheAuxiliaryPageShowsThePreviousWorkingSet)
+{
+	const auto first = connect_client(0x3C);
+	const auto second = connect_client(0x3D);
+	ASSERT_NE(nullptr, first);
+	ASSERT_NE(nullptr, second);
+	core.change_selected_working_set(1);
+	const auto previous = core.get_active_working_set();
+	ASSERT_EQ(core.get_working_sets().at(1), previous);
+
+	core.show_auxiliary_page();
+	core.close_auxiliary_page();
+	EXPECT_FALSE(core.get_is_auxiliary_page_shown());
+	EXPECT_EQ(previous, core.get_active_working_set());
+}
+
+TEST_F(VTCoreBusTests, TheAuxiliaryPageClosesWithoutASelectableWorkingSet)
+{
+	Bytes unselectablePool = TEST_POOL;
+	unselectablePool.at(4) = 0x00;
+	ASSERT_NE(nullptr, connect_client(0x3C, unselectablePool));
+
+	core.show_auxiliary_page();
+	ASSERT_TRUE(core.get_is_auxiliary_page_shown());
+	core.close_auxiliary_page();
+	EXPECT_FALSE(core.get_is_auxiliary_page_shown());
+	EXPECT_EQ(nullptr, core.get_active_working_set());
+}
+
 TEST_F(VTCoreBusTests, AnAlarmTakesTheScreenFromTheAuxiliaryPage)
 {
 	const auto workingSet = connect_client(0x3C);

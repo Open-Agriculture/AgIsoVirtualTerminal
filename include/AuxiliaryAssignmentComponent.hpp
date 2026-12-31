@@ -9,6 +9,7 @@
 #ifndef AUXILIARY_ASSIGNMENT_COMPONENT_HPP
 #define AUXILIARY_ASSIGNMENT_COMPONENT_HPP
 
+#include "AuxiliaryPressDetector.hpp"
 #include "SoftKeyMaskComponent.hpp"
 #include "isobus/isobus/isobus_virtual_terminal_server.hpp"
 
@@ -123,6 +124,7 @@ public:
 
 private:
 	using WorkingSetPointer = AuxiliaryControlSnapshot::WorkingSetPointer;
+	using Selection = AuxiliaryControlSnapshot::Input; ///< A function or an input the operator picked
 	using Result = isobus::VirtualTerminalServer::AuxiliaryAssignmentResult;
 
 	enum class View : std::uint8_t
@@ -144,39 +146,6 @@ private:
 		Learn
 	};
 
-	/// @brief A function or an input the operator picked
-	struct Selection
-	{
-		bool is_set() const;
-		bool operator==(const Selection &other) const;
-
-		WorkingSetPointer workingSet;
-		std::uint16_t objectID = isobus::NULL_OBJECT_ID;
-	};
-
-	/// @brief What learn mode has seen of an input
-	struct LearnedInput
-	{
-		/// @brief Takes the input's latest status
-		/// @param[in] status The status
-		/// @param[in] type The function type of the input
-		/// @returns True if the operator just pressed or moved the control
-		bool update(const isobus::VirtualTerminalServer::AuxiliaryInputStatus &status, isobus::AuxiliaryFunctionType2::FunctionType type);
-
-		/// @brief Returns if an analogue lever was just moved
-		/// @param[in] status The status
-		/// @param[in] hasSecondAxis True if value 2 is a second analogue axis
-		/// @returns True if the lever moved far enough
-		bool update_lever(const isobus::VirtualTerminalServer::AuxiliaryInputStatus &status, bool hasSecondAxis);
-
-		std::uint16_t lastValue1 = 0;
-		std::uint16_t lastValue2 = 0;
-		std::uint16_t restValue1 = 0; ///< Analogue value 1 where the lever rests
-		std::uint16_t restValue2 = 0; ///< Analogue value 2 where the lever rests
-		bool hasValues = false;
-		bool wasPressed = false;
-	};
-
 	/// @brief A soft key of the current view
 	struct Key
 	{
@@ -185,7 +154,6 @@ private:
 	};
 
 	static constexpr int HEADER_HEIGHT = 32;
-	static constexpr int FOOTER_HEIGHT = 48;
 	static constexpr int MARGIN = 4;
 	static constexpr int STATISTICS_HEIGHT = 72;
 	static constexpr int PRESSED_RING_WIDTH = 3;
@@ -236,12 +204,13 @@ private:
 	AuxiliaryControlSnapshot snapshot;
 	std::vector<std::shared_ptr<juce::Component>> designators;
 	std::vector<std::pair<juce::Rectangle<int>, juce::Colour>> designatorBackgrounds;
-	std::map<std::pair<WorkingSetPointer, std::uint16_t>, LearnedInput> learnedInputs; ///< Owns the working sets, so a new one never gets the address of an old one
+	std::map<std::pair<WorkingSetPointer, std::uint16_t>, AuxiliaryPressDetector> learnedInputs; ///< Owns the working sets, so a new one never gets the address of an old one
 	Selection selectedFunction;
 	Selection selectedInput;
 	juce::String message;
 	View view = View::Overview;
 	int page = 0;
+	int assignmentsPage = 0; ///< The page to go back to from the inputs
 	int pressedSoftKeySlot = -1;
 	bool isShown = false;
 	bool isLearnModeSwitchedOn = true; ///< The operator can turn it off to try the controls
