@@ -165,12 +165,21 @@ Image PictureGraphicComponent::get_image_for_width(float drawnWidth)
 				factor *= 2;
 			}
 
+			// The height of a very flat picture is rounded up to one pixel, so with the factor of the width it would grow
+			// to many times the bitmap.
+			int heightFactor = 1;
+
+			while ((heightFactor < factor) && ((height * heightFactor) < reconstructedImage.getHeight()))
+			{
+				heightFactor *= 2;
+			}
+
 			// Smoothing reads only the four nearest pixels, so one big step down skips pixels and loses thin lines. Going up
 			// to a power of two times the final size first makes every step down an exact half, which uses every pixel.
 			scaledImage = reconstructedImage;
 			for (; factor > 0; factor /= 2)
 			{
-				scaledImage = scaledImage.rescaled(width * factor, height * factor);
+				scaledImage = scaledImage.rescaled(width * factor, height * juce::jmin(factor, heightFactor));
 			}
 			ImageCache::addImageToCache(scaledImage, cacheKey);
 		}
