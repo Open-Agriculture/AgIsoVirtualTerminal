@@ -67,7 +67,7 @@ AgISOVirtualTerminalApplication::MainWindow::MainWindow(juce::String name,
 #endif
 
 	jassert(!canDrivers.empty()); // You need some kind of CAN interface to run this program!
-	isobus::CANHardwareInterface::set_number_of_can_channels(1);
+	isobus::CANHardwareInterface::set_number_of_can_channels(2); // The second one is for the AUX-O converter
 
 	auto &config = isobus::CANNetworkManager::CANNetwork.get_configuration();
 	config.set_max_number_transport_protocol_sessions(256);
