@@ -791,10 +791,9 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 						if (clickedBool->get_enabled())
 						{
 							ownerServer.focus_touched_object(parentWorkingSet, clickedObject, false);
+							const auto variable = std::dynamic_pointer_cast<isobus::NumberVariable>(clickedBool->get_object_by_id(clickedBool->get_variable_reference(), parentWorkingSet->get_object_tree()));
 							ownerServer.process_macro(clickedBool, isobus::EventID::OnEntryOfAValue, isobus::VirtualTerminalObjectType::InputBoolean, parentWorkingSet);
 							ownerServer.process_macro(clickedBool, isobus::EventID::OnEntryOfANewValue, isobus::VirtualTerminalObjectType::InputBoolean, parentWorkingSet);
-
-							const auto variable = std::dynamic_pointer_cast<isobus::NumberVariable>(clickedBool->get_object_by_id(clickedBool->get_variable_reference(), parentWorkingSet->get_object_tree()));
 
 							if (nullptr != variable)
 							{
@@ -934,8 +933,6 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 							inputNumberListener.set_last_value(static_cast<std::uint32_t>(std::llround(clamped)));
 						}
 
-						ownerServer.process_macro(clickedNumber, isobus::EventID::OnEntryOfAValue, isobus::VirtualTerminalObjectType::InputNumber, workingSet);
-
 						if (isobus::NULL_OBJECT_ID != clickedNumber->get_variable_reference())
 						{
 							auto child = clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), workingSet->get_object_tree());
@@ -945,6 +942,8 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 								numberVariable = std::static_pointer_cast<isobus::NumberVariable>(child);
 							}
 						}
+
+						ownerServer.process_macro(clickedNumber, isobus::EventID::OnEntryOfAValue, isobus::VirtualTerminalObjectType::InputNumber, workingSet);
 
 						if (nullptr != numberVariable)
 						{
