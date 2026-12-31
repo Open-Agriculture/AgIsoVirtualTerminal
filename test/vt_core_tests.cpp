@@ -366,6 +366,13 @@ TEST_F(VTCoreTests, ReportsTheVersionInItsSettings)
 	EXPECT_EQ(isobus::VirtualTerminalBase::VTVersion::Version6, core.get_version());
 }
 
+TEST_F(VTCoreTests, ListsTheExtendedInputAttributesAsSupported)
+{
+	const auto supportedObjects = core.get_supported_objects();
+
+	EXPECT_EQ(1, std::count(supportedObjects.begin(), supportedObjects.end(), static_cast<std::uint8_t>(isobus::VirtualTerminalObjectType::ExtendedInputAttributes)));
+}
+
 TEST_F(VTCoreTests, ListsTheSpecialControlsObjectAsSupportedFromVersion6On)
 {
 	constexpr auto SPECIAL_CONTROLS = static_cast<std::uint8_t>(isobus::VirtualTerminalObjectType::WorkingSetSpecialControls);
