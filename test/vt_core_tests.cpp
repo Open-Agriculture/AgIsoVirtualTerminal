@@ -635,6 +635,19 @@ protected:
 		send(clientAddress, command);
 	}
 
+	// Returns as soon as the server cleared the pool, while the stored one is still being parsed
+	bool start_pool_reload(std::uint8_t clientAddress, const WorkingSetPtr &workingSet)
+	{
+		// A small pool can be parsed before the update() that starts the parsing returns, and then the reload is never seen
+		bool isReloading = false;
+		for (int attempt = 0; (!isReloading) && (attempt < 5); attempt++)
+		{
+			send_load_version(clientAddress);
+			isReloading = pump_until([&workingSet] { return nullptr == workingSet->get_working_set_object(); });
+		}
+		return isReloading;
+	}
+
 	// Returns once the deferred display change is queued in the window
 	bool change_active_mask(std::uint8_t clientAddress, std::uint16_t mask)
 	{
@@ -1096,6 +1109,48 @@ TEST_F(VTCoreBusTests, SwitchingWorkingSetsHidesAndShowsTheMasksOfTheirOwnPools)
 	EXPECT_EQ(second, core.get_active_working_set());
 	EXPECT_EQ(5, first->get_object_by_id(1000)->get_background_color());
 	EXPECT_EQ(7, second->get_object_by_id(1000)->get_background_color());
+}
+
+TEST_F(VTCoreBusTests, AnotherWorkingSetCanBeSelectedWhileTheActiveOneReloads)
+{
+	// clang-format off
+	const Bytes shownPool = {
+		// Working Set 0: selectable, active mask 1000
+		0x00, 0x00, 0x00, 0x00, 0x01, 0xE8, 0x03, 0x00, 0x00, 0x00,
+		// Data Mask 1000: On Show runs macro 21
+		0xE8, 0x03, 0x01, 0x00, 0xFF, 0xFF, 0x00, 0x01, 0x03, 0x15,
+		// Macro 21: background colour of Data Mask 1000 to 7
+		0x15, 0x00, 0x1C, 0x08, 0x00, 0xA7, 0xE8, 0x03, 0x07, 0xFF, 0xFF, 0xFF, 0xFF
+	};
+	// clang-format on
+	const auto first = connect_client(0x63);
+	const auto second = connect_client(0x64, shownPool);
+	ASSERT_NE(nullptr, first);
+	ASSERT_NE(nullptr, second);
+	ASSERT_EQ(first, core.get_active_working_set());
+	const auto index = std::find(window.drawnWorkingSets.begin(), window.drawnWorkingSets.end(), second) - window.drawnWorkingSets.begin();
+	ASSERT_TRUE(start_pool_reload(0x63, first));
+
+	core.change_selected_working_set(static_cast<std::uint8_t>(index));
+
+	EXPECT_EQ(second, core.get_active_working_set());
+	EXPECT_EQ(7, second->get_object_by_id(1000)->get_background_color());
+
+	ASSERT_TRUE(pump_until([&first] { return nullptr != first->get_working_set_object(); }));
+	EXPECT_EQ(second, core.get_active_working_set());
+}
+
+TEST_F(VTCoreBusTests, TheAckKeySendsNothingWhileTheActiveWorkingSetReloads)
+{
+	const auto workingSet = connect_client(0x65);
+	ASSERT_NE(nullptr, workingSet);
+	ASSERT_EQ(workingSet, core.get_active_working_set());
+	ASSERT_TRUE(start_pool_reload(0x65, workingSet));
+
+	core.send_alarm_ack_command(isobus::VirtualTerminalBase::KeyActivationCode::ButtonPressedOrLatched);
+	core.send_alarm_ack_command(isobus::VirtualTerminalBase::KeyActivationCode::ButtonUnlatchedOrReleased);
+
+	EXPECT_TRUE(read_all_from_server(0x00).empty());
 }
 
 TEST_F(VTCoreBusTests, FirstStatusAfterAMaskChangeIncludesTheNewSoftKeyMask)

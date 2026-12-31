@@ -700,11 +700,11 @@ void DataMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 						                                           clickedObject->get_id(),
 						                                           activeMask->get_id(),
 						                                           keyCode,
-						                                           ownerServer.get_active_working_set()->get_control_function());
+						                                           parentWorkingSet->get_control_function());
 
 						if (false == latchable)
 						{
-							ownerServer.set_button_held(ownerServer.get_active_working_set(), clickedObject->get_id(), activeMask->get_id(), keyCode, VTCore::HeldKind::Button);
+							ownerServer.set_button_held(parentWorkingSet, clickedObject->get_id(), activeMask->get_id(), keyCode, VTCore::HeldKind::Button);
 							show_button_pressed(*this, pressedButtonID, true);
 						}
 					}
@@ -791,10 +791,9 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 						if (clickedBool->get_enabled())
 						{
 							ownerServer.focus_touched_object(parentWorkingSet, clickedObject, false);
+							const auto variable = std::dynamic_pointer_cast<isobus::NumberVariable>(clickedBool->get_object_by_id(clickedBool->get_variable_reference(), parentWorkingSet->get_object_tree()));
 							ownerServer.process_macro(clickedBool, isobus::EventID::OnEntryOfAValue, isobus::VirtualTerminalObjectType::InputBoolean, parentWorkingSet);
 							ownerServer.process_macro(clickedBool, isobus::EventID::OnEntryOfANewValue, isobus::VirtualTerminalObjectType::InputBoolean, parentWorkingSet);
-
-							const auto variable = std::dynamic_pointer_cast<isobus::NumberVariable>(clickedBool->get_object_by_id(clickedBool->get_variable_reference(), parentWorkingSet->get_object_tree()));
 
 							if (nullptr != variable)
 							{
@@ -922,7 +921,7 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 				auto resultCallback = [this, clickedNumber, workingSet = parentWorkingSet](int result) {
 					const bool closedByVT = !end_open_input();
 
-					std::uint16_t varNumID = 0xFFFF;
+					std::shared_ptr<isobus::NumberVariable> numberVariable;
 					if ((1 == result) && !closedByVT)
 					{
 						// Skipped if nothing was typed, or the keypad's rounding to the object's decimals would be written back
@@ -934,25 +933,25 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 							inputNumberListener.set_last_value(static_cast<std::uint32_t>(std::llround(clamped)));
 						}
 
-						ownerServer.process_macro(clickedNumber, isobus::EventID::OnEntryOfAValue, isobus::VirtualTerminalObjectType::InputNumber, workingSet);
-
 						if (isobus::NULL_OBJECT_ID != clickedNumber->get_variable_reference())
 						{
 							auto child = clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), workingSet->get_object_tree());
 
 							if ((nullptr != child) && (isobus::VirtualTerminalObjectType::NumberVariable == child->get_object_type()))
 							{
-								varNumID = child->get_id();
+								numberVariable = std::static_pointer_cast<isobus::NumberVariable>(child);
 							}
 						}
 
-						if (isobus::NULL_OBJECT_ID != varNumID)
+						ownerServer.process_macro(clickedNumber, isobus::EventID::OnEntryOfAValue, isobus::VirtualTerminalObjectType::InputNumber, workingSet);
+
+						if (nullptr != numberVariable)
 						{
-							if (std::static_pointer_cast<isobus::NumberVariable>(clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), workingSet->get_object_tree()))->get_value() != inputNumberListener.get_last_value())
+							if (numberVariable->get_value() != inputNumberListener.get_last_value())
 							{
 								ownerServer.process_macro(clickedNumber, isobus::EventID::OnEntryOfANewValue, isobus::VirtualTerminalObjectType::InputNumber, workingSet);
 							}
-							std::static_pointer_cast<isobus::NumberVariable>(clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), workingSet->get_object_tree()))->set_value(inputNumberListener.get_last_value());
+							numberVariable->set_value(inputNumberListener.get_last_value());
 						}
 						else
 						{
@@ -973,10 +972,10 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 					repaint();
 					if ((1 == result) && !closedByVT)
 					{
-						if (0xFFFF != varNumID)
+						if (nullptr != numberVariable)
 						{
-							ownerServer.send_change_numeric_value_message(varNumID, std::static_pointer_cast<isobus::NumberVariable>(clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), workingSet->get_object_tree()))->get_value(), ownerServer.get_client_control_function_for_working_set(workingSet));
-							ownerServer.process_macro(clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), workingSet->get_object_tree()), isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::NumberVariable, workingSet);
+							ownerServer.send_change_numeric_value_message(numberVariable->get_id(), numberVariable->get_value(), ownerServer.get_client_control_function_for_working_set(workingSet));
+							ownerServer.process_macro(numberVariable, isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::NumberVariable, workingSet);
 						}
 						else
 						{
