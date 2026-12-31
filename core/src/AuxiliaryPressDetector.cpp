@@ -25,6 +25,7 @@ bool AuxiliaryPressDetector::update(const Status &status, FunctionType type, std
 		case FunctionType::QuadratureBooleanNonLatching:
 		{
 			isPress = update_count(status, status.value2, lastValue2);
+			direction = isPress ? get_switch_direction(type, status.value1) : direction;
 		}
 		break;
 
@@ -69,6 +70,7 @@ bool AuxiliaryPressDetector::update(const Status &status, FunctionType type, std
 		default:
 		{
 			isPress = status.isActivated && (!wasActivated);
+			direction = Direction::None;
 		}
 		break;
 	}
@@ -77,6 +79,11 @@ bool AuxiliaryPressDetector::update(const Status &status, FunctionType type, std
 	lastValue2 = status.value2;
 	hasValues = true;
 	return isPress;
+}
+
+AuxiliaryPressDetector::Direction AuxiliaryPressDetector::get_direction() const
+{
+	return direction;
 }
 
 void AuxiliaryPressDetector::Axis::start(std::uint16_t value)
@@ -118,6 +125,11 @@ bool AuxiliaryPressDetector::update_encoder(const Status &status, std::uint32_t 
 	const bool isTurned = update_count(status, status.value1, lastValue1);
 	const bool isPress = isTurned && (isAtRest || (REST_TIME_MS <= (timestamp_ms - lastMovement_ms)));
 
+	if (isPress)
+	{
+		// The count rolls over, so the shorter way around tells the direction
+		direction = (0 < static_cast<std::int16_t>(status.value1 - lastValue1)) ? Direction::Forward : Direction::Backward;
+	}
 	if ((!hasValues) || isTurned)
 	{
 		isAtRest = !hasValues;
@@ -132,11 +144,12 @@ bool AuxiliaryPressDetector::update_spring_lever(const Status &status, int restP
 
 	if (is_analogue_value(status.value1) && ((!hasSecondAxis) || is_analogue_value(status.value2)))
 	{
-		const int firstDistance = std::abs(get_position(status.value1) - restPosition);
-		const int secondDistance = hasSecondAxis ? std::abs(get_position(status.value2) - restPosition) : 0;
-		const int distance = std::max(firstDistance, secondDistance);
+		const int firstDistance = get_position(status.value1) - restPosition;
+		const int secondDistance = hasSecondAxis ? (get_position(status.value2) - restPosition) : 0;
+		const int distance = std::max(std::abs(firstDistance), std::abs(secondDistance));
 
 		isPress = status.isActivated && isAtRest && (SPRING_PUSH_DISTANCE <= distance);
+		direction = isPress ? get_lever_direction(firstDistance, secondDistance) : direction;
 		isAtRest = (SPRING_REST_DISTANCE >= distance) || (isAtRest && (!isPress));
 	}
 	return isPress;
@@ -173,9 +186,50 @@ bool AuxiliaryPressDetector::update_lever(const Status &status, bool hasSecondAx
 			lastMovement_ms = timestamp_ms;
 		}
 		isPress = status.isActivated && isAtRest && (firstAxis.is_pushed(status.value1) || secondAxis.is_pushed(value2));
+		direction = isPress ? get_lever_direction(get_position(status.value1) - firstAxis.restPosition, get_position(value2) - secondAxis.restPosition) : direction;
 		isAtRest = isAtRest && (!isPress);
 	}
 	return isPress;
+}
+
+AuxiliaryPressDetector::Direction AuxiliaryPressDetector::get_lever_direction(int firstDistance, int secondDistance)
+{
+	// Table J.5: the first axis is forward and backward, the second one right and left
+	auto retVal = (0 < firstDistance) ? Direction::Forward : Direction::Backward;
+
+	if (std::abs(secondDistance) > std::abs(firstDistance))
+	{
+		retVal = (0 < secondDistance) ? Direction::Right : Direction::Left;
+	}
+	return retVal;
+}
+
+AuxiliaryPressDetector::Direction AuxiliaryPressDetector::get_switch_direction(FunctionType type, std::uint16_t value)
+{
+	// Two bits per way, pressed and held
+	auto retVal = Direction::None;
+
+	if ((FunctionType::BooleanLatchingOnOff == type) || (FunctionType::BooleanNonLatchingIncreaseValue == type))
+	{
+		// Only one way
+	}
+	else if (0 != (value & 0x03))
+	{
+		retVal = Direction::Forward;
+	}
+	else if (0 != (value & 0x0C))
+	{
+		retVal = Direction::Backward;
+	}
+	else if (0 != (value & 0x30))
+	{
+		retVal = Direction::Right;
+	}
+	else if (0 != (value & 0xC0))
+	{
+		retVal = Direction::Left;
+	}
+	return retVal;
 }
 
 bool AuxiliaryPressDetector::is_analogue_value(std::uint16_t value)

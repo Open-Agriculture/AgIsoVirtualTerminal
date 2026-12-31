@@ -13,6 +13,7 @@
 class AuxiliaryPressDetectorTests : public testing::Test
 {
 protected:
+	using Direction = AuxiliaryPressDetector::Direction;
 	using FunctionType = AuxiliaryPressDetector::FunctionType;
 
 	bool send(FunctionType type, std::uint16_t value1, std::uint16_t value2 = 0xFFFF, std::uint32_t elapsed_ms = 50)
@@ -125,6 +126,48 @@ TEST_F(AuxiliaryPressDetectorTests, TurningAnEncoderIsOnePressUntilItRests)
 	EXPECT_EQ(1, count_presses(type, { 5, 6, 7, 8, 7 }));
 	hold(type, 7);
 	EXPECT_EQ(1, count_presses(type, { 8, 9 }));
+}
+
+TEST_F(AuxiliaryPressDetectorTests, ALeverTellsWhichWayItWasMoved)
+{
+	const auto type = FunctionType::QuadratureAnalougeReturnTo50Percent;
+
+	EXPECT_FALSE(send(type, CENTRE, CENTRE));
+	EXPECT_TRUE(send(type, FULL, CENTRE));
+	EXPECT_EQ(Direction::Forward, detector.get_direction());
+	EXPECT_FALSE(send(type, CENTRE, CENTRE));
+	EXPECT_EQ(Direction::Forward, detector.get_direction());
+	EXPECT_TRUE(send(type, 0, CENTRE));
+	EXPECT_EQ(Direction::Backward, detector.get_direction());
+	EXPECT_FALSE(send(type, CENTRE, CENTRE));
+	EXPECT_TRUE(send(type, CENTRE, FULL));
+	EXPECT_EQ(Direction::Right, detector.get_direction());
+	EXPECT_FALSE(send(type, CENTRE, CENTRE));
+	EXPECT_TRUE(send(type, CENTRE, 0));
+	EXPECT_EQ(Direction::Left, detector.get_direction());
+}
+
+TEST_F(AuxiliaryPressDetectorTests, ASwitchTellsWhichWayItWasPressed)
+{
+	const auto type = FunctionType::DualBooleanBothNonLatching;
+
+	EXPECT_FALSE(send(type, 0, 0));
+	EXPECT_TRUE(send(type, 1, 1));
+	EXPECT_EQ(Direction::Forward, detector.get_direction());
+	EXPECT_FALSE(send(type, 0, 1));
+	EXPECT_TRUE(send(type, 4, 2));
+	EXPECT_EQ(Direction::Backward, detector.get_direction());
+}
+
+TEST_F(AuxiliaryPressDetectorTests, AnEncoderTellsItsDirectionAcrossTheRollover)
+{
+	const auto type = FunctionType::BidirectionalEncoder;
+
+	EXPECT_EQ(1, count_presses(type, { 0xFFFF, 0 }));
+	EXPECT_EQ(Direction::Forward, detector.get_direction());
+	hold(type, 0);
+	EXPECT_EQ(1, count_presses(type, { 0xFFFF }));
+	EXPECT_EQ(Direction::Backward, detector.get_direction());
 }
 
 TEST_F(AuxiliaryPressDetectorTests, TheFirstStatusOfADeflectedLeverIsNotAPress)

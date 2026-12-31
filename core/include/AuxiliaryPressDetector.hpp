@@ -21,12 +21,26 @@ public:
 	using Status = isobus::VirtualTerminalServer::AuxiliaryInputStatus;
 	using FunctionType = isobus::AuxiliaryFunctionType2::FunctionType;
 
+	/// @brief Which way a control was pressed or moved
+	enum class Direction : std::uint8_t
+	{
+		None, ///< The control has only one way
+		Forward, ///< Also up, or an encoder that counts up
+		Backward, ///< Also down, or an encoder that counts down
+		Right,
+		Left
+	};
+
 	/// @brief Takes the input's latest status
 	/// @param[in] status The status
 	/// @param[in] type The function type of the input
 	/// @param[in] timestamp_ms When the status arrived
 	/// @returns True if the operator just pressed or moved the control
 	bool update(const Status &status, FunctionType type, std::uint32_t timestamp_ms);
+
+	/// @brief Returns which way the last press went
+	/// @returns The direction
+	Direction get_direction() const;
 
 	static constexpr std::uint32_t REST_TIME_MS = 1000; ///< A control that did not move for this long is at rest
 
@@ -57,6 +71,8 @@ private:
 	bool update_spring_lever(const Status &status, int restPosition, bool hasSecondAxis);
 	bool update_lever(const Status &status, bool hasSecondAxis, std::uint32_t timestamp_ms);
 
+	static Direction get_lever_direction(int firstDistance, int secondDistance);
+	static Direction get_switch_direction(FunctionType type, std::uint16_t value);
 	static bool is_analogue_value(std::uint16_t value);
 	static int get_position(std::uint16_t value);
 
@@ -65,6 +81,7 @@ private:
 	std::uint32_t lastMovement_ms = 0;
 	std::uint16_t lastValue1 = 0;
 	std::uint16_t lastValue2 = 0;
+	Direction direction = Direction::None;
 	bool hasValues = false;
 	bool hasLeverPosition = false;
 	bool isAtRest = false;

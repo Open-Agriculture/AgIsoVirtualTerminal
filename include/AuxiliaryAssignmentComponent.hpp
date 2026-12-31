@@ -131,16 +131,17 @@ private:
 	{
 		Overview, ///< Counts of the inputs and functions
 		Assignments, ///< Every function and its input
-		Inputs ///< The inputs to choose from for one function
+		Inputs ///< The window that assigns an input to one function
 	};
 
 	enum class SoftKey : std::uint8_t
 	{
 		Assign,
+		Confirm,
+		Cancel,
 		Back,
 		PreviousPage,
 		NextPage,
-		ChooseInput,
 		Unassign,
 		ClearSelection,
 		Learn
@@ -157,6 +158,10 @@ private:
 	static constexpr int MARGIN = 4;
 	static constexpr int STATISTICS_HEIGHT = 72;
 	static constexpr int PRESSED_RING_WIDTH = 3;
+	static constexpr int DIRECTION_WIDTH = 28;
+	static constexpr int WINDOW_MARGIN = 12;
+	static constexpr int WINDOW_BUTTON_COUNT = 2; ///< OK and ESC are in the window, the other keys beside it
+	static constexpr int WINDOW_BUTTON_WIDTH = 64;
 
 	void change_view(View newView);
 	void rebuild();
@@ -168,15 +173,19 @@ private:
 	void press_row(int row);
 	void assign(const Selection &function, const Selection &input);
 	void show_message(const juce::String &text, bool isError);
-	void select_input(const Selection &input);
+	void open_window(const Selection &function);
+	void select_input(const Selection &input, AuxiliaryPressDetector::Direction direction);
+	void show_page_of_selected_input();
 
 	void paint_header(juce::Graphics &g) const;
 	void paint_statistics(juce::Graphics &g) const;
 	void paint_row(juce::Graphics &g, int row) const;
+	void paint_direction(juce::Graphics &g, juce::Rectangle<int> area) const;
 	void paint_footer(juce::Graphics &g) const;
 	void paint_soft_keys(juce::Graphics &g) const;
 
 	std::vector<Key> get_soft_keys() const;
+	juce::Rectangle<int> get_mask_area() const;
 	juce::Rectangle<int> get_soft_key_bounds(int slot) const;
 	int get_soft_key_slot_at(juce::Point<int> position) const;
 	juce::Rectangle<int> get_row_bounds(int row) const;
@@ -189,6 +198,8 @@ private:
 	int get_page_count() const;
 	bool get_is_row_dimmed(int row) const;
 	bool get_is_learn_mode_wanted() const;
+	bool get_can_confirm() const;
+	bool get_is_input_replaced() const;
 	const AuxiliaryControlSnapshot::Function *get_selected_function() const;
 	const AuxiliaryControlSnapshot::Function *get_function_on_row(int row) const;
 	const AuxiliaryControlSnapshot::Input *get_input_on_row(int row) const;
@@ -207,7 +218,9 @@ private:
 	std::map<std::pair<WorkingSetPointer, std::uint16_t>, AuxiliaryPressDetector> learnedInputs; ///< Owns the working sets, so a new one never gets the address of an old one
 	Selection selectedFunction;
 	Selection selectedInput;
+	AuxiliaryPressDetector::Direction selectedDirection = AuxiliaryPressDetector::Direction::None; ///< Which way the selected input was moved
 	juce::String message;
+	juce::Image windowBackground; ///< The assignments behind the window
 	View view = View::Overview;
 	int page = 0;
 	int assignmentsPage = 0; ///< The page to go back to from the inputs

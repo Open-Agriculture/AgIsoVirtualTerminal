@@ -242,6 +242,7 @@ void AuxiliaryAssignmentComponent::set_snapshot(const AuxiliaryControlSnapshot &
 		{
 			view = View::Assignments;
 			page = assignmentsPage;
+			windowBackground = {};
 		}
 		rebuild();
 		update_learn_mode();
@@ -303,13 +304,14 @@ void AuxiliaryAssignmentComponent::on_input_status(const isobus::VirtualTerminal
 	{
 		const Selection input{ status.inputWorkingSet, status.inputObjectID };
 
-		if (nullptr != selectedFunction.workingSet)
+		// The same press again confirms
+		if ((input == selectedInput) && (learned.get_direction() == selectedDirection) && get_can_confirm())
 		{
-			assign(selectedFunction, input);
+			assign(selectedFunction, selectedInput);
 		}
 		else
 		{
-			select_input(input);
+			select_input(input, learned.get_direction());
 		}
 	}
 }
@@ -317,6 +319,17 @@ void AuxiliaryAssignmentComponent::on_input_status(const isobus::VirtualTerminal
 void AuxiliaryAssignmentComponent::paint(juce::Graphics &g)
 {
 	g.fillAll(findColour(juce::ListBox::backgroundColourId));
+
+	if (View::Inputs == view)
+	{
+		const auto window = get_mask_area();
+		g.drawImageAt(windowBackground, 0, 0);
+		g.fillAll(findColour(juce::ListBox::backgroundColourId).withAlpha(0.6f));
+		g.setColour(findColour(juce::ListBox::backgroundColourId));
+		g.fillRect(window);
+		g.setColour(findColour(juce::ListBox::textColourId));
+		g.drawRect(window.expanded(2), 2);
+	}
 	paint_header(g);
 
 	if (View::Overview == view)
@@ -406,14 +419,16 @@ void AuxiliaryAssignmentComponent::mouseUp(const juce::MouseEvent &event)
 
 void AuxiliaryAssignmentComponent::change_view(View newView)
 {
-	if (View::Overview == newView)
-	{
-		selectedFunction = {};
-		selectedInput = {};
-	}
 	if (View::Inputs == newView)
 	{
 		assignmentsPage = page;
+		windowBackground = createComponentSnapshot(get_mask_area());
+	}
+	else
+	{
+		selectedFunction = {};
+		selectedInput = {};
+		windowBackground = {};
 	}
 	page = ((View::Inputs == view) && (View::Assignments == newView)) ? assignmentsPage : 0;
 	view = newView;
@@ -518,14 +533,12 @@ void AuxiliaryAssignmentComponent::add_row_designators(int row)
 	}
 	else if (const auto *function = get_function_on_row(row))
 	{
+		const bool isInputSelected = (View::Inputs == view) && (nullptr != selectedInput.workingSet);
+		const Selection input = isInputSelected ? selectedInput : Selection{ function->inputWorkingSet, function->inputObjectID };
 		add_working_set_designator(function->workingSet, get_cell(bounds, 0));
 		add_auxiliary_designator(function->workingSet, function->objectID, get_cell(bounds, 1));
-
-		if (View::Assignments == view)
-		{
-			add_working_set_designator(function->inputWorkingSet, get_cell(bounds, 2));
-			add_auxiliary_designator(function->inputWorkingSet, function->inputObjectID, get_cell(bounds, 3));
-		}
+		add_working_set_designator(input.workingSet, get_cell(bounds, 2));
+		add_auxiliary_designator(input.workingSet, input.objectID, get_cell(bounds, 3));
 	}
 }
 
@@ -546,7 +559,7 @@ void AuxiliaryAssignmentComponent::press_soft_key(SoftKey action)
 
 		case SoftKey::Back:
 		{
-			change_view((View::Inputs == view) ? View::Assignments : View::Overview);
+			change_view(View::Overview);
 		}
 		break;
 
@@ -558,17 +571,22 @@ void AuxiliaryAssignmentComponent::press_soft_key(SoftKey action)
 		}
 		break;
 
-		case SoftKey::ChooseInput:
+		case SoftKey::Confirm:
 		{
-			selectedInput = {};
-			change_view(View::Inputs);
+			assign(selectedFunction, selectedInput);
+		}
+		break;
+
+		case SoftKey::Cancel:
+		{
+			change_view(View::Assignments);
 		}
 		break;
 
 		case SoftKey::Unassign:
 		{
 			const auto result = vtServer.unassign_auxiliary_function(selectedFunction.workingSet, selectedFunction.objectID);
-			selectedFunction = {};
+			change_view(View::Assignments);
 			show_message((Result::Allowed == result) ? TRANS("Removing the assignment") : get_result_text(result), Result::Allowed != result);
 		}
 		break;
@@ -585,7 +603,6 @@ void AuxiliaryAssignmentComponent::press_soft_key(SoftKey action)
 		case SoftKey::ClearSelection:
 		default:
 		{
-			selectedFunction = {};
 			selectedInput = {};
 			show_message({}, false);
 		}
@@ -597,20 +614,17 @@ void AuxiliaryAssignmentComponent::press_row(int row)
 {
 	if (const auto *input = get_input_on_row(row))
 	{
-		assign(selectedFunction, { input->workingSet, input->objectID });
+		select_input(*input, AuxiliaryPressDetector::Direction::None);
 	}
 	else if (const auto *function = get_function_on_row(row))
 	{
-		const Selection pressed{ function->workingSet, function->objectID };
-
-		if (nullptr != selectedInput.workingSet)
+		if (Snapshot::State::WaitingForImplement == function->state)
 		{
-			assign(pressed, selectedInput);
+			show_message(get_result_text(Result::NoPreferredAssignment), true);
 		}
 		else
 		{
-			selectedFunction = (pressed == selectedFunction) ? Selection{} : pressed;
-			show_message({}, false);
+			open_window({ function->workingSet, function->objectID });
 		}
 	}
 }
@@ -621,18 +635,12 @@ void AuxiliaryAssignmentComponent::assign(const Selection &function, const Selec
 
 	if (Result::Allowed == result)
 	{
-		selectedFunction = {};
-		selectedInput = {};
-
-		if (View::Inputs == view)
-		{
-			change_view(View::Assignments);
-		}
+		change_view(View::Assignments);
 		show_message(TRANS("Assigning"), false);
 	}
 	else
 	{
-		// The selection stays, so another control can be tried
+		// The window stays, so another control can be tried
 		show_message(get_result_text(result), true);
 	}
 }
@@ -644,16 +652,40 @@ void AuxiliaryAssignmentComponent::show_message(const juce::String &text, bool i
 	rebuild();
 }
 
-void AuxiliaryAssignmentComponent::select_input(const Selection &input)
+void AuxiliaryAssignmentComponent::open_window(const Selection &function)
+{
+	change_view(View::Inputs);
+	selectedFunction = function;
+	show_page_of_selected_input();
+	rebuild();
+}
+
+void AuxiliaryAssignmentComponent::select_input(const Selection &input, AuxiliaryPressDetector::Direction direction)
 {
 	selectedInput = input;
+	selectedDirection = direction;
 	message.clear();
+
+	if (View::Inputs == view)
+	{
+		show_page_of_selected_input();
+	}
 	rebuild();
+}
+
+void AuxiliaryAssignmentComponent::show_page_of_selected_input()
+{
+	const auto position = std::find(snapshot.inputs.begin(), snapshot.inputs.end(), selectedInput);
+
+	if (snapshot.inputs.end() != position)
+	{
+		page = static_cast<int>(std::distance(snapshot.inputs.begin(), position)) / get_rows_per_page();
+	}
 }
 
 void AuxiliaryAssignmentComponent::paint_header(juce::Graphics &g) const
 {
-	const juce::Rectangle<int> header(0, 0, getWidth() - JuceManagedWorkingSetCache::get_softkey_mask_dimension_info().total_width(), HEADER_HEIGHT);
+	const auto header = get_mask_area().removeFromTop(HEADER_HEIGHT);
 	auto area = header.reduced(2 * MARGIN, 0);
 	juce::String title = TRANS("Auxiliary control");
 
@@ -663,7 +695,7 @@ void AuxiliaryAssignmentComponent::paint_header(juce::Graphics &g) const
 	}
 	else if (View::Inputs == view)
 	{
-		title = TRANS("Choose an input");
+		title = TRANS("Assign an input");
 	}
 
 	g.setColour(findColour(juce::ResizableWindow::backgroundColourId));
@@ -761,15 +793,23 @@ void AuxiliaryAssignmentComponent::paint_row(juce::Graphics &g, int row) const
 	{
 		const int users = count_functions_using(snapshot, input->workingSet, input->objectID);
 		const auto result = vtServer.check_auxiliary_assignment(selectedFunction.workingSet, selectedFunction.objectID, input->workingSet, input->objectID);
-		firstLine = get_result_text(result);
+		const auto *selected = get_selected_function();
+		const bool isAssigned = (nullptr != selected) && uses_input(*selected, input->workingSet, input->objectID);
+		firstLine = isAssigned ? get_state_text(selected->state) : get_result_text(result);
 		firstLineColour = (Result::Allowed == result) ? textColour : dimmedTextColour;
 		secondLine = get_type_text(input->workingSet, input->objectID) + ((0 < users) ? (", " + TRANS("drives {count}").replace("{count}", juce::String(users))) : juce::String());
+
+		if (*input == selectedInput)
+		{
+			g.setColour(findColour(juce::TextEditor::highlightColourId));
+			g.fillRect(bounds);
+		}
 	}
 	else if (nullptr != function)
 	{
 		firstLine = get_state_text(function->state);
-		secondLine = get_type_text(function->workingSet, function->objectID);
-		textCell = (View::Assignments == view) ? 4 : 2;
+		secondLine = get_is_input_replaced() ? TRANS("Replaces the assigned input") : get_type_text(function->workingSet, function->objectID);
+		textCell = 4;
 
 		switch (function->state)
 		{
@@ -793,30 +833,36 @@ void AuxiliaryAssignmentComponent::paint_row(juce::Graphics &g, int row) const
 			break;
 		}
 
-		if ((View::Assignments == view) && (Selection{ function->workingSet, function->objectID } == selectedFunction))
+		if ((View::Inputs == view) && (nullptr != selectedInput.workingSet))
 		{
-			g.setColour(findColour(juce::TextEditor::highlightColourId));
-			g.fillRect(bounds);
+			const auto result = vtServer.check_auxiliary_assignment(selectedFunction.workingSet, selectedFunction.objectID, selectedInput.workingSet, selectedInput.objectID);
+			firstLine = get_result_text(result);
+			firstLineColour = (Result::Allowed == result) ? textColour : juce::Colours::orange;
 		}
 	}
 
 	if (firstLine.isNotEmpty())
 	{
-		if ((View::Assignments == view) && (nullptr != function))
+		auto textArea = bounds.withLeft(get_cell(bounds, textCell).getX()).reduced(MARGIN, MARGIN);
+
+		if (nullptr != function)
 		{
 			const auto from = get_cell(bounds, 1);
 			const auto to = get_cell(bounds, 2);
 			g.setColour(dimmedTextColour);
 			draw_triangle(g, juce::Rectangle<float>(static_cast<float>(from.getRight() + MARGIN), static_cast<float>(from.getCentreY() - 6), static_cast<float>(ARROW_WIDTH - 2 * MARGIN), 12.0f), 0.0f);
 
-			if (nullptr == function->inputWorkingSet)
+			if ((View::Inputs == view) && (nullptr != selectedInput.workingSet))
+			{
+				paint_direction(g, textArea.removeFromRight(DIRECTION_WIDTH));
+			}
+			else if (nullptr == function->inputWorkingSet)
 			{
 				g.setColour(findColour(juce::ListBox::outlineColourId));
 				g.drawRect(to.getUnion(get_cell(bounds, 3)), 1);
 			}
 		}
 
-		auto textArea = bounds.withLeft(get_cell(bounds, textCell).getX()).reduced(MARGIN, MARGIN);
 		draw_text(g, firstLine, textArea.removeFromTop(textArea.getHeight() / 2), get_font(TEXT_FONT_HEIGHT, true), firstLineColour);
 		draw_text(g, secondLine, textArea, get_font(SMALL_FONT_HEIGHT), dimmedTextColour);
 		g.setColour(findColour(juce::ListBox::outlineColourId));
@@ -824,18 +870,49 @@ void AuxiliaryAssignmentComponent::paint_row(juce::Graphics &g, int row) const
 	}
 }
 
+void AuxiliaryAssignmentComponent::paint_direction(juce::Graphics &g, juce::Rectangle<int> area) const
+{
+	using Direction = AuxiliaryPressDetector::Direction;
+
+	if (Direction::None != selectedDirection)
+	{
+		float rotation = 0.0f;
+
+		if (Direction::Forward == selectedDirection)
+		{
+			rotation = -juce::MathConstants<float>::halfPi;
+		}
+		else if (Direction::Backward == selectedDirection)
+		{
+			rotation = juce::MathConstants<float>::halfPi;
+		}
+		else if (Direction::Left == selectedDirection)
+		{
+			rotation = juce::MathConstants<float>::pi;
+		}
+		g.setColour(findColour(juce::ListBox::textColourId));
+		draw_triangle(g, area.toFloat().withSizeKeepingCentre(DIRECTION_WIDTH * 0.7f, DIRECTION_WIDTH * 0.7f), rotation);
+	}
+}
+
 void AuxiliaryAssignmentComponent::paint_footer(juce::Graphics &g) const
 {
 	auto footer = get_footer_row();
 	g.setColour(findColour(juce::ResizableWindow::backgroundColourId));
-	g.fillRect(get_row_bounds(get_rows_per_page()).withBottom(getHeight()));
+	g.fillRect(get_row_bounds(get_rows_per_page()).withBottom(get_mask_area().getBottom()));
 
 	// The pressed control is drawn first
 	if ((View::Assignments == view) && (nullptr != selectedInput.workingSet) && message.isEmpty())
 	{
 		footer.setLeft(get_cell(footer, 2).getX());
 	}
-	draw_text(g, message.isNotEmpty() ? message : get_prompt(), footer.reduced(2 * MARGIN, 0), get_font(TEXT_FONT_HEIGHT, isMessageAnError), (message.isNotEmpty() && isMessageAnError) ? juce::Colours::orange : findColour(juce::Label::textColourId));
+	else if (View::Inputs == view)
+	{
+		footer.setRight(get_soft_key_bounds(0).getX());
+	}
+	g.setColour((message.isNotEmpty() && isMessageAnError) ? juce::Colours::orange : findColour(juce::Label::textColourId));
+	g.setFont(get_font(TEXT_FONT_HEIGHT, message.isNotEmpty() && isMessageAnError));
+	g.drawFittedText(message.isNotEmpty() ? message : get_prompt(), footer.reduced(2 * MARGIN, 0), juce::Justification::centredLeft, 2, 0.7f);
 }
 
 void AuxiliaryAssignmentComponent::paint_soft_keys(juce::Graphics &g) const
@@ -865,7 +942,7 @@ void AuxiliaryAssignmentComponent::paint_soft_keys(juce::Graphics &g) const
 		}
 		else
 		{
-			const juce::String labels[] = { TRANS("Assign"), TRANS("Back"), {}, {}, TRANS("Inputs"), TRANS("Unassign"), TRANS("Clear"), TRANS("Learn") };
+			const juce::String labels[] = { TRANS("Assign"), TRANS("OK"), "ESC", TRANS("Back"), {}, {}, TRANS("Unassign"), TRANS("Clear"), TRANS("Learn") };
 			g.setFont(get_font(std::min(TEXT_FONT_HEIGHT, bounds.getHeight() * 0.3f), true));
 			g.drawFittedText(labels[static_cast<std::size_t>(key.action)], bounds.reduced(2), juce::Justification::centred, 2, 0.6f);
 		}
@@ -875,7 +952,6 @@ void AuxiliaryAssignmentComponent::paint_soft_keys(juce::Graphics &g) const
 std::vector<AuxiliaryAssignmentComponent::Key> AuxiliaryAssignmentComponent::get_soft_keys() const
 {
 	std::vector<Key> keys;
-	const auto *function = get_selected_function();
 
 	if (View::Overview == view)
 	{
@@ -887,29 +963,50 @@ std::vector<AuxiliaryAssignmentComponent::Key> AuxiliaryAssignmentComponent::get
 			keys.push_back({ SoftKey::NextPage, page + 1 < get_page_count() });
 		}
 	}
+	else if (View::Inputs == view)
+	{
+		const auto *function = get_selected_function();
+		keys.push_back({ SoftKey::Confirm, get_can_confirm() });
+		keys.push_back({ SoftKey::Cancel, true });
+		keys.push_back({ SoftKey::Unassign, (nullptr != function) && (nullptr != function->inputWorkingSet) });
+		keys.push_back({ SoftKey::PreviousPage, 0 < page });
+		keys.push_back({ SoftKey::NextPage, page + 1 < get_page_count() });
+		keys.push_back({ SoftKey::Learn, snapshot.isPrimaryVT });
+	}
 	else
 	{
 		keys.push_back({ SoftKey::Back, true });
 		keys.push_back({ SoftKey::PreviousPage, 0 < page });
 		keys.push_back({ SoftKey::NextPage, page + 1 < get_page_count() });
 		keys.push_back({ SoftKey::Learn, snapshot.isPrimaryVT });
-
-		if (View::Assignments == view)
-		{
-			keys.push_back({ SoftKey::ChooseInput, (nullptr != function) && (Snapshot::State::WaitingForImplement != function->state) });
-			keys.push_back({ SoftKey::Unassign, (nullptr != function) && (nullptr != function->inputWorkingSet) });
-			keys.push_back({ SoftKey::ClearSelection, (nullptr != selectedFunction.workingSet) || (nullptr != selectedInput.workingSet) });
-		}
+		keys.push_back({ SoftKey::ClearSelection, nullptr != selectedInput.workingSet });
 	}
 
 	// A VT with fewer soft keys keeps the first ones
 	const auto &dimensions = JuceManagedWorkingSetCache::get_softkey_mask_dimension_info();
-	keys.resize(std::min(keys.size(), static_cast<std::size_t>(std::max(dimensions.key_count(), 0))));
+	keys.resize(std::min(keys.size(), static_cast<std::size_t>(std::max(dimensions.key_count(), 0) + ((View::Inputs == view) ? WINDOW_BUTTON_COUNT : 0))));
 	return keys;
+}
+
+juce::Rectangle<int> AuxiliaryAssignmentComponent::get_mask_area() const
+{
+	const auto area = getLocalBounds().withTrimmedRight(JuceManagedWorkingSetCache::get_softkey_mask_dimension_info().total_width());
+	return (View::Inputs == view) ? area.reduced(WINDOW_MARGIN) : area;
 }
 
 juce::Rectangle<int> AuxiliaryAssignmentComponent::get_soft_key_bounds(int slot) const
 {
+	if (View::Inputs == view)
+	{
+		if (slot < WINDOW_BUTTON_COUNT)
+		{
+			const auto footer = get_footer_row().reduced(MARGIN);
+			const int right = footer.getRight() - (WINDOW_BUTTON_COUNT - 1 - slot) * (WINDOW_BUTTON_WIDTH + 2 * MARGIN);
+			return footer.withLeft(right - WINDOW_BUTTON_WIDTH).withRight(right);
+		}
+		slot -= WINDOW_BUTTON_COUNT;
+	}
+
 	const auto &dimensions = JuceManagedWorkingSetCache::get_softkey_mask_dimension_info();
 	const int left = getWidth() - dimensions.total_width();
 	const auto position = dimensions.key_position(slot);
@@ -934,18 +1031,18 @@ juce::Rectangle<int> AuxiliaryAssignmentComponent::get_row_bounds(int row) const
 {
 	const auto &dimensions = JuceManagedWorkingSetCache::get_softkey_mask_dimension_info();
 	const int rowHeight = std::max(MINIMUM_CELL_SIZE, dimensions.keyHeight * 3 / 4) + 2 * MARGIN;
-	const int width = getWidth() - dimensions.total_width();
+	const auto area = get_mask_area();
 
 	// Row -1 is the fixed row above the list
-	const int top = (0 <= row) ? (get_first_row_top() + row * rowHeight) : (HEADER_HEIGHT + MARGIN);
-	return { 0, top, width, rowHeight };
+	const int top = (0 <= row) ? (get_first_row_top() + row * rowHeight) : (area.getY() + HEADER_HEIGHT + MARGIN);
+	return { area.getX(), top, area.getWidth(), rowHeight };
 }
 
 juce::Rectangle<int> AuxiliaryAssignmentComponent::get_footer_row() const
 {
 	// One row high, centred in the space below the list
 	const auto row = get_row_bounds(get_rows_per_page());
-	return row.withY(row.getY() + std::max(0, getHeight() - row.getBottom()) / 2);
+	return row.withY(row.getY() + std::max(0, get_mask_area().getBottom() - row.getBottom()) / 2);
 }
 
 juce::Rectangle<int> AuxiliaryAssignmentComponent::get_cell(juce::Rectangle<int> row, int index) const
@@ -977,7 +1074,7 @@ int AuxiliaryAssignmentComponent::get_first_row_top() const
 {
 	const auto &dimensions = JuceManagedWorkingSetCache::get_softkey_mask_dimension_info();
 	const int rowHeight = std::max(MINIMUM_CELL_SIZE, dimensions.keyHeight * 3 / 4) + 2 * MARGIN;
-	int top = HEADER_HEIGHT + MARGIN;
+	int top = get_mask_area().getY() + HEADER_HEIGHT + MARGIN;
 
 	if (View::Overview == view)
 	{
@@ -996,7 +1093,7 @@ int AuxiliaryAssignmentComponent::get_rows_per_page() const
 	const int rowHeight = std::max(MINIMUM_CELL_SIZE, dimensions.keyHeight * 3 / 4) + 2 * MARGIN;
 
 	// The footer takes one row
-	return std::max(1, (getHeight() - get_first_row_top()) / rowHeight - 1);
+	return std::max(1, (get_mask_area().getBottom() - get_first_row_top()) / rowHeight - 1);
 }
 
 int AuxiliaryAssignmentComponent::get_item_count() const
@@ -1041,6 +1138,18 @@ bool AuxiliaryAssignmentComponent::get_is_learn_mode_wanted() const
 {
 	// Only while assignments are made (ISO 11783-6 J.8)
 	return isShown && (View::Overview != view) && snapshot.isPrimaryVT && isLearnModeSwitchedOn;
+}
+
+bool AuxiliaryAssignmentComponent::get_can_confirm() const
+{
+	return (View::Inputs == view) && (nullptr != selectedInput.workingSet) &&
+	  (Result::Allowed == vtServer.check_auxiliary_assignment(selectedFunction.workingSet, selectedFunction.objectID, selectedInput.workingSet, selectedInput.objectID));
+}
+
+bool AuxiliaryAssignmentComponent::get_is_input_replaced() const
+{
+	const auto *function = get_selected_function();
+	return get_can_confirm() && (nullptr != function) && (nullptr != function->inputWorkingSet) && (!uses_input(*function, selectedInput.workingSet, selectedInput.objectID));
 }
 
 const AuxiliaryControlSnapshot::Function *AuxiliaryAssignmentComponent::get_selected_function() const
@@ -1088,7 +1197,7 @@ const AuxiliaryControlSnapshot::Input *AuxiliaryAssignmentComponent::get_input_o
 juce::String AuxiliaryAssignmentComponent::get_prompt() const
 {
 	const bool canPressControl = get_is_learn_mode_wanted();
-	juce::String prompt = canPressControl ? TRANS("Press a control to assign it, or Inputs to choose one") : TRANS("Press Inputs to choose its input");
+	juce::String prompt = canPressControl ? TRANS("Pick a function, or press a control") : TRANS("Pick a function. Learn is off, the controls work");
 
 	if (!snapshot.isPrimaryVT)
 	{
@@ -1110,16 +1219,26 @@ juce::String AuxiliaryAssignmentComponent::get_prompt() const
 	}
 	else if (View::Inputs == view)
 	{
-		prompt = canPressControl ? TRANS("Pick an input, or press a control") : TRANS("Pick an input");
+		prompt = canPressControl ? TRANS("Choose an input, or press or move a control") : TRANS("Choose an input");
+
+		if (get_can_confirm())
+		{
+			prompt = TRANS("Press OK to assign it");
+
+			if (canPressControl)
+			{
+				prompt = (AuxiliaryPressDetector::Direction::None == selectedDirection) ? TRANS("Press it again, or OK, to assign it") : TRANS("Move it the same way again, or press OK, to assign it");
+			}
+		}
+		else if (nullptr != selectedInput.workingSet)
+		{
+			prompt = canPressControl ? TRANS("Choose another input, or press or move another control") : TRANS("Choose another input");
+		}
 	}
 	else if (nullptr != selectedInput.workingSet)
 	{
 		const int users = count_functions_using(snapshot, selectedInput.workingSet, selectedInput.objectID);
 		prompt = (0 < users) ? TRANS("Pick a function for this control, it drives {count}").replace("{count}", juce::String(users)) : TRANS("Pick a function for this control");
-	}
-	else if (nullptr == selectedFunction.workingSet)
-	{
-		prompt = canPressControl ? TRANS("Pick a function, or press a control") : TRANS("Pick a function. Learn is off, the controls work");
 	}
 	return prompt;
 }
