@@ -11,6 +11,7 @@
 #include <string_view>
 
 bool PictureGraphicComponent::useSoftwareImages = false;
+std::int64_t PictureGraphicComponent::totalEnlargedPixels = 0;
 
 PictureGraphicComponent::PictureGraphicComponent(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, isobus::PictureGraphic sourceObject) :
   isobus::PictureGraphic(sourceObject),
@@ -20,7 +21,12 @@ PictureGraphicComponent::PictureGraphicComponent(std::shared_ptr<isobus::Virtual
 	setSize(PictureGraphic::get_width(), PictureGraphic::get_height());
 }
 
-std::optional<FillType> PictureGraphicComponent::get_shape_fill(const Component &shape, std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t fillAttributesId, std::optional<Colour> lineColour)
+PictureGraphicComponent::~PictureGraphicComponent()
+{
+	totalEnlargedPixels -= enlargedPixels;
+}
+
+std::optional<FillType> PictureGraphicComponent::get_shape_fill(const Graphics &g, const Component &shape, std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t fillAttributesId, std::optional<Colour> lineColour)
 {
 	std::optional<FillType> retVal;
 	const auto fill = std::dynamic_pointer_cast<isobus::FillAttributes>(workingSet->get_object_by_id(fillAttributesId));
@@ -46,7 +52,7 @@ std::optional<FillType> PictureGraphicComponent::get_shape_fill(const Component 
 
 			case isobus::FillAttributes::FillType::FillWithPatternGivenByFillPatternAttribute:
 			{
-				retVal = get_fill_pattern(shape, workingSet, fill->get_fill_pattern());
+				retVal = get_fill_pattern(g, shape, workingSet, fill->get_fill_pattern());
 			}
 			break;
 
@@ -58,7 +64,7 @@ std::optional<FillType> PictureGraphicComponent::get_shape_fill(const Component 
 	return retVal;
 }
 
-FillType PictureGraphicComponent::get_fill_pattern(const Component &shape, std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t pictureId)
+FillType PictureGraphicComponent::get_fill_pattern(const Graphics &g, const Component &shape, std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::uint16_t pictureId)
 {
 	FillType retVal(Colours::transparentBlack);
 	const auto object = get_object_by_id(pictureId, workingSet->get_object_tree());
@@ -74,14 +80,17 @@ FillType PictureGraphicComponent::get_fill_pattern(const Component &shape, std::
 		{
 			// Tiled at its actual size, ignoring transparency and flashing
 			const auto palette = get_palette(workingSet, std::nullopt);
-			Image decodedPattern(Image::PixelFormat::RGB, width, height, false, SoftwareImageType());
+			// Direct2D always smooths a tiled image, so the pixels are repeated here and only their edges get mixed
+			const auto enlargement = static_cast<std::int64_t>(std::ceil(g.getInternalContext().getPhysicalPixelScaleFactor() - 0.01f));
+			const int repeats = ((enlargement > 1) && ((enlargement * enlargement * width * height) <= MAX_ENLARGED_PIXELS)) ? static_cast<int>(enlargement) : 1;
+			Image decodedPattern(Image::PixelFormat::RGB, width * repeats, height * repeats, false, SoftwareImageType());
 			{
 				Image::BitmapData pixels(decodedPattern, Image::BitmapData::writeOnly);
-				for (int y = 0; y < height; y++)
+				for (int y = 0; y < decodedPattern.getHeight(); y++)
 				{
-					for (int x = 0; x < width; x++)
+					for (int x = 0; x < decodedPattern.getWidth(); x++)
 					{
-						pixels.setPixelColour(x, y, palette[rawData[static_cast<std::size_t>(y) * width + x]]);
+						pixels.setPixelColour(x, y, palette[rawData[static_cast<std::size_t>(y / repeats) * width + (x / repeats)]]);
 					}
 				}
 			}
@@ -103,7 +112,10 @@ FillType PictureGraphicComponent::get_fill_pattern(const Component &shape, std::
 					break;
 				}
 			}
-			retVal = FillType(pattern, AffineTransform::translation(shape.getLocalPoint(anchor, Point<float>())));
+			// JUCE does not smooth the last row and column of a tile, so a screen pixel exactly at the end of a tile would get
+			// either colour, depending on the width of the shape
+			const auto offset = (1 < repeats) ? 0.01f : 0.0f;
+			retVal = FillType(pattern, AffineTransform::translation(offset, offset).scaled(1.0f / static_cast<float>(repeats)).translated(shape.getLocalPoint(anchor, Point<float>())));
 		}
 	}
 	return retVal;
@@ -127,10 +139,8 @@ juce::int64 PictureGraphicComponent::get_image_cache_key(const std::array<Colour
 	std::uint64_t key = std::hash<std::string_view>{}(std::string_view(reinterpret_cast<const char *>(rawData.data()), rawData.size()));
 	const auto combine = [&key](std::uint64_t value) { key ^= value + 0x9e3779b97f4a7c15 + (key << 6) + (key >> 2); };
 
-	combine(get_actual_width());
-	combine(get_actual_height());
-	combine(get_width());
-	combine(get_height());
+	// As one value, because combined one by one two shapes of the same pixels can end up with the same key
+	combine((static_cast<std::uint64_t>(get_actual_width()) << 16) | get_actual_height());
 	combine(useSoftwareImages);
 	for (const auto &colour : palette)
 	{
@@ -142,13 +152,13 @@ juce::int64 PictureGraphicComponent::get_image_cache_key(const std::array<Colour
 Image PictureGraphicComponent::get_image_for_width(float drawnWidth)
 {
 	const int fullWidth = reconstructedImage.getWidth();
+	const int width = juce::jmax(1, static_cast<int>(std::ceil(drawnWidth)));
 
-	if (static_cast<float>(fullWidth) <= (1.5f * drawnWidth))
+	// ImageCache never frees an image it holds under two keys, so a width which stays the same is not stored again
+	if ((static_cast<float>(fullWidth) <= (1.5f * drawnWidth)) || (width >= fullWidth))
 	{
 		return reconstructedImage;
 	}
-
-	const int width = juce::jmax(1, static_cast<int>(std::ceil(drawnWidth)));
 
 	if (scaledImage.getWidth() != width)
 	{
@@ -183,6 +193,41 @@ Image PictureGraphicComponent::get_image_for_width(float drawnWidth)
 			}
 			ImageCache::addImageToCache(scaledImage, cacheKey);
 		}
+	}
+	return scaledImage;
+}
+
+Image PictureGraphicComponent::get_enlarged_image(float scale)
+{
+	const int wholeScale = juce::roundToInt(scale);
+	const int width = getWidth() * wholeScale;
+	const int height = getHeight() * wholeScale;
+	const auto pixelCount = static_cast<std::int64_t>(width) * height;
+
+	// At another scale the picture can start at half a pixel, where Direct2D copies an image unevenly
+	if ((getWidth() <= reconstructedImage.getWidth()) ||
+	    !juce::exactlyEqual(static_cast<float>(wholeScale), scale) ||
+	    ((totalEnlargedPixels - enlargedPixels + pixelCount) > MAX_ENLARGED_PIXELS))
+	{
+		return reconstructedImage;
+	}
+
+	// An image of exactly the drawn size is copied, which is faster than enlarging it in every paint and gives the same
+	// pixels when only a part is repainted
+	if ((scaledImage.getWidth() != width) || (scaledImage.getHeight() != height))
+	{
+		const auto cacheKey = imageCacheKey ^ ((static_cast<juce::int64>(height) << 32) | width);
+		scaledImage = ImageCache::getFromHashCode(cacheKey);
+
+		if (!scaledImage.isValid())
+		{
+			// The copies of earlier masks stay in the cache for some seconds, but are no longer in the total
+			ImageCache::releaseUnusedImages();
+			scaledImage = reconstructedImage.rescaled(width, height, juce::Graphics::lowResamplingQuality);
+			ImageCache::addImageToCache(scaledImage, cacheKey);
+		}
+		totalEnlargedPixels += pixelCount - enlargedPixels;
+		enlargedPixels = pixelCount;
 	}
 	return scaledImage;
 }
@@ -224,11 +269,8 @@ void PictureGraphicComponent::generate_and_store_image()
 			}
 		}
 
-		// A smaller picture keeps all its pixels until it is painted, because a designator or the screen may enlarge it
-		if (get_width() > get_actual_width())
-		{
-			decodedImage = decodedImage.rescaled(get_width(), get_height());
-		}
+		// The picture is scaled when it is painted, because a pool can ask for a width which needs gigabytes of memory, and a
+		// designator or the screen may scale it again
 		reconstructedImage = get_image_type().convert(decodedImage);
 		ImageCache::addImageToCache(reconstructedImage, imageCacheKey);
 	}
@@ -244,13 +286,15 @@ void PictureGraphicComponent::paint(Graphics &g)
 
 	if (showImage)
 	{
-		const auto drawnWidth = g.getInternalContext().getPhysicalPixelScaleFactor() * static_cast<float>(getWidth());
-		const auto image = get_image_for_width(drawnWidth);
+		const auto scale = g.getInternalContext().getPhysicalPixelScaleFactor();
+		const auto drawnWidth = scale * static_cast<float>(getWidth());
+		auto image = get_image_for_width(drawnWidth);
 
 		// Smoothing blurs an enlarged bitmap, so its pixels are just repeated instead
 		if (drawnWidth > static_cast<float>(image.getWidth()))
 		{
 			g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
+			image = get_enlarged_image(scale);
 		}
 		g.drawImage(image, getLocalBounds().toFloat());
 	}
