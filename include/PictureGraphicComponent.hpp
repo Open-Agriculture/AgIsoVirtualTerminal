@@ -50,8 +50,14 @@ private:
 	/// @brief Returns the ImageCache key of this picture: a hash of its pixels, both of its sizes, its colours and the image type
 	juce::int64 get_image_cache_key(const std::array<Colour, 256> &palette);
 
+	/// @brief Returns the picture scaled down to the size it is drawn at, or the whole picture if it is drawn at two thirds of its size or more
+	/// @param drawnWidth The width in physical pixels that the picture is painted at
+	Image get_image_for_width(float drawnWidth);
+
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> parentWorkingSet;
 	Image reconstructedImage;
+	Image scaledImage;
+	juce::int64 imageCacheKey = 0;
 	bool visible = false;
 	bool showImage = true;
 

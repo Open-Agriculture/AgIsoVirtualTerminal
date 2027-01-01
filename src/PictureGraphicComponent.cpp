@@ -6,6 +6,7 @@
 #include "PictureGraphicComponent.hpp"
 #include "JuceManagedWorkingSetCache.hpp"
 
+#include <cmath>
 #include <functional>
 #include <string_view>
 
@@ -138,6 +139,54 @@ juce::int64 PictureGraphicComponent::get_image_cache_key(const std::array<Colour
 	return static_cast<juce::int64>(key);
 }
 
+Image PictureGraphicComponent::get_image_for_width(float drawnWidth)
+{
+	const int fullWidth = reconstructedImage.getWidth();
+
+	if (static_cast<float>(fullWidth) <= (1.5f * drawnWidth))
+	{
+		return reconstructedImage;
+	}
+
+	const int width = juce::jmax(1, static_cast<int>(std::ceil(drawnWidth)));
+
+	if (scaledImage.getWidth() != width)
+	{
+		const auto cacheKey = imageCacheKey + width;
+		scaledImage = ImageCache::getFromHashCode(cacheKey);
+
+		if (!scaledImage.isValid())
+		{
+			const int height = juce::jmax(1, juce::roundToInt(static_cast<float>(reconstructedImage.getHeight()) * static_cast<float>(width) / static_cast<float>(fullWidth)));
+			int factor = 1;
+
+			while ((width * factor) < fullWidth)
+			{
+				factor *= 2;
+			}
+
+			// The height of a very flat picture is rounded up to one pixel, so with the factor of the width it would grow
+			// to many times the bitmap.
+			int heightFactor = 1;
+
+			while ((heightFactor < factor) && ((height * heightFactor) < reconstructedImage.getHeight()))
+			{
+				heightFactor *= 2;
+			}
+
+			// Smoothing reads only the four nearest pixels, so one big step down skips pixels and loses thin lines. Going up
+			// to a power of two times the final size first makes every step down an exact half, which uses every pixel.
+			scaledImage = reconstructedImage;
+			for (; factor > 0; factor /= 2)
+			{
+				scaledImage = scaledImage.rescaled(width * factor, height * juce::jmin(factor, heightFactor));
+			}
+			ImageCache::addImageToCache(scaledImage, cacheKey);
+		}
+	}
+	return scaledImage;
+}
+
 void PictureGraphicComponent::generate_and_store_image()
 {
 	std::optional<std::uint8_t> transparentIndex;
@@ -151,8 +200,8 @@ void PictureGraphicComponent::generate_and_store_image()
 	// Every rebuild of a mask builds its pictures again, so the finished image is shared through ImageCache. The key
 	// covers everything the image is made from, so a new colour map or a reloaded pool makes a new image, and the cache
 	// frees an image a few seconds after no component holds it.
-	const auto cacheKey = get_image_cache_key(palette);
-	reconstructedImage = ImageCache::getFromHashCode(cacheKey);
+	imageCacheKey = get_image_cache_key(palette);
+	reconstructedImage = ImageCache::getFromHashCode(imageCacheKey);
 
 	if (!reconstructedImage.isValid())
 	{
@@ -175,12 +224,13 @@ void PictureGraphicComponent::generate_and_store_image()
 			}
 		}
 
-		if ((get_actual_height() != get_height()) || (get_actual_width() != get_width()))
+		// A smaller picture keeps all its pixels until it is painted, because a designator or the screen may enlarge it
+		if (get_width() > get_actual_width())
 		{
 			decodedImage = decodedImage.rescaled(get_width(), get_height());
 		}
 		reconstructedImage = get_image_type().convert(decodedImage);
-		ImageCache::addImageToCache(reconstructedImage, cacheKey);
+		ImageCache::addImageToCache(reconstructedImage, imageCacheKey);
 	}
 }
 
@@ -194,14 +244,15 @@ void PictureGraphicComponent::paint(Graphics &g)
 
 	if (showImage)
 	{
-		// Smoothing blurs an enlarged bitmap, so its pixels are just repeated instead
-		const auto pixelsPerImagePixel = g.getInternalContext().getPhysicalPixelScaleFactor() * static_cast<float>(getWidth()) / static_cast<float>(juce::jmax(1, reconstructedImage.getWidth()));
+		const auto drawnWidth = g.getInternalContext().getPhysicalPixelScaleFactor() * static_cast<float>(getWidth());
+		const auto image = get_image_for_width(drawnWidth);
 
-		if (pixelsPerImagePixel > 1.0f)
+		// Smoothing blurs an enlarged bitmap, so its pixels are just repeated instead
+		if (drawnWidth > static_cast<float>(image.getWidth()))
 		{
 			g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
 		}
-		g.drawImage(reconstructedImage, getLocalBounds().toFloat());
+		g.drawImage(image, getLocalBounds().toFloat());
 	}
 }
 
