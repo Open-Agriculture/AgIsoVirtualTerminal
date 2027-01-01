@@ -498,10 +498,11 @@ void VTCore::set_button_held(std::shared_ptr<isobus::VirtualTerminalServerManage
 
 void VTCore::release_held_buttons(HeldKind kind, ReleaseReason reason)
 {
-	const auto activationCode = ((ReleaseReason::Aborted == reason) && (settings.version >= VTVersion::Version4)) ? KeyActivationCode::ButtonPressAborted : KeyActivationCode::ButtonUnlatchedOrReleased;
-
 	const auto releasedButtons = std::stable_partition(heldButtons.begin(), heldButtons.end(), [kind](const HeldButtonData &button) { return kind != button.kind; });
-	std::for_each(releasedButtons, heldButtons.end(), [this, activationCode](const HeldButtonData &button) { send_held_button_activation(button, activationCode); });
+	std::for_each(releasedButtons, heldButtons.end(), [this, reason](const HeldButtonData &button) {
+		const bool sendAborted = (ReleaseReason::Aborted == reason) && are_both_version_4_or_later(button.associatedWorkingSet);
+		send_held_button_activation(button, sendAborted ? KeyActivationCode::ButtonPressAborted : KeyActivationCode::ButtonUnlatchedOrReleased);
+	});
 	heldButtons.erase(releasedButtons, heldButtons.end());
 }
 
@@ -691,8 +692,8 @@ void VTCore::repeat_pointing_event()
 
 void VTCore::focus_touched_object(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::shared_ptr<isobus::VTObject> object, bool openForInput)
 {
-	// Below VT version 4 a Button or Key can't be selected, so the focus stays where it is
-	if ((nullptr == workingSet) || (!can_report_focus(object)))
+	// Below version 4 a Button or Key can't be selected, so the focus stays where it is
+	if ((nullptr == workingSet) || (!can_report_focus(workingSet, object)))
 	{
 		return;
 	}
@@ -704,7 +705,7 @@ void VTCore::focus_touched_object(std::shared_ptr<isobus::VirtualTerminalServerM
 	{
 		const auto previous = workingSet->get_object_by_id(previousID);
 
-		if (can_report_focus(previous))
+		if (can_report_focus(workingSet, previous))
 		{
 			send_select_input_object_message(previousID, false, false, destination);
 		}
@@ -740,7 +741,7 @@ void VTCore::drop_touched_focus(std::shared_ptr<isobus::VirtualTerminalServerMan
 		return;
 	}
 
-	if ((reportedObjectID != touchedFocusObjectID) && can_report_focus(workingSet->get_object_by_id(touchedFocusObjectID)))
+	if ((reportedObjectID != touchedFocusObjectID) && can_report_focus(workingSet, workingSet->get_object_by_id(touchedFocusObjectID)))
 	{
 		send_select_input_object_message(touchedFocusObjectID, false, false, get_client_control_function_for_working_set(workingSet));
 	}
@@ -1269,10 +1270,18 @@ void VTCore::send_pointing_event(KeyActivationCode touchState)
 	pointingTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
 }
 
-bool VTCore::can_report_focus(std::shared_ptr<isobus::VTObject> object) const
+bool VTCore::are_both_version_4_or_later(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const
+{
+	constexpr std::uint8_t VERSION_2_OR_OLDER = 0xFF;
+	const std::uint8_t clientVersion = workingSet->get_working_set_version();
+
+	return (settings.version >= VTVersion::Version4) && (4 <= clientVersion) && (VERSION_2_OR_OLDER != clientVersion);
+}
+
+bool VTCore::can_report_focus(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, const std::shared_ptr<isobus::VTObject> &object) const
 {
 	return (nullptr != object) &&
-	  ((get_version() >= VTVersion::Version4) ||
+	  (are_both_version_4_or_later(workingSet) ||
 	   ((isobus::VirtualTerminalObjectType::Button != object->get_object_type()) && (isobus::VirtualTerminalObjectType::Key != object->get_object_type())));
 }
 
