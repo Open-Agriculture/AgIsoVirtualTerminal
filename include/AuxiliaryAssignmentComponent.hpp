@@ -40,6 +40,12 @@ struct AuxiliaryControlSnapshot
 	{
 		bool operator==(const Function &other) const;
 
+		/// @brief Returns if an input drives this function
+		bool uses_input(const WorkingSetPointer &usedWorkingSet, std::uint16_t usedObjectID) const;
+
+		/// @brief Returns if this is a function of a working set and has an accepted assignment
+		bool is_assigned_function_of(const WorkingSetPointer &owner) const;
+
 		WorkingSetPointer workingSet;
 		WorkingSetPointer inputWorkingSet; ///< nullptr if not assigned
 		std::uint16_t objectID = isobus::NULL_OBJECT_ID;
@@ -82,6 +88,17 @@ struct AuxiliaryControlSnapshot
 	/// @returns True if it has any
 	static bool has_auxiliary_objects(const WorkingSetPointer &workingSet);
 
+	/// @brief Returns if a working set's object pool is ready to use
+	/// @param[in] workingSet The working set to check
+	/// @returns True once the pool is parsed
+	static bool is_parsed(const WorkingSetPointer &workingSet);
+
+	/// @brief Counts the functions an input drives
+	/// @param[in] inputWorkingSet The working set of the input
+	/// @param[in] inputObjectID The object ID of the input
+	/// @returns The number of functions
+	int count_functions_using(const WorkingSetPointer &inputWorkingSet, std::uint16_t inputObjectID) const;
+
 	bool operator==(const AuxiliaryControlSnapshot &other) const;
 	bool operator!=(const AuxiliaryControlSnapshot &other) const;
 
@@ -89,6 +106,13 @@ struct AuxiliaryControlSnapshot
 	std::vector<Function> functions;
 	std::vector<Input> inputs;
 	bool isPrimaryVT = false;
+
+private:
+	static bool is_auxiliary_object(const std::pair<const std::uint16_t, std::shared_ptr<isobus::VTObject>> &object);
+	static State get_assignment_state(const isobus::VirtualTerminalServer::AuxiliaryAssignment &assignment);
+	static Function make_function(const WorkingSetPointer &workingSet,
+	                              std::uint16_t objectID,
+	                              const std::vector<isobus::VirtualTerminalServer::AuxiliaryAssignment> &assignments);
 };
 
 /// @brief The assignment screen, drawn over the data mask and soft key areas as a working set would be
@@ -123,6 +147,7 @@ public:
 	void mouseUp(const juce::MouseEvent &event) override;
 
 private:
+	using Snapshot = AuxiliaryControlSnapshot;
 	using WorkingSetPointer = AuxiliaryControlSnapshot::WorkingSetPointer;
 	using Selection = AuxiliaryControlSnapshot::Input; ///< A function or an input the operator picked
 	using Result = isobus::VirtualTerminalServer::AuxiliaryAssignmentResult;
@@ -210,6 +235,11 @@ private:
 	static juce::String get_state_text(AuxiliaryControlSnapshot::State state);
 	static juce::String get_type_text(const WorkingSetPointer &workingSet, std::uint16_t objectID);
 	static juce::Font get_font(float height, bool isBold = false);
+
+	/// @brief Returns a reserved type if the object is not an Auxiliary Input Type 2
+	static AuxiliaryPressDetector::FunctionType get_input_function_type(const WorkingSetPointer &workingSet, std::uint16_t inputObjectID);
+	static void draw_text(juce::Graphics &g, const juce::String &text, juce::Rectangle<int> area, const juce::Font &font, juce::Colour colour);
+	static void draw_triangle(juce::Graphics &g, juce::Rectangle<float> area, float rotation);
 
 	isobus::VirtualTerminalServer &vtServer;
 	AuxiliaryControlSnapshot snapshot;

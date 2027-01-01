@@ -13,109 +13,12 @@
 
 #include <algorithm>
 
-namespace
-{
-	constexpr float TITLE_FONT_HEIGHT = 18.0f;
-	constexpr float TEXT_FONT_HEIGHT = 14.0f;
-	constexpr float SMALL_FONT_HEIGHT = 11.0f;
-	constexpr float NUMBER_FONT_HEIGHT = 30.0f;
-	constexpr int ARROW_WIDTH = 16;
-	constexpr int MINIMUM_CELL_SIZE = 24;
-
-	using Snapshot = AuxiliaryControlSnapshot;
-
-	bool is_parsed(const Snapshot::WorkingSetPointer &workingSet)
-	{
-		return (nullptr != workingSet) && (isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined == workingSet->get_object_pool_processing_state());
-	}
-
-	bool is_auxiliary_object(const std::pair<const std::uint16_t, std::shared_ptr<isobus::VTObject>> &object)
-	{
-		return (nullptr != object.second) &&
-		  ((isobus::VirtualTerminalObjectType::AuxiliaryFunctionType2 == object.second->get_object_type()) ||
-		   (isobus::VirtualTerminalObjectType::AuxiliaryInputType2 == object.second->get_object_type()));
-	}
-
-	using FunctionType = AuxiliaryPressDetector::FunctionType;
-
-	// A reserved type if the object is not an Auxiliary Input Type 2
-	FunctionType get_input_function_type(const Snapshot::WorkingSetPointer &workingSet, std::uint16_t inputObjectID)
-	{
-		auto object = is_parsed(workingSet) ? workingSet->get_object_by_id(inputObjectID) : nullptr;
-		auto retVal = FunctionType::ReservedRangeStart;
-
-		if ((nullptr != object) && (isobus::VirtualTerminalObjectType::AuxiliaryInputType2 == object->get_object_type()))
-		{
-			retVal = std::static_pointer_cast<isobus::AuxiliaryInputType2>(object)->get_function_type();
-		}
-		return retVal;
-	}
-
-	bool uses_input(const Snapshot::Function &function, const Snapshot::WorkingSetPointer &inputWorkingSet, std::uint16_t inputObjectID)
-	{
-		return (nullptr != inputWorkingSet) && (inputWorkingSet == function.inputWorkingSet) && (inputObjectID == function.inputObjectID);
-	}
-
-	bool is_assigned_function_of(const Snapshot::Function &function, const Snapshot::WorkingSetPointer &workingSet)
-	{
-		return (workingSet == function.workingSet) && (Snapshot::State::Assigned == function.state);
-	}
-
-	Snapshot::State get_assignment_state(const isobus::VirtualTerminalServer::AuxiliaryAssignment &assignment)
-	{
-		auto state = Snapshot::State::NotAssigned;
-
-		if (assignment.hasFailed)
-		{
-			state = Snapshot::State::Failed;
-		}
-		else if (nullptr != assignment.inputWorkingSet)
-		{
-			state = assignment.isAcknowledged ? Snapshot::State::Assigned : Snapshot::State::Assigning;
-		}
-		return state;
-	}
-
-	Snapshot::Function make_function(const Snapshot::WorkingSetPointer &workingSet,
-	                                 std::uint16_t objectID,
-	                                 const std::vector<isobus::VirtualTerminalServer::AuxiliaryAssignment> &assignments)
-	{
-		Snapshot::Function function;
-		function.workingSet = workingSet;
-		function.objectID = objectID;
-		function.state = workingSet->get_was_preferred_assignment_received() ? Snapshot::State::NotAssigned : Snapshot::State::WaitingForImplement;
-
-		for (const auto &assignment : assignments)
-		{
-			if ((workingSet == assignment.functionWorkingSet) && (objectID == assignment.functionObjectID))
-			{
-				function.inputWorkingSet = assignment.inputWorkingSet;
-				function.inputObjectID = assignment.inputObjectID;
-				function.state = get_assignment_state(assignment);
-			}
-		}
-		return function;
-	}
-
-	int count_functions_using(const Snapshot &snapshot, const Snapshot::WorkingSetPointer &inputWorkingSet, std::uint16_t inputObjectID)
-	{
-		return static_cast<int>(std::count_if(snapshot.functions.begin(), snapshot.functions.end(), [&inputWorkingSet, inputObjectID](const Snapshot::Function &function) { return uses_input(function, inputWorkingSet, inputObjectID); }));
-	}
-
-	void draw_text(juce::Graphics &g, const juce::String &text, juce::Rectangle<int> area, const juce::Font &font, juce::Colour colour)
-	{
-		g.setColour(colour);
-		g.setFont(font);
-		g.drawFittedText(text, area, juce::Justification::centredLeft, 1, 0.7f);
-	}
-
-	void draw_triangle(juce::Graphics &g, juce::Rectangle<float> area, float rotation)
-	{
-		juce::Path triangle;
-		triangle.addTriangle(area.getX(), area.getY(), area.getRight(), area.getCentreY(), area.getX(), area.getBottom());
-		g.fillPath(triangle, juce::AffineTransform::rotation(rotation, area.getCentreX(), area.getCentreY()));
-	}
-} // namespace
+constexpr float TITLE_FONT_HEIGHT = 18.0f;
+constexpr float TEXT_FONT_HEIGHT = 14.0f;
+constexpr float SMALL_FONT_HEIGHT = 11.0f;
+constexpr float NUMBER_FONT_HEIGHT = 30.0f;
+constexpr int ARROW_WIDTH = 16;
+constexpr int MINIMUM_CELL_SIZE = 24;
 
 bool AuxiliaryControlSnapshot::Function::operator==(const Function &other) const
 {
@@ -124,6 +27,16 @@ bool AuxiliaryControlSnapshot::Function::operator==(const Function &other) const
 	  (objectID == other.objectID) &&
 	  (inputObjectID == other.inputObjectID) &&
 	  (state == other.state);
+}
+
+bool AuxiliaryControlSnapshot::Function::uses_input(const WorkingSetPointer &usedWorkingSet, std::uint16_t usedObjectID) const
+{
+	return (nullptr != usedWorkingSet) && (usedWorkingSet == inputWorkingSet) && (usedObjectID == inputObjectID);
+}
+
+bool AuxiliaryControlSnapshot::Function::is_assigned_function_of(const WorkingSetPointer &owner) const
+{
+	return (owner == workingSet) && (State::Assigned == state);
 }
 
 bool AuxiliaryControlSnapshot::Input::operator==(const Input &other) const
@@ -187,6 +100,11 @@ bool AuxiliaryControlSnapshot::has_auxiliary_objects(const WorkingSetPointer &wo
 	return is_parsed(workingSet) && std::any_of(workingSet->get_object_tree().begin(), workingSet->get_object_tree().end(), is_auxiliary_object);
 }
 
+int AuxiliaryControlSnapshot::count_functions_using(const WorkingSetPointer &inputWorkingSet, std::uint16_t inputObjectID) const
+{
+	return static_cast<int>(std::count_if(functions.begin(), functions.end(), [&inputWorkingSet, inputObjectID](const Function &function) { return function.uses_input(inputWorkingSet, inputObjectID); }));
+}
+
 bool AuxiliaryControlSnapshot::operator==(const AuxiliaryControlSnapshot &other) const
 {
 	return (devices == other.devices) && (functions == other.functions) && (inputs == other.inputs) && (isPrimaryVT == other.isPrimaryVT);
@@ -195,6 +113,54 @@ bool AuxiliaryControlSnapshot::operator==(const AuxiliaryControlSnapshot &other)
 bool AuxiliaryControlSnapshot::operator!=(const AuxiliaryControlSnapshot &other) const
 {
 	return !(*this == other);
+}
+
+bool AuxiliaryControlSnapshot::is_parsed(const WorkingSetPointer &workingSet)
+{
+	return (nullptr != workingSet) && (isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined == workingSet->get_object_pool_processing_state());
+}
+
+bool AuxiliaryControlSnapshot::is_auxiliary_object(const std::pair<const std::uint16_t, std::shared_ptr<isobus::VTObject>> &object)
+{
+	return (nullptr != object.second) &&
+	  ((isobus::VirtualTerminalObjectType::AuxiliaryFunctionType2 == object.second->get_object_type()) ||
+	   (isobus::VirtualTerminalObjectType::AuxiliaryInputType2 == object.second->get_object_type()));
+}
+
+AuxiliaryControlSnapshot::State AuxiliaryControlSnapshot::get_assignment_state(const isobus::VirtualTerminalServer::AuxiliaryAssignment &assignment)
+{
+	auto state = State::NotAssigned;
+
+	if (assignment.hasFailed)
+	{
+		state = State::Failed;
+	}
+	else if (nullptr != assignment.inputWorkingSet)
+	{
+		state = assignment.isAcknowledged ? State::Assigned : State::Assigning;
+	}
+	return state;
+}
+
+AuxiliaryControlSnapshot::Function AuxiliaryControlSnapshot::make_function(const WorkingSetPointer &workingSet,
+                                                                           std::uint16_t objectID,
+                                                                           const std::vector<isobus::VirtualTerminalServer::AuxiliaryAssignment> &assignments)
+{
+	Function function;
+	function.workingSet = workingSet;
+	function.objectID = objectID;
+	function.state = workingSet->get_was_preferred_assignment_received() ? State::NotAssigned : State::WaitingForImplement;
+
+	for (const auto &assignment : assignments)
+	{
+		if ((workingSet == assignment.functionWorkingSet) && (objectID == assignment.functionObjectID))
+		{
+			function.inputWorkingSet = assignment.inputWorkingSet;
+			function.inputObjectID = assignment.inputObjectID;
+			function.state = get_assignment_state(assignment);
+		}
+	}
+	return function;
 }
 
 AuxiliaryAssignmentComponent::AuxiliaryAssignmentComponent(isobus::VirtualTerminalServer &server) :
@@ -775,7 +741,7 @@ void AuxiliaryAssignmentComponent::paint_row(juce::Graphics &g, int row) const
 
 			if (0 < device.functionCount)
 			{
-				const int assigned = static_cast<int>(std::count_if(snapshot.functions.begin(), snapshot.functions.end(), [&device](const Snapshot::Function &each) { return is_assigned_function_of(each, device.workingSet); }));
+				const int assigned = static_cast<int>(std::count_if(snapshot.functions.begin(), snapshot.functions.end(), [&device](const Snapshot::Function &each) { return each.is_assigned_function_of(device.workingSet); }));
 				const auto text = device.hasPreferredAssignment ? TRANS("{count} functions, {assigned} assigned") : TRANS("{count} functions, waiting for the implement");
 				details.add(text.replace("{count}", juce::String(device.functionCount)).replace("{assigned}", juce::String(assigned)));
 			}
@@ -791,10 +757,10 @@ void AuxiliaryAssignmentComponent::paint_row(juce::Graphics &g, int row) const
 	}
 	else if (nullptr != input)
 	{
-		const int users = count_functions_using(snapshot, input->workingSet, input->objectID);
+		const int users = snapshot.count_functions_using(input->workingSet, input->objectID);
 		const auto result = vtServer.check_auxiliary_assignment(selectedFunction.workingSet, selectedFunction.objectID, input->workingSet, input->objectID);
 		const auto *selected = get_selected_function();
-		const bool isAssigned = (nullptr != selected) && uses_input(*selected, input->workingSet, input->objectID);
+		const bool isAssigned = (nullptr != selected) && selected->uses_input(input->workingSet, input->objectID);
 		firstLine = isAssigned ? get_state_text(selected->state) : get_result_text(result);
 		firstLineColour = (Result::Allowed == result) ? textColour : dimmedTextColour;
 		secondLine = get_type_text(input->workingSet, input->objectID) + ((0 < users) ? (", " + TRANS("drives {count}").replace("{count}", juce::String(users))) : juce::String());
@@ -1149,7 +1115,7 @@ bool AuxiliaryAssignmentComponent::get_can_confirm() const
 bool AuxiliaryAssignmentComponent::get_is_input_replaced() const
 {
 	const auto *function = get_selected_function();
-	return get_can_confirm() && (nullptr != function) && (nullptr != function->inputWorkingSet) && (!uses_input(*function, selectedInput.workingSet, selectedInput.objectID));
+	return get_can_confirm() && (nullptr != function) && (nullptr != function->inputWorkingSet) && (!function->uses_input(selectedInput.workingSet, selectedInput.objectID));
 }
 
 const AuxiliaryControlSnapshot::Function *AuxiliaryAssignmentComponent::get_selected_function() const
@@ -1237,7 +1203,7 @@ juce::String AuxiliaryAssignmentComponent::get_prompt() const
 	}
 	else if (nullptr != selectedInput.workingSet)
 	{
-		const int users = count_functions_using(snapshot, selectedInput.workingSet, selectedInput.objectID);
+		const int users = snapshot.count_functions_using(selectedInput.workingSet, selectedInput.objectID);
 		prompt = (0 < users) ? TRANS("Pick a function for this control, it drives {count}").replace("{count}", juce::String(users)) : TRANS("Pick a function for this control");
 	}
 	return prompt;
@@ -1334,4 +1300,30 @@ juce::Font AuxiliaryAssignmentComponent::get_font(float height, bool isBold)
 {
 	// The VT draws the pools' text in this font
 	return juce::Font(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), height, isBold ? juce::Font::bold : juce::Font::plain));
+}
+
+AuxiliaryPressDetector::FunctionType AuxiliaryAssignmentComponent::get_input_function_type(const WorkingSetPointer &workingSet, std::uint16_t inputObjectID)
+{
+	auto object = Snapshot::is_parsed(workingSet) ? workingSet->get_object_by_id(inputObjectID) : nullptr;
+	auto retVal = AuxiliaryPressDetector::FunctionType::ReservedRangeStart;
+
+	if ((nullptr != object) && (isobus::VirtualTerminalObjectType::AuxiliaryInputType2 == object->get_object_type()))
+	{
+		retVal = std::static_pointer_cast<isobus::AuxiliaryInputType2>(object)->get_function_type();
+	}
+	return retVal;
+}
+
+void AuxiliaryAssignmentComponent::draw_text(juce::Graphics &g, const juce::String &text, juce::Rectangle<int> area, const juce::Font &font, juce::Colour colour)
+{
+	g.setColour(colour);
+	g.setFont(font);
+	g.drawFittedText(text, area, juce::Justification::centredLeft, 1, 0.7f);
+}
+
+void AuxiliaryAssignmentComponent::draw_triangle(juce::Graphics &g, juce::Rectangle<float> area, float rotation)
+{
+	juce::Path triangle;
+	triangle.addTriangle(area.getX(), area.getY(), area.getRight(), area.getCentreY(), area.getX(), area.getBottom());
+	g.fillPath(triangle, juce::AffineTransform::rotation(rotation, area.getCentreX(), area.getCentreY()));
 }
