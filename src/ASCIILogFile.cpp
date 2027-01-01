@@ -4,6 +4,7 @@
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
 #include "ASCIILogFile.hpp"
+#include "AuxOConverter.hpp"
 
 #include "ServerMainComponent.hpp"
 
@@ -199,7 +200,11 @@ void ASCIILogFile::register_can_listeners()
 {
 	// These return immediately while logging is off, so staying attached costs one atomic read per frame
 	isobus::CANHardwareInterface::get_can_frame_received_event_dispatcher().add_listener([this](const isobus::CANMessageFrame &canFrame) {
-		queue_frame(canFrame, false);
+		// The converter's channel only repeats frames of the other one
+		if (AuxOConverter::CHANNEL != canFrame.channel)
+		{
+			queue_frame(canFrame, false);
+		}
 	});
 	isobus::CANHardwareInterface::get_can_frame_transmitted_event_dispatcher().add_listener([this](const isobus::CANMessageFrame &canFrame) {
 		queue_frame(canFrame, true);

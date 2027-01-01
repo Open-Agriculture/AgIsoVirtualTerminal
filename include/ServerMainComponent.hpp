@@ -12,6 +12,7 @@
 
 #include "ASCIILogFile.hpp"
 #include "AudioSignalSource.hpp"
+#include "AuxOConverter.hpp"
 #include "CANAdapterMatch.hpp"
 #include "CollapsedButton.hpp"
 #include "ConfigureHardwareWindow.hpp"
@@ -220,10 +221,12 @@ private:
 		FrameFirstInput,
 		ShowDiagnostics,
 		CollapseWindow,
-		RestoreOnAlarm
+		RestoreOnAlarm,
+		ConvertAuxO
 	};
 
 	VTCore core;
+	AuxOConverter auxOConverter;
 	VTSettings &vtSettings = core.get_settings();
 
 	class LanguageCommandConfigClosed

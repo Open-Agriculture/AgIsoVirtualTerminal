@@ -59,7 +59,7 @@ ServerMainComponent::ServerMainComponent(
   ASCIILogFile &canLog_,
   std::uint8_t vtNumberArg,
   std::string screenCaptureDir) :
-  core(serverControlFunction, *this, std::filesystem::u8path(getAppDataDir())), screenCaptureDirArgument(screenCaptureDir), screen(core), parentCANDrivers(canDrivers), canLog(canLog_)
+  core(serverControlFunction, *this, std::filesystem::u8path(getAppDataDir())), auxOConverter(serverControlFunction), screenCaptureDirArgument(screenCaptureDir), screen(core), parentCANDrivers(canDrivers), canLog(canLog_)
 {
 	isobus::CANStackLogger::set_can_stack_logger_sink(&logger);
 	isobus::CANStackLogger::set_log_level(isobus::CANStackLogger::LoggingLevel::Info);
@@ -585,6 +585,7 @@ void ServerMainComponent::getAllCommands(juce::Array<juce::CommandID> &allComman
 	allCommands.add(static_cast<int>(CommandIDs::AlwaysOnTop));
 	allCommands.add(static_cast<int>(CommandIDs::CollapseWindow));
 	allCommands.add(static_cast<int>(CommandIDs::RestoreOnAlarm));
+	allCommands.add(static_cast<int>(CommandIDs::ConvertAuxO));
 	allCommands.add(static_cast<int>(CommandIDs::FitMasksToWindow));
 	allCommands.add(static_cast<int>(CommandIDs::ScalePoolsToDataMask));
 	allCommands.add(static_cast<int>(CommandIDs::FrameFirstInput));
@@ -700,6 +701,12 @@ void ServerMainComponent::getCommandInfo(juce::CommandID commandID, ApplicationC
 		case CommandIDs::RestoreOnAlarm:
 		{
 			result.setInfo(TRANS("Restore on alarm"), TRANS("Brings the VT window back to the front when an alarm mask is shown"), "Control", restoreOnAlarm ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
+		}
+		break;
+
+		case CommandIDs::ConvertAuxO:
+		{
+			result.setInfo(TRANS("AUX-O to AUX-N converter"), TRANS("Lets the buttons of an older tractor with AUX-O be assigned as AUX-N inputs"), "Configure", auxOConverter.get_is_enabled() ? ApplicationCommandInfo::CommandFlags::isTicked : 0);
 		}
 		break;
 
@@ -1073,6 +1080,15 @@ bool ServerMainComponent::perform(const InvocationInfo &info)
 		}
 		break;
 
+		case static_cast<int>(CommandIDs::ConvertAuxO):
+		{
+			auxOConverter.set_enabled(!auxOConverter.get_is_enabled());
+			mCommandManager.commandStatusChanged();
+			save_settings();
+			retVal = true;
+		}
+		break;
+
 		case static_cast<int>(CommandIDs::FitMasksToWindow):
 		{
 			fitMasksToWindow = !fitMasksToWindow;
@@ -1143,6 +1159,7 @@ PopupMenu ServerMainComponent::getMenuForIndex(int index, const juce::String &)
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::ConfigureReportedHardware));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::ConfigureLogging));
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::ConfigureShortcuts));
+			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::ConvertAuxO));
 
 			retVal.addCommandItem(&mCommandManager, static_cast<int>(CommandIDs::ConfigureCANHardware));
 		}
@@ -1711,6 +1728,7 @@ void ServerMainComponent::open_can_interface(bool retry)
 		diagnosticProtocol->update();
 	});
 	canLog.register_can_listeners();
+	auxOConverter.attach();
 
 	bool started = isobus::CANHardwareInterface::start();
 	screen.dataMaskRenderer.set_has_started(true);
@@ -2346,6 +2364,8 @@ void ServerMainComponent::check_load_settings(std::shared_ptr<ValueTree> setting
 				vtSettings.frameFirstInput = static_cast<bool>(static_cast<int>(child.getProperty("FrameFirstInput")));
 			}
 
+			auxOConverter.set_enabled(0 != static_cast<int>(child.getProperty("ConvertAuxO", 0)));
+
 			if (!child.getProperty("RestoreOnAlarm").isVoid())
 			{
 				restoreOnAlarm = static_cast<bool>(static_cast<int>(child.getProperty("RestoreOnAlarm")));
@@ -2615,6 +2635,7 @@ void ServerMainComponent::save_settings()
 		controlSettings.setProperty("AutoStart", autostart, nullptr);
 		controlSettings.setProperty("AlwaysOnTop", alwaysOnTop, nullptr);
 		controlSettings.setProperty("RestoreOnAlarm", restoreOnAlarm, nullptr);
+		controlSettings.setProperty("ConvertAuxO", auxOConverter.get_is_enabled(), nullptr);
 
 		if (collapsedButtonPosition.has_value())
 		{

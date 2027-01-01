@@ -10,6 +10,7 @@ FetchContent_MakeAvailable(googletest)
 
 add_executable(
   agisovt_tests
+  aux_o_converter_tests.cpp
   can_adapter_match_tests.cpp
   version_storage_tests.cpp
   tractor_language_request_tests.cpp
