@@ -16,7 +16,8 @@ add_executable(
   vt_core_tests.cpp
   vt_settings_tests.cpp
   string_encoding_tests.cpp
-  diagnostic_trouble_code_tests.cpp)
+  diagnostic_trouble_code_tests.cpp
+  bus_traffic_tests.cpp)
 set_target_properties(agisovt_tests PROPERTIES CXX_STANDARD 17)
 target_link_libraries(
   agisovt_tests PRIVATE GTest::gtest_main AgISOVTCore isobus::Isobus

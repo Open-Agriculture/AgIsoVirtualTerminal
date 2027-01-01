@@ -88,7 +88,8 @@ Each implement shows up in the column on the left once it has uploaded its objec
 - "Control > Scale pools to data mask size" scales object pools that were drawn for a different data mask size to the one the VT reports.
 - "Control > Frame the first input field" helps with object pools where it is hard to see what can be edited.
 - "Control > Always on top" keeps the VT in front of other windows, and "Control > Collapse" hides it behind a small button. With "Control > Restore on alarm", an alarm mask brings it back. These three are not on Android.
-- "Troubleshooting > Diagnostics" shows the active trouble codes of the devices on the bus.
+- "Troubleshooting > Diagnostics" shows the active trouble codes of the devices on the bus, and can also read their previous ones.
+- "Troubleshooting > Bus Traffic" shows which device sends which message to whom, how often, and how many transfers were aborted. It only counts while the window is open, so open it before connecting an implement.
 - The VT's own menus and dialogs follow the language code in "Configure > Language Command". Languages without a translation are shown in English. A new install takes its language and units from the tractor ECU, if it has them.
 
 ### Translations
