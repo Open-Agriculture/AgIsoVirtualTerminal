@@ -4,6 +4,13 @@ See [BUILDING.md](BUILDING.md) for how to build the project and run the unit tes
 
 These rules apply to new and changed code. Some older code doesn't follow them yet. Please don't rewrite it in an unrelated pull request.
 
+## Before you start
+
+- **Check the standard.** For anything that changes how the VT behaves on the bus or shows an object pool, read the matching part of ISO 11783 (the virtual terminal is part 6) and name the clause in the pull request, for example "ISO 11783-6, J.5". If you don't have access to the standard, say so in the pull request. It is copyrighted, so refer to it, but don't copy its text or tables here.
+  *Why:* implements from many manufacturers rely on the standard, and what works with one of them can break another.
+- **Look for related issues.** Search the [open issues](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/issues?q=is%3Aissue+is%3Aopen) first, then the [closed ones](https://github.com/Open-Agriculture/AgIsoVirtualTerminal/issues?q=is%3Aissue+is%3Aclosed), and link what you find in the pull request: `Closes #123` if it solves the whole issue, `Part of #123` if it solves only some of it.
+  *Why:* an issue often has logs, object pools or earlier decisions that help, and a closed one shows what was already tried.
+
 ## Code
 
 - **No anonymous namespaces.** Make helper functions members of the class that uses them, and `static` only if they use no state of the object. Constants can stay at namespace scope as `constexpr`, without `static`.
