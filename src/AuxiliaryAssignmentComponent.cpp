@@ -868,7 +868,7 @@ void AuxiliaryAssignmentComponent::paint_footer(juce::Graphics &g) const
 	g.fillRect(get_row_bounds(get_rows_per_page()).withBottom(get_mask_area().getBottom()));
 
 	// The pressed control is drawn first
-	if ((View::Assignments == view) && (nullptr != selectedInput.workingSet) && message.isEmpty())
+	if ((View::Assignments == view) && (nullptr != selectedInput.workingSet))
 	{
 		footer.setLeft(get_cell(footer, 2).getX());
 	}
@@ -1193,7 +1193,7 @@ juce::String AuxiliaryAssignmentComponent::get_prompt() const
 
 			if (canPressControl)
 			{
-				prompt = (AuxiliaryPressDetector::Direction::None == selectedDirection) ? TRANS("Press it again, or OK, to assign it") : TRANS("Move it the same way again, or press OK, to assign it");
+				prompt = (AuxiliaryPressDetector::Direction::None == selectedDirection) ? TRANS("Press it again, or OK, to assign it") : TRANS("Wait a second, then move it the same way again, or press OK, to assign it");
 			}
 		}
 		else if (nullptr != selectedInput.workingSet)
