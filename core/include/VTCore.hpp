@@ -36,7 +36,7 @@ public:
 	enum class ReleaseReason
 	{
 		Released,
-		Aborted ///< A version 4 or later VT reports it as such
+		Aborted ///< A version 4 or later VT reports it as such to a version 4 or later client
 	};
 
 	/// @brief Creates the server and initializes it. Start CAN only once the window is built, as any received message can call it.
@@ -198,8 +198,11 @@ public:
 	/// @brief Gives the mask areas to the auxiliary assignment screen, unless an alarm is shown
 	void show_auxiliary_page();
 
+	/// @brief Closes the auxiliary assignment screen, and shows the previous working set or the first that can be shown
+	void close_auxiliary_page();
+
 	/// @brief Returns if the auxiliary assignment screen has the mask areas
-	/// @returns True until a working set is selected or an alarm is shown
+	/// @returns True until it is closed, a working set is selected or an alarm is shown
 	bool get_is_auxiliary_page_shown() const;
 
 	/// @brief Returns the managed working sets
@@ -368,6 +371,10 @@ private:
 	/// @brief Selects a working set, also while the auxiliary assignment screen is shown
 	/// @param[in] workingSet The working set to select
 	void show_working_set(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet);
+
+	/// @brief Shows the first working set that can be shown, if none is active
+	void show_first_working_set();
+
 	/// @brief Ends the working set's open input in the server's own order: VT ESC, the deselect, then On ESC
 	/// @param[in] workingSet The working set whose input is ended
 	void escape_open_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
@@ -394,8 +401,13 @@ private:
 	/// @param[in] touchState The touch state to report
 	void send_pointing_event(KeyActivationCode touchState);
 
-	// VT version 3 and prior can't report a Button or Key as selected
-	bool can_report_focus(std::shared_ptr<isobus::VTObject> object) const;
+	/// @brief Checks if both the VT and a client are version 4 or later, so the client knows what version 4 added
+	/// @param[in] workingSet The working set of the client
+	/// @returns True if both are version 4 or later
+	bool are_both_version_4_or_later(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const;
+
+	// Version 3 and prior can't report a Button or Key as selected
+	bool can_report_focus(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, const std::shared_ptr<isobus::VTObject> &object) const;
 
 	/// @brief Logs each version of the client that is not offered, because an older version stored it in several files
 	static void log_retired_versions(const VersionStorage &storage, std::size_t labelLength, isobus::NAME clientNAME);

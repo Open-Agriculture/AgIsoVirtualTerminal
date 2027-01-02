@@ -25,7 +25,7 @@ void OutputRectangleComponent::paint(Graphics &g)
 		lineColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, line->get_background_color());
 	}
 
-	const auto fill = PictureGraphicComponent::get_shape_fill(*this, parentWorkingSet, get_fill_attributes(), lineColour);
+	const auto fill = PictureGraphicComponent::get_shape_fill(g, *this, parentWorkingSet, get_fill_attributes(), lineColour);
 	if (fill.has_value())
 	{
 		// The fill stays inside the border, also where a side is suppressed or the line art skips a spot

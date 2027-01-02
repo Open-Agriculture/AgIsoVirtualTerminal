@@ -9,6 +9,7 @@
 #ifndef AUXILIARY_ASSIGNMENT_COMPONENT_HPP
 #define AUXILIARY_ASSIGNMENT_COMPONENT_HPP
 
+#include "AuxiliaryPressDetector.hpp"
 #include "SoftKeyMaskComponent.hpp"
 #include "isobus/isobus/isobus_virtual_terminal_server.hpp"
 
@@ -38,6 +39,12 @@ struct AuxiliaryControlSnapshot
 	struct Function
 	{
 		bool operator==(const Function &other) const;
+
+		/// @brief Returns if an input drives this function
+		bool uses_input(const WorkingSetPointer &usedWorkingSet, std::uint16_t usedObjectID) const;
+
+		/// @brief Returns if this is a function of a working set and has an accepted assignment
+		bool is_assigned_function_of(const WorkingSetPointer &owner) const;
 
 		WorkingSetPointer workingSet;
 		WorkingSetPointer inputWorkingSet; ///< nullptr if not assigned
@@ -81,6 +88,17 @@ struct AuxiliaryControlSnapshot
 	/// @returns True if it has any
 	static bool has_auxiliary_objects(const WorkingSetPointer &workingSet);
 
+	/// @brief Returns if a working set's object pool is ready to use
+	/// @param[in] workingSet The working set to check
+	/// @returns True once the pool is parsed
+	static bool is_parsed(const WorkingSetPointer &workingSet);
+
+	/// @brief Counts the functions an input drives
+	/// @param[in] inputWorkingSet The working set of the input
+	/// @param[in] inputObjectID The object ID of the input
+	/// @returns The number of functions
+	int count_functions_using(const WorkingSetPointer &inputWorkingSet, std::uint16_t inputObjectID) const;
+
 	bool operator==(const AuxiliaryControlSnapshot &other) const;
 	bool operator!=(const AuxiliaryControlSnapshot &other) const;
 
@@ -88,6 +106,13 @@ struct AuxiliaryControlSnapshot
 	std::vector<Function> functions;
 	std::vector<Input> inputs;
 	bool isPrimaryVT = false;
+
+private:
+	static bool is_auxiliary_object(const std::pair<const std::uint16_t, std::shared_ptr<isobus::VTObject>> &object);
+	static State get_assignment_state(const isobus::VirtualTerminalServer::AuxiliaryAssignment &assignment);
+	static Function make_function(const WorkingSetPointer &workingSet,
+	                              std::uint16_t objectID,
+	                              const std::vector<isobus::VirtualTerminalServer::AuxiliaryAssignment> &assignments);
 };
 
 /// @brief The assignment screen, drawn over the data mask and soft key areas as a working set would be
@@ -122,59 +147,29 @@ public:
 	void mouseUp(const juce::MouseEvent &event) override;
 
 private:
+	using Snapshot = AuxiliaryControlSnapshot;
 	using WorkingSetPointer = AuxiliaryControlSnapshot::WorkingSetPointer;
+	using Selection = AuxiliaryControlSnapshot::Input; ///< A function or an input the operator picked
 	using Result = isobus::VirtualTerminalServer::AuxiliaryAssignmentResult;
 
 	enum class View : std::uint8_t
 	{
 		Overview, ///< Counts of the inputs and functions
 		Assignments, ///< Every function and its input
-		Inputs ///< The inputs to choose from for one function
+		Inputs ///< The window that assigns an input to one function
 	};
 
 	enum class SoftKey : std::uint8_t
 	{
 		Assign,
+		Confirm,
+		Cancel,
 		Back,
 		PreviousPage,
 		NextPage,
-		ChooseInput,
 		Unassign,
 		ClearSelection,
 		Learn
-	};
-
-	/// @brief A function or an input the operator picked
-	struct Selection
-	{
-		bool is_set() const;
-		bool operator==(const Selection &other) const;
-
-		WorkingSetPointer workingSet;
-		std::uint16_t objectID = isobus::NULL_OBJECT_ID;
-	};
-
-	/// @brief What learn mode has seen of an input
-	struct LearnedInput
-	{
-		/// @brief Takes the input's latest status
-		/// @param[in] status The status
-		/// @param[in] type The function type of the input
-		/// @returns True if the operator just pressed or moved the control
-		bool update(const isobus::VirtualTerminalServer::AuxiliaryInputStatus &status, isobus::AuxiliaryFunctionType2::FunctionType type);
-
-		/// @brief Returns if an analogue lever was just moved
-		/// @param[in] status The status
-		/// @param[in] hasSecondAxis True if value 2 is a second analogue axis
-		/// @returns True if the lever moved far enough
-		bool update_lever(const isobus::VirtualTerminalServer::AuxiliaryInputStatus &status, bool hasSecondAxis);
-
-		std::uint16_t lastValue1 = 0;
-		std::uint16_t lastValue2 = 0;
-		std::uint16_t restValue1 = 0; ///< Analogue value 1 where the lever rests
-		std::uint16_t restValue2 = 0; ///< Analogue value 2 where the lever rests
-		bool hasValues = false;
-		bool wasPressed = false;
 	};
 
 	/// @brief A soft key of the current view
@@ -185,10 +180,13 @@ private:
 	};
 
 	static constexpr int HEADER_HEIGHT = 32;
-	static constexpr int FOOTER_HEIGHT = 48;
 	static constexpr int MARGIN = 4;
 	static constexpr int STATISTICS_HEIGHT = 72;
 	static constexpr int PRESSED_RING_WIDTH = 3;
+	static constexpr int DIRECTION_WIDTH = 28;
+	static constexpr int WINDOW_MARGIN = 12;
+	static constexpr int WINDOW_BUTTON_COUNT = 2; ///< OK and ESC are in the window, the other keys beside it
+	static constexpr int WINDOW_BUTTON_WIDTH = 64;
 
 	void change_view(View newView);
 	void rebuild();
@@ -200,15 +198,19 @@ private:
 	void press_row(int row);
 	void assign(const Selection &function, const Selection &input);
 	void show_message(const juce::String &text, bool isError);
-	void select_input(const Selection &input);
+	void open_window(const Selection &function);
+	void select_input(const Selection &input, AuxiliaryPressDetector::Direction direction);
+	void show_page_of_selected_input();
 
 	void paint_header(juce::Graphics &g) const;
 	void paint_statistics(juce::Graphics &g) const;
 	void paint_row(juce::Graphics &g, int row) const;
+	void paint_direction(juce::Graphics &g, juce::Rectangle<int> area) const;
 	void paint_footer(juce::Graphics &g) const;
 	void paint_soft_keys(juce::Graphics &g) const;
 
 	std::vector<Key> get_soft_keys() const;
+	juce::Rectangle<int> get_mask_area() const;
 	juce::Rectangle<int> get_soft_key_bounds(int slot) const;
 	int get_soft_key_slot_at(juce::Point<int> position) const;
 	juce::Rectangle<int> get_row_bounds(int row) const;
@@ -221,6 +223,8 @@ private:
 	int get_page_count() const;
 	bool get_is_row_dimmed(int row) const;
 	bool get_is_learn_mode_wanted() const;
+	bool get_can_confirm() const;
+	bool get_is_input_replaced() const;
 	const AuxiliaryControlSnapshot::Function *get_selected_function() const;
 	const AuxiliaryControlSnapshot::Function *get_function_on_row(int row) const;
 	const AuxiliaryControlSnapshot::Input *get_input_on_row(int row) const;
@@ -232,16 +236,24 @@ private:
 	static juce::String get_type_text(const WorkingSetPointer &workingSet, std::uint16_t objectID);
 	static juce::Font get_font(float height, bool isBold = false);
 
+	/// @brief Returns a reserved type if the object is not an Auxiliary Input Type 2
+	static AuxiliaryPressDetector::FunctionType get_input_function_type(const WorkingSetPointer &workingSet, std::uint16_t inputObjectID);
+	static void draw_text(juce::Graphics &g, const juce::String &text, juce::Rectangle<int> area, const juce::Font &font, juce::Colour colour);
+	static void draw_triangle(juce::Graphics &g, juce::Rectangle<float> area, float rotation);
+
 	isobus::VirtualTerminalServer &vtServer;
 	AuxiliaryControlSnapshot snapshot;
 	std::vector<std::shared_ptr<juce::Component>> designators;
 	std::vector<std::pair<juce::Rectangle<int>, juce::Colour>> designatorBackgrounds;
-	std::map<std::pair<isobus::VirtualTerminalServerManagedWorkingSet *, std::uint16_t>, LearnedInput> learnedInputs;
+	std::map<std::pair<WorkingSetPointer, std::uint16_t>, AuxiliaryPressDetector> learnedInputs; ///< Owns the working sets, so a new one never gets the address of an old one
 	Selection selectedFunction;
 	Selection selectedInput;
+	AuxiliaryPressDetector::Direction selectedDirection = AuxiliaryPressDetector::Direction::None; ///< Which way the selected input was moved
 	juce::String message;
+	juce::Image windowBackground; ///< The assignments behind the window
 	View view = View::Overview;
 	int page = 0;
+	int assignmentsPage = 0; ///< The page to go back to from the inputs
 	int pressedSoftKeySlot = -1;
 	bool isShown = false;
 	bool isLearnModeSwitchedOn = true; ///< The operator can turn it off to try the controls

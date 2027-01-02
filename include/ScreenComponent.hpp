@@ -110,7 +110,7 @@ private:
 	/// @brief Sends the alarm ACK command when the ACK button is pressed or released
 	void on_ack_button_state_change();
 
-	/// @brief Opens the auxiliary assignment screen
+	/// @brief Opens the auxiliary assignment screen, or closes it
 	void on_aux_button_click();
 
 	/// @brief Shows the auxiliary assignment screen or the mask areas, as the core tells

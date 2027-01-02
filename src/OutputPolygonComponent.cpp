@@ -147,7 +147,7 @@ void OutputPolygonComponent::paint(Graphics &g)
 		pixelCentres.applyTransform(AffineTransform::translation(0.5f, 0.5f));
 
 		// Open polygons are never filled
-		const auto fill = (PolygonType::Open != get_type()) ? PictureGraphicComponent::get_shape_fill(*this, parentWorkingSet, get_fill_attributes(), lineColour) : std::nullopt;
+		const auto fill = (PolygonType::Open != get_type()) ? PictureGraphicComponent::get_shape_fill(g, *this, parentWorkingSet, get_fill_attributes(), lineColour) : std::nullopt;
 		if (fill.has_value())
 		{
 			Path border;

@@ -83,7 +83,7 @@ Each implement shows up in the column on the left once it has uploaded its objec
 
 - Number inputs open an on-screen keypad, so the VT can be used on a touchscreen.
 - If an implement has more soft keys than the VT has room for, use the page buttons below the soft keys to switch between them.
-- "Configure > ACK button" can show a dedicated ACK button while an alarm mask is active, and sets a keyboard key that acknowledges alarms.
+- A dedicated ACK button shows while an alarm mask is active. "Configure > ACK button" can hide it, and sets a keyboard key that acknowledges alarms.
 - "Configure > Reported Hardware Capabilities" sets the data mask size, the soft key size, and the number of soft key columns and rows that the VT reports to implements.
 - "Control > Fit masks to window" scales the data and soft key masks to fill the window.
 - "Control > Scale pools to data mask size" scales object pools that were drawn for a different data mask size to the one the VT reports.
