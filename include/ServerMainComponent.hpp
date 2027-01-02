@@ -27,6 +27,7 @@
 #include "isobus/isobus/isobus_diagnostic_protocol.hpp"
 #include "isobus/isobus/isobus_time_date_interface.hpp"
 
+#include <atomic>
 #include <filesystem>
 #include <functional>
 #include <future>
@@ -91,6 +92,9 @@ public:
 
 	void paint(juce::Graphics &g) override;
 	void resized() override;
+
+	/// @brief Starts the CAN interface when the CAN status is pressed while it is stopped
+	void mouseUp(const juce::MouseEvent &event) override;
 	void parentHierarchyChanged() override;
 
 	ApplicationCommandTarget *getNextCommandTarget() override;
@@ -102,6 +106,9 @@ public:
 	void menuItemSelected(int, int) override;
 
 	void save_settings();
+
+	/// @brief Saves only the window's position and size, for the next start
+	void save_window_state() const;
 
 	static constexpr std::uint32_t PCAN_DRIVER_INDEX = 0; ///< Where the PEAK PCAN driver is in the Windows CAN driver list
 	static constexpr std::uint32_t CANDLELIGHT_DRIVER_INDEX = 4; ///< Where the candleLight driver is in the Windows CAN driver list
@@ -249,6 +256,16 @@ private:
 	/// @returns The window state, or an empty string if there is no window yet
 	juce::String get_window_state() const;
 
+	/// @brief Returns where the CAN status is drawn, at the right end of the menu bar
+	juce::Rectangle<int> get_can_status_area() const;
+
+	/// @brief Updates the traffic in the CAN status, and blinks it while no messages arrive
+	void update_can_traffic();
+
+	/// @brief Notes that another device sent something
+	/// @attention Called from the CAN stack's thread
+	void on_can_frame_received();
+
 	/// @brief Applies the always on top setting to the window which contains this component.
 	/// @attention This cannot be done while this component is being constructed, because it is
 	/// not inside its window yet at that point.
@@ -383,6 +400,9 @@ private:
 	void clear_iso_data();
 
 	static constexpr int CAN_STATUS_INDICATOR_WIDTH = 150;
+	static constexpr std::uint32_t CAN_SILENCE_TIMEOUT_MS = 3000;
+	static constexpr std::uint32_t CAN_STATUS_BLINK_MS = 500;
+	static constexpr std::uint32_t CAN_TRAFFIC_UPDATE_MS = 1000;
 	static constexpr std::uint32_t RECONNECT_INTERVAL_MS = 2000;
 	static constexpr juce::int64 UPDATE_CHECK_INTERVAL_MS = 60LL * 60LL * 1000LL;
 	std::string screenCaptureDirArgument = "";
@@ -434,6 +454,10 @@ private:
 	std::uint8_t numberOfPoolsToRender = 0;
 	bool needToRepaint = false;
 	std::set<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> workingSetsToRedraw;
+	std::atomic<std::uint32_t> lastCanFrameTimestamp_ms = { 0 };
+	std::uint32_t canTrafficTimestamp_ms = 0;
+	int canTraffic_kbps = 0;
+	bool isCanStatusDimmed = false;
 	bool canAdapterConnected = false;
 	bool canInterfaceRunning = false;
 	bool autostart = false;

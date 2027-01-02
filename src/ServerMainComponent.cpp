@@ -424,8 +424,9 @@ void ServerMainComponent::timerCallback()
 		canAdapterConnected = isAdapterConnected;
 		canInterfaceRunning = isInterfaceRunning;
 		canReconnecting = isWaitingForAdapter;
-		repaint(getWidth() - CAN_STATUS_INDICATOR_WIDTH, 0, CAN_STATUS_INDICATOR_WIDTH, juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight());
+		repaint(get_can_status_area());
 	}
+	update_can_traffic();
 
 	core.repeat_pointing_event();
 
@@ -480,7 +481,7 @@ void ServerMainComponent::paint(juce::Graphics &g)
 	// (Our component is opaque, so we must completely fill the background with a solid colour)
 	g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
 
-	auto statusArea = juce::Rectangle<int>(getWidth() - CAN_STATUS_INDICATOR_WIDTH, 0, CAN_STATUS_INDICATOR_WIDTH, juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight());
+	auto statusArea = get_can_status_area();
 	{
 		juce::Graphics::ScopedSaveState backgroundState(g);
 		g.setOrigin(menuBar.getRight(), 0); // Also behind the Collapse button
@@ -495,11 +496,59 @@ void ServerMainComponent::paint(juce::Graphics &g)
 		statusColour = canAdapterConnected ? juce::Colours::limegreen : juce::Colours::red;
 		statusText = canAdapterConnected ? TRANS("CAN Connected") : TRANS("CAN Disconnected");
 	}
-	g.setColour(statusColour);
-	g.fillEllipse(statusArea.removeFromLeft(statusArea.getHeight()).reduced(7).toFloat());
+	if (canInterfaceRunning && canAdapterConnected)
+	{
+		statusText += "\n" + juce::String(canTraffic_kbps) + " kbit/s";
+	}
+	g.setColour(statusColour.withMultipliedAlpha(isCanStatusDimmed ? 0.2f : 1.0f));
+	g.fillEllipse(statusArea.removeFromLeft(36).withSizeKeepingCentre(24, 24).toFloat());
 	g.setColour(getLookAndFeel().findColour(juce::Label::textColourId));
 	g.setFont(14.0f);
-	g.drawText(statusText, statusArea, juce::Justification::centredLeft);
+	g.drawFittedText(statusText, statusArea, juce::Justification::centredLeft, 2);
+}
+
+void ServerMainComponent::update_can_traffic()
+{
+	// The status blinks while nobody else sends anything
+	const bool isSilent = canInterfaceRunning && canAdapterConnected && isobus::SystemTiming::time_expired_ms(lastCanFrameTimestamp_ms, CAN_SILENCE_TIMEOUT_MS);
+	const bool isDimmed = isSilent && (0 != ((isobus::SystemTiming::get_timestamp_ms() / CAN_STATUS_BLINK_MS) % 2));
+	int traffic_kbps = canTraffic_kbps;
+
+	if (isobus::SystemTiming::time_expired_ms(canTrafficTimestamp_ms, CAN_TRAFFIC_UPDATE_MS))
+	{
+		// The bus load is in percent of 250 kbit/s
+		traffic_kbps = juce::roundToInt(isobus::CANNetworkManager::CANNetwork.get_estimated_busload(0) * 2.5f);
+		canTrafficTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+	}
+
+	if ((isDimmed != isCanStatusDimmed) || (traffic_kbps != canTraffic_kbps))
+	{
+		isCanStatusDimmed = isDimmed;
+		canTraffic_kbps = traffic_kbps;
+		repaint(get_can_status_area());
+	}
+}
+
+void ServerMainComponent::on_can_frame_received()
+{
+	lastCanFrameTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+}
+
+void ServerMainComponent::mouseUp(const juce::MouseEvent &event)
+{
+	const auto statusArea = get_can_status_area();
+	const bool isStatusPressed = statusArea.contains(event.getMouseDownPosition()) && statusArea.contains(event.getPosition());
+
+	// Only starts, so a stray touch can't stop a running VT
+	if (isStatusPressed && (!hasStartBeenCalled) && (!is_waiting_for_adapter()))
+	{
+		mCommandManager.invokeDirectly(static_cast<int>(CommandIDs::StartStop), true);
+	}
+}
+
+juce::Rectangle<int> ServerMainComponent::get_can_status_area() const
+{
+	return { getWidth() - CAN_STATUS_INDICATOR_WIDTH, 0, CAN_STATUS_INDICATOR_WIDTH, juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight() };
 }
 
 void ServerMainComponent::resized()
@@ -1208,6 +1257,17 @@ juce::String ServerMainComponent::get_window_state() const
 	return {};
 }
 
+void ServerMainComponent::save_window_state() const
+{
+	const auto windowState = get_window_state();
+
+	// Until the saved state is applied, the window is still at its default place
+	if ((!needToApplyWindowState) && windowState.isNotEmpty())
+	{
+		Settings::save_window_state(windowState);
+	}
+}
+
 void ServerMainComponent::apply_window_state()
 {
 	auto *topLevelComponent = getTopLevelComponent();
@@ -1712,6 +1772,10 @@ void ServerMainComponent::open_can_interface(bool retry)
 		diagnosticProtocol->update();
 	});
 	canLog.register_can_listeners();
+	lastCanFrameTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
+	isobus::CANHardwareInterface::get_can_frame_received_event_dispatcher().add_listener([this](const isobus::CANMessageFrame &) {
+		on_can_frame_received();
+	});
 
 	bool started = isobus::CANHardwareInterface::start();
 	screen.dataMaskRenderer.set_has_started(true);
