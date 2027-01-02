@@ -54,7 +54,7 @@ void OutputEllipseComponent::paint(Graphics &g)
 	if (nullptr != line)
 	{
 		const auto lineColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, line->get_background_color());
-		const auto fill = PictureGraphicComponent::get_shape_fill(*this, parentWorkingSet, get_fill_attributes(), lineColour);
+		const auto fill = PictureGraphicComponent::get_shape_fill(g, *this, parentWorkingSet, get_fill_attributes(), lineColour);
 
 		const float lineWidth = line->get_width();
 		const float wOffset = lineWidth / 2.0f;
