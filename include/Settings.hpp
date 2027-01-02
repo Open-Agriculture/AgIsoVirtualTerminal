@@ -43,6 +43,11 @@ public:
 	/// @returns true if the settings file was written
 	static bool save_claimed_address(int address, const String &name);
 
+	/// @brief Saves the window's position and size and leaves the other saved settings alone
+	/// @param[in] windowState The window state, in JUCE's form
+	/// @returns true if the settings file was written
+	static bool save_window_state(const String &windowState);
+
 	int vt_number() const;
 
 private:
