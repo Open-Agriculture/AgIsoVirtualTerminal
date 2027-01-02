@@ -192,6 +192,20 @@ public:
 	/// @param[in] index The index of the working set in the list of managed working sets
 	void change_selected_working_set(std::uint8_t index);
 
+	/// @brief Gives the mask areas to the auxiliary assignment screen, unless an alarm is shown
+	void show_auxiliary_page();
+
+	/// @brief Closes the auxiliary assignment screen, and shows the previous working set or the first that can be shown
+	void close_auxiliary_page();
+
+	/// @brief Returns if the auxiliary assignment screen has the mask areas
+	/// @returns True until it is closed, a working set is selected or an alarm is shown
+	bool get_is_auxiliary_page_shown() const;
+
+	/// @brief Returns the managed working sets
+	/// @returns The working sets in the order they are listed
+	const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &get_working_sets() const;
+
 	/// @returns True if the active working set shows an alarm mask
 	bool is_active_alarm_mask() const;
 
@@ -350,6 +364,14 @@ private:
 	std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> get_highest_priority_alarm_working_set() const;
 	void show_highest_priority_alarm();
 	void clear_active_working_set();
+
+	/// @brief Selects a working set, also while the auxiliary assignment screen is shown
+	/// @param[in] workingSet The working set to select
+	void show_working_set(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet);
+
+	/// @brief Shows the first working set that can be shown, if none is active
+	void show_first_working_set();
+
 	/// @brief Ends the working set's open input in the server's own order: VT ESC, the deselect, then On ESC
 	/// @param[in] workingSet The working set whose input is ended
 	void escape_open_input(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet);
@@ -428,6 +450,7 @@ private:
 	std::uint16_t touchedFocusObjectID = isobus::NULL_OBJECT_ID; ///< The object the operator gave the focus
 	std::uint16_t alarmAckKeyMaskId = isobus::NULL_OBJECT_ID;
 	std::uint32_t nextAlarmActivation = 0;
+	bool auxiliaryPageShown = false; ///< The assignment screen covers the mask areas, so no working set is active
 };
 
 #endif // VT_CORE_HPP

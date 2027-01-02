@@ -386,6 +386,15 @@ TEST_F(VTCoreTests, ListsTheSpecialControlsObjectAsSupportedFromVersion6On)
 	EXPECT_EQ(1, std::count(supportedObjects.begin(), supportedObjects.end(), SPECIAL_CONTROLS));
 }
 
+TEST_F(VTCoreTests, ListsTheAuxiliaryType2ObjectsAsSupported)
+{
+	const auto supportedObjects = core.get_supported_objects();
+
+	EXPECT_EQ(1, std::count(supportedObjects.begin(), supportedObjects.end(), static_cast<std::uint8_t>(isobus::VirtualTerminalObjectType::AuxiliaryFunctionType2)));
+	EXPECT_EQ(1, std::count(supportedObjects.begin(), supportedObjects.end(), static_cast<std::uint8_t>(isobus::VirtualTerminalObjectType::AuxiliaryInputType2)));
+	EXPECT_TRUE(std::is_sorted(supportedObjects.begin(), supportedObjects.end()));
+}
+
 TEST_F(VTCoreTests, ReportsTheDataMaskSizeInItsSettings)
 {
 	core.get_settings().dataMaskSize = 240;
@@ -1071,6 +1080,73 @@ TEST_F(VTCoreBusTests, OfTwoEqualAlarmsTheFirstStaysShownUntilItEnds)
 	ASSERT_TRUE(change_active_mask(0x3C, 1000));
 	window.run_posted();
 	EXPECT_EQ(second, core.get_active_working_set());
+}
+
+TEST_F(VTCoreBusTests, TheAuxiliaryPageStaysUntilTheOperatorSelectsAWorkingSet)
+{
+	const auto first = connect_client(0x3C);
+	const auto second = connect_client(0x3D);
+	ASSERT_NE(nullptr, first);
+	ASSERT_NE(nullptr, second);
+
+	core.show_auxiliary_page();
+	EXPECT_TRUE(core.get_is_auxiliary_page_shown());
+	EXPECT_EQ(nullptr, core.get_active_working_set());
+	EXPECT_EQ(1U, window.count("working_set_cleared"));
+
+	core.select_working_set(second);
+	EXPECT_TRUE(core.get_is_auxiliary_page_shown());
+	EXPECT_EQ(nullptr, core.get_active_working_set());
+
+	core.change_selected_working_set(0);
+	EXPECT_FALSE(core.get_is_auxiliary_page_shown());
+	EXPECT_EQ(core.get_working_sets().front(), core.get_active_working_set());
+}
+
+TEST_F(VTCoreBusTests, ClosingTheAuxiliaryPageShowsThePreviousWorkingSet)
+{
+	const auto first = connect_client(0x3C);
+	const auto second = connect_client(0x3D);
+	ASSERT_NE(nullptr, first);
+	ASSERT_NE(nullptr, second);
+	core.change_selected_working_set(1);
+	const auto previous = core.get_active_working_set();
+	ASSERT_EQ(core.get_working_sets().at(1), previous);
+
+	core.show_auxiliary_page();
+	core.close_auxiliary_page();
+	EXPECT_FALSE(core.get_is_auxiliary_page_shown());
+	EXPECT_EQ(previous, core.get_active_working_set());
+}
+
+TEST_F(VTCoreBusTests, TheAuxiliaryPageClosesWithoutASelectableWorkingSet)
+{
+	Bytes unselectablePool = TEST_POOL;
+	unselectablePool.at(4) = 0x00;
+	ASSERT_NE(nullptr, connect_client(0x3C, unselectablePool));
+
+	core.show_auxiliary_page();
+	ASSERT_TRUE(core.get_is_auxiliary_page_shown());
+	core.close_auxiliary_page();
+	EXPECT_FALSE(core.get_is_auxiliary_page_shown());
+	EXPECT_EQ(nullptr, core.get_active_working_set());
+}
+
+TEST_F(VTCoreBusTests, AnAlarmTakesTheScreenFromTheAuxiliaryPage)
+{
+	const auto workingSet = connect_client(0x3C);
+	ASSERT_NE(nullptr, workingSet);
+	core.show_auxiliary_page();
+	ASSERT_TRUE(core.get_is_auxiliary_page_shown());
+
+	ASSERT_TRUE(change_active_mask(0x3C, 2000));
+	window.run_posted();
+	EXPECT_FALSE(core.get_is_auxiliary_page_shown());
+	EXPECT_EQ(workingSet, core.get_active_working_set());
+
+	core.show_auxiliary_page();
+	EXPECT_FALSE(core.get_is_auxiliary_page_shown());
+	EXPECT_EQ(workingSet, core.get_active_working_set());
 }
 
 TEST_F(VTCoreBusTests, SelectingAnotherWorkingSetShowsItsMask)

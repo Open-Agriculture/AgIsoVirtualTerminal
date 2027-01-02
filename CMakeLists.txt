@@ -125,6 +125,7 @@ set(AGISOVT_RENDER_SOURCES
     "src/AlarmMaskComponent.cpp"
     "src/DataMaskRenderAreaComponent.cpp"
     "src/ScreenComponent.cpp"
+    "src/AuxiliaryAssignmentComponent.cpp"
     "src/JuceManagedWorkingSetCache.cpp"
     "src/OutputRectangleComponent.cpp"
     "src/OutputStringComponent.cpp"

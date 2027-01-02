@@ -9,6 +9,7 @@
 #ifndef SCREEN_COMPONENT_HPP
 #define SCREEN_COMPONENT_HPP
 
+#include "AuxiliaryAssignmentComponent.hpp"
 #include "DataMaskRenderAreaComponent.hpp"
 #include "JuceHeader.h"
 #include "SoftKeyMaskRenderAreaComponent.hpp"
@@ -22,6 +23,8 @@ public:
 	/// @brief Creates the three areas
 	/// @param[in] vtCore The core whose working sets the areas draw, which must outlive this component
 	explicit ScreenComponent(VTCore &vtCore);
+
+	~ScreenComponent() override;
 
 	/// @brief Magnifies the areas, each around its own top left corner
 	/// @param[in] newMaskScale The data mask and soft key areas' scale
@@ -72,6 +75,11 @@ public:
 	/// @param[in] shouldBeVisible True to show the button
 	void set_ack_button_visible(bool shouldBeVisible);
 
+	/// @brief Gives the auxiliary assignment screen the current assignments while it is shown
+	void update_auxiliary_page();
+
+	void paintOverChildren(juce::Graphics &g) override;
+
 	void resized() override;
 
 	/// @brief The working set selector
@@ -81,10 +89,11 @@ public:
 	DataMaskRenderAreaComponent dataMaskRenderer;
 
 private:
-	class AckButton : public juce::TextButton
+	/// @brief A button of the VT's own in the column, such as ACK and AUX
+	class ColumnButton : public juce::TextButton
 	{
 	public:
-		AckButton();
+		explicit ColumnButton(const juce::String &label);
 
 		void paintButton(juce::Graphics &g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
 
@@ -95,18 +104,41 @@ private:
 	/// @brief Scrolls the list just far enough to show the active working set
 	void handleAsyncUpdate() override;
 
-	/// @brief Sizes the ACK button and the list above it to the data mask area's height
+	/// @brief Sizes the ACK and AUX buttons and the list above them to the data mask area's height
 	void layout_working_set_column();
 
 	/// @brief Sends the alarm ACK command when the ACK button is pressed or released
 	void on_ack_button_state_change();
 
+	/// @brief Opens the auxiliary assignment screen, or closes it
+	void on_aux_button_click();
+
+	/// @brief Shows the auxiliary assignment screen or the mask areas, as the core tells
+	void update_auxiliary_page_visibility();
+
+	/// @brief Shows the AUX button while a working set has auxiliary functions or inputs, or its screen is shown
+	void update_aux_button();
+
+	/// @brief Passes an assignment event to the assignment screen, and marks the AUX button for a problem
+	/// @param[in] assignment The assignment
+	/// @param[in] event What happened to it
+	void on_auxiliary_assignment_event(const isobus::VirtualTerminalServer::AuxiliaryAssignment &assignment, isobus::VirtualTerminalServer::AuxiliaryAssignmentEvent event);
+
+	/// @brief Collects the auxiliary functions, inputs and assignments for the assignment screen
+	/// @returns The current state
+	AuxiliaryControlSnapshot get_auxiliary_snapshot() const;
+
 	juce::Viewport workingSetViewport;
 	std::weak_ptr<isobus::VirtualTerminalServerManagedWorkingSet> shownWorkingSet;
 	SoftKeyMaskRenderAreaComponent softKeyMaskRenderer;
+	AuxiliaryAssignmentComponent auxiliaryPage;
 	VTCore &core;
-	AckButton ackButton;
+	ColumnButton ackButton;
+	ColumnButton auxButton;
+	isobus::EventCallbackHandle auxiliaryAssignmentListener = 0;
+	isobus::EventCallbackHandle auxiliaryInputStatusListener = 0;
 	bool ackButtonPressed = false;
+	bool hasAuxiliaryNotice = false; ///< An assignment had a problem while its screen was closed
 	float maskScale = 1.0f;
 	float selectorScale = 1.0f;
 };
