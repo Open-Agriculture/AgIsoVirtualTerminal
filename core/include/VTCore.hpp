@@ -127,6 +127,9 @@ public:
 	/// @brief Activates a working set while none is active
 	void select_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
 
+	/// @brief Activates the working set a client asked for
+	bool activate_requested_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
+
 	/// @brief Stops presenting a working set whose object pool the client deleted
 	void object_pool_deleted(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet) override;
 
@@ -450,6 +453,7 @@ private:
 	std::uint16_t touchedFocusObjectID = isobus::NULL_OBJECT_ID; ///< The object the operator gave the focus
 	std::uint16_t alarmAckKeyMaskId = isobus::NULL_OBJECT_ID;
 	std::uint32_t nextAlarmActivation = 0;
+	bool serverRunsMaskMacros = false; ///< The server runs On Hide and On Show itself after a switch a client asked for
 	bool auxiliaryPageShown = false; ///< The assignment screen covers the mask areas, so no working set is active
 };
 
