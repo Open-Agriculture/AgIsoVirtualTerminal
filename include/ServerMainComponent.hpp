@@ -91,6 +91,9 @@ public:
 
 	void paint(juce::Graphics &g) override;
 	void resized() override;
+
+	/// @brief Starts the CAN interface when the CAN status is pressed while it is stopped
+	void mouseUp(const juce::MouseEvent &event) override;
 	void parentHierarchyChanged() override;
 
 	ApplicationCommandTarget *getNextCommandTarget() override;
@@ -251,6 +254,9 @@ private:
 	/// component, in the form used by the settings file.
 	/// @returns The window state, or an empty string if there is no window yet
 	juce::String get_window_state() const;
+
+	/// @brief Returns where the CAN status is drawn, at the right end of the menu bar
+	juce::Rectangle<int> get_can_status_area() const;
 
 	/// @brief Applies the always on top setting to the window which contains this component.
 	/// @attention This cannot be done while this component is being constructed, because it is

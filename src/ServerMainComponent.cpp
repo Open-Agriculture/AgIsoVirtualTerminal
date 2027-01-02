@@ -424,7 +424,7 @@ void ServerMainComponent::timerCallback()
 		canAdapterConnected = isAdapterConnected;
 		canInterfaceRunning = isInterfaceRunning;
 		canReconnecting = isWaitingForAdapter;
-		repaint(getWidth() - CAN_STATUS_INDICATOR_WIDTH, 0, CAN_STATUS_INDICATOR_WIDTH, juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight());
+		repaint(get_can_status_area());
 	}
 
 	core.repeat_pointing_event();
@@ -480,7 +480,7 @@ void ServerMainComponent::paint(juce::Graphics &g)
 	// (Our component is opaque, so we must completely fill the background with a solid colour)
 	g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
 
-	auto statusArea = juce::Rectangle<int>(getWidth() - CAN_STATUS_INDICATOR_WIDTH, 0, CAN_STATUS_INDICATOR_WIDTH, juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight());
+	auto statusArea = get_can_status_area();
 	{
 		juce::Graphics::ScopedSaveState backgroundState(g);
 		g.setOrigin(menuBar.getRight(), 0); // Also behind the Collapse button
@@ -500,6 +500,23 @@ void ServerMainComponent::paint(juce::Graphics &g)
 	g.setColour(getLookAndFeel().findColour(juce::Label::textColourId));
 	g.setFont(14.0f);
 	g.drawText(statusText, statusArea, juce::Justification::centredLeft);
+}
+
+void ServerMainComponent::mouseUp(const juce::MouseEvent &event)
+{
+	const auto statusArea = get_can_status_area();
+	const bool isStatusPressed = statusArea.contains(event.getMouseDownPosition()) && statusArea.contains(event.getPosition());
+
+	// Only starts, so a stray touch can't stop a running VT
+	if (isStatusPressed && (!hasStartBeenCalled) && (!is_waiting_for_adapter()))
+	{
+		mCommandManager.invokeDirectly(static_cast<int>(CommandIDs::StartStop), true);
+	}
+}
+
+juce::Rectangle<int> ServerMainComponent::get_can_status_area() const
+{
+	return { getWidth() - CAN_STATUS_INDICATOR_WIDTH, 0, CAN_STATUS_INDICATOR_WIDTH, juce::LookAndFeel::getDefaultLookAndFeel().getDefaultMenuBarHeight() };
 }
 
 void ServerMainComponent::resized()
