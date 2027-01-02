@@ -396,6 +396,7 @@ void ServerMainComponent::show_operator_notice(std::shared_ptr<isobus::VirtualTe
 void ServerMainComponent::timerCallback()
 {
 	core.update();
+	screen.update_auxiliary_page();
 
 	if (!languageSelected && (nullptr != tractorLanguageRequest) && tractorLanguageRequest->update(core.get_language_command_interface()))
 	{

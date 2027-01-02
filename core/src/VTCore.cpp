@@ -161,7 +161,7 @@ std::vector<std::array<std::uint8_t, 7>> VTCore::get_versions(isobus::NAME clien
 std::vector<std::uint8_t> VTCore::get_supported_objects() const
 {
 	// These are defined by ISO 11783-6 Table A.1 "Virtual terminal objects"
-	std::vector<std::uint8_t> retVal = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 37, 39 };
+	std::vector<std::uint8_t> retVal = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 31, 32, 37, 38, 39 };
 
 	if (settings.version >= VTVersion::Version6)
 	{
@@ -267,8 +267,31 @@ void VTCore::object_pool_parse_finished(std::shared_ptr<isobus::VirtualTerminalS
 
 void VTCore::select_working_set(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
 {
+	// The operator leaves the assignment screen by choosing a working set
+	if (!auxiliaryPageShown)
+	{
+		show_working_set(workingSet);
+	}
+}
+
+void VTCore::show_working_set(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
+{
 	const auto position = std::find(managedWorkingSetList.begin(), managedWorkingSetList.end(), workingSet);
 	change_selected_working_set(static_cast<std::uint8_t>(std::distance(managedWorkingSetList.begin(), position)));
+}
+
+void VTCore::show_first_working_set()
+{
+	for (std::size_t i = 0; (nullptr == activeWorkingSet) && (!auxiliaryPageShown) && (i < managedWorkingSetList.size()); i++)
+	{
+		const auto &nextWorkingSet = managedWorkingSetList.at(i);
+
+		if ((isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined == nextWorkingSet->get_object_pool_processing_state()) &&
+		    (0 == rejectedWorkingSets.count(nextWorkingSet)))
+		{
+			change_selected_working_set(static_cast<std::uint8_t>(i));
+		}
+	}
 }
 
 void VTCore::object_pool_deleted(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
@@ -410,9 +433,15 @@ void VTCore::change_selected_working_set(std::uint8_t index)
 			escape_open_input(activeWorkingSet);
 			process_macro(activeWorkingSet->get_working_set_object(), isobus::EventID::OnDeactivate, isobus::VirtualTerminalObjectType::WorkingSet, activeWorkingSet);
 			// Read after the macros, as a Change Active Mask in them has already shown its new mask
-			const auto hiddenMask = activeWorkingSet->get_object_by_id(std::static_pointer_cast<isobus::WorkingSet>(activeWorkingSet->get_working_set_object())->get_active_mask());
-			process_macro(hiddenMask, isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::DataMask, activeWorkingSet);
-			process_macro(hiddenMask, isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::AlarmMask, activeWorkingSet);
+			const auto hiddenWorkingSetObject = std::static_pointer_cast<isobus::WorkingSet>(activeWorkingSet->get_working_set_object());
+
+			// Load Version clears the pool, and it stays empty if the stored one can't be parsed
+			if (nullptr != hiddenWorkingSetObject)
+			{
+				const auto hiddenMask = activeWorkingSet->get_object_by_id(hiddenWorkingSetObject->get_active_mask());
+				process_macro(hiddenMask, isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::DataMask, activeWorkingSet);
+				process_macro(hiddenMask, isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::AlarmMask, activeWorkingSet);
+			}
 		}
 
 		activeWorkingSetMasterAddress = ws->get_control_function()->get_address();
@@ -428,6 +457,7 @@ void VTCore::change_selected_working_set(std::uint8_t index)
 			lastDataMaskWorkingSet = ws;
 		}
 
+		auxiliaryPageShown = false;
 		window.show_active_mask(ws, false);
 		activeWorkingSet = ws;
 		window.update_ack_button_visibility();
@@ -492,10 +522,11 @@ void VTCore::set_button_held(std::shared_ptr<isobus::VirtualTerminalServerManage
 
 void VTCore::release_held_buttons(HeldKind kind, ReleaseReason reason)
 {
-	const auto activationCode = ((ReleaseReason::Aborted == reason) && (settings.version >= VTVersion::Version4)) ? KeyActivationCode::ButtonPressAborted : KeyActivationCode::ButtonUnlatchedOrReleased;
-
 	const auto releasedButtons = std::stable_partition(heldButtons.begin(), heldButtons.end(), [kind](const HeldButtonData &button) { return kind != button.kind; });
-	std::for_each(releasedButtons, heldButtons.end(), [this, activationCode](const HeldButtonData &button) { send_held_button_activation(button, activationCode); });
+	std::for_each(releasedButtons, heldButtons.end(), [this, reason](const HeldButtonData &button) {
+		const bool sendAborted = (ReleaseReason::Aborted == reason) && are_both_version_4_or_later(button.associatedWorkingSet);
+		send_held_button_activation(button, sendAborted ? KeyActivationCode::ButtonPressAborted : KeyActivationCode::ButtonUnlatchedOrReleased);
+	});
 	heldButtons.erase(releasedButtons, heldButtons.end());
 }
 
@@ -533,9 +564,15 @@ void VTCore::send_alarm_ack_command(KeyActivationCode activationCode)
 	{
 		if (activeWorkingSetMasterAddress == ws->get_control_function()->get_address())
 		{
-			alarmAckKeyMaskId = std::static_pointer_cast<isobus::WorkingSet>(ws->get_working_set_object())->get_active_mask();
-			alarmAckKeyWs = ws->get_control_function();
-			send_soft_key_activation_message(activationCode, isobus::NULL_OBJECT_ID, alarmAckKeyMaskId, 0, alarmAckKeyWs);
+			const auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(ws->get_working_set_object());
+
+			// Load Version clears the pool until the stored one is parsed. A press that isn't sent must not leave a release behind
+			if (nullptr != workingSetObject)
+			{
+				alarmAckKeyMaskId = workingSetObject->get_active_mask();
+				alarmAckKeyWs = ws->get_control_function();
+				send_soft_key_activation_message(activationCode, isobus::NULL_OBJECT_ID, alarmAckKeyMaskId, 0, alarmAckKeyWs);
+			}
 			return;
 		}
 	}
@@ -679,8 +716,8 @@ void VTCore::repeat_pointing_event()
 
 void VTCore::focus_touched_object(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet, std::shared_ptr<isobus::VTObject> object, bool openForInput)
 {
-	// Below VT version 4 a Button or Key can't be selected, so the focus stays where it is
-	if ((nullptr == workingSet) || (!can_report_focus(object)))
+	// Below version 4 a Button or Key can't be selected, so the focus stays where it is
+	if ((nullptr == workingSet) || (!can_report_focus(workingSet, object)))
 	{
 		return;
 	}
@@ -692,7 +729,7 @@ void VTCore::focus_touched_object(std::shared_ptr<isobus::VirtualTerminalServerM
 	{
 		const auto previous = workingSet->get_object_by_id(previousID);
 
-		if (can_report_focus(previous))
+		if (can_report_focus(workingSet, previous))
 		{
 			send_select_input_object_message(previousID, false, false, destination);
 		}
@@ -728,7 +765,7 @@ void VTCore::drop_touched_focus(std::shared_ptr<isobus::VirtualTerminalServerMan
 		return;
 	}
 
-	if ((reportedObjectID != touchedFocusObjectID) && can_report_focus(workingSet->get_object_by_id(touchedFocusObjectID)))
+	if ((reportedObjectID != touchedFocusObjectID) && can_report_focus(workingSet, workingSet->get_object_by_id(touchedFocusObjectID)))
 	{
 		send_select_input_object_message(touchedFocusObjectID, false, false, get_client_control_function_for_working_set(workingSet));
 	}
@@ -807,7 +844,7 @@ void VTCore::change_active_mask(std::shared_ptr<isobus::VirtualTerminalServerMan
 		{
 			if (nullptr != workingSetToSelect)
 			{
-				select_working_set(workingSetToSelect);
+				show_working_set(workingSetToSelect);
 				show_highest_priority_alarm();
 			}
 			else if (affectedWorkingSet == activeWorkingSet)
@@ -978,11 +1015,11 @@ std::uint16_t VTCore::find_first_child_input(const std::shared_ptr<isobus::Virtu
 std::uint32_t VTCore::get_output_list_index(const isobus::OutputList &list, const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet)
 {
 	std::uint32_t selectedIndex = list.get_value();
-	auto variable = workingSet->get_object_by_id(list.get_variable_reference());
+	const auto variable = std::dynamic_pointer_cast<isobus::NumberVariable>(workingSet->get_object_by_id(list.get_variable_reference()));
 
-	if ((nullptr != variable) && (isobus::VirtualTerminalObjectType::NumberVariable == variable->get_object_type()))
+	if (nullptr != variable)
 	{
-		selectedIndex = std::static_pointer_cast<isobus::NumberVariable>(variable)->get_value();
+		selectedIndex = variable->get_value();
 	}
 	return selectedIndex;
 }
@@ -1101,8 +1138,59 @@ void VTCore::show_highest_priority_alarm()
 
 	if ((nullptr != highestAlarmWorkingSet) && (highestAlarmWorkingSet != activeWorkingSet))
 	{
-		select_working_set(highestAlarmWorkingSet);
+		show_working_set(highestAlarmWorkingSet);
 	}
+}
+
+void VTCore::show_auxiliary_page()
+{
+	if (auxiliaryPageShown || (nullptr != get_highest_priority_alarm_working_set()))
+	{
+		return;
+	}
+
+	release_pointing_event();
+	release_held_buttons(HeldKind::SoftKey, ReleaseReason::Aborted);
+	release_held_buttons(HeldKind::Button, ReleaseReason::Aborted);
+	auxiliaryPageShown = true;
+
+	if (nullptr != activeWorkingSet)
+	{
+		escape_open_input(activeWorkingSet);
+		process_macro(get_active_mask(activeWorkingSet), isobus::EventID::OnHide, isobus::VirtualTerminalObjectType::DataMask, activeWorkingSet);
+
+		// An alarm from those macros takes the screen back
+		if (auxiliaryPageShown)
+		{
+			// A VT screen that covers the masks leaves the VT without an owner (ISO 11783-6 G.2)
+			clear_active_working_set();
+		}
+	}
+}
+
+void VTCore::close_auxiliary_page()
+{
+	if (auxiliaryPageShown)
+	{
+		const auto previous = std::find(managedWorkingSetList.begin(), managedWorkingSetList.end(), lastDataMaskWorkingSet);
+		auxiliaryPageShown = false;
+
+		if ((managedWorkingSetList.end() != previous) && (0 == rejectedWorkingSets.count(*previous)))
+		{
+			show_working_set(*previous);
+		}
+		show_first_working_set();
+	}
+}
+
+bool VTCore::get_is_auxiliary_page_shown() const
+{
+	return auxiliaryPageShown;
+}
+
+const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &VTCore::get_working_sets() const
+{
+	return managedWorkingSetList;
 }
 
 void VTCore::clear_active_working_set()
@@ -1218,16 +1306,7 @@ void VTCore::stop_presenting_working_set(std::shared_ptr<isobus::VirtualTerminal
 	// The stack already cleared activeWorkingSet if this one was active
 	show_highest_priority_alarm();
 
-	for (std::size_t i = 0; (nullptr == activeWorkingSet) && (i < managedWorkingSetList.size()); i++)
-	{
-		const auto &nextWorkingSet = managedWorkingSetList.at(i);
-
-		if ((isobus::VirtualTerminalServerManagedWorkingSet::ObjectPoolProcessingThreadState::Joined == nextWorkingSet->get_object_pool_processing_state()) &&
-		    (0 == rejectedWorkingSets.count(nextWorkingSet)))
-		{
-			change_selected_working_set(static_cast<std::uint8_t>(i));
-		}
-	}
+	show_first_working_set();
 	window.update_drawn_working_sets(managedWorkingSetList);
 	window.update_ack_button_visibility();
 	update_alarm_sound();
@@ -1257,10 +1336,18 @@ void VTCore::send_pointing_event(KeyActivationCode touchState)
 	pointingTimestamp_ms = isobus::SystemTiming::get_timestamp_ms();
 }
 
-bool VTCore::can_report_focus(std::shared_ptr<isobus::VTObject> object) const
+bool VTCore::are_both_version_4_or_later(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet) const
+{
+	constexpr std::uint8_t VERSION_2_OR_OLDER = 0xFF;
+	const std::uint8_t clientVersion = workingSet->get_working_set_version();
+
+	return (settings.version >= VTVersion::Version4) && (4 <= clientVersion) && (VERSION_2_OR_OLDER != clientVersion);
+}
+
+bool VTCore::can_report_focus(const std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> &workingSet, const std::shared_ptr<isobus::VTObject> &object) const
 {
 	return (nullptr != object) &&
-	  ((get_version() >= VTVersion::Version4) ||
+	  (are_both_version_4_or_later(workingSet) ||
 	   ((isobus::VirtualTerminalObjectType::Button != object->get_object_type()) && (isobus::VirtualTerminalObjectType::Key != object->get_object_type())));
 }
 

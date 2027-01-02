@@ -448,7 +448,7 @@ private:
 	std::future<bool> canlinkCheck; ///< The check started by is_canlink_reachable(). Declared after the logger, which it writes to until it is done. Closing the app waits for it, which can take a few seconds.
 	juce::Component::SafePointer<ServerMainComponent> wakeTarget{ this }; // Made before the CAN thread starts, as JUCE sets up a weak reference holder without a lock
 	bool alarmAckKeyPressed = false;
-	bool showAckButton = false;
+	bool showAckButton = true;
 	bool checkForUpdatesOnStartup = true;
 	bool alwaysOnTop = false;
 	bool restoreOnAlarm = true; ///< Bring the window back when an alarm mask is shown

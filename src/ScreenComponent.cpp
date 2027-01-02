@@ -7,11 +7,16 @@
 
 #include "VTCore.hpp"
 
+#include <algorithm>
+
 ScreenComponent::ScreenComponent(VTCore &vtCore) :
   workingSetSelector(vtCore),
   dataMaskRenderer(vtCore),
   softKeyMaskRenderer(vtCore),
-  core(vtCore)
+  auxiliaryPage(vtCore),
+  core(vtCore),
+  ackButton("ACK"),
+  auxButton("AUX")
 {
 	// Clicks beside the areas go to the window behind
 	setInterceptsMouseClicks(false, true);
@@ -23,8 +28,21 @@ ScreenComponent::ScreenComponent(VTCore &vtCore) :
 	addAndMakeVisible(workingSetViewport);
 	ackButton.onStateChange = [this]() { on_ack_button_state_change(); };
 	addChildComponent(ackButton);
+	auxButton.onClick = [this]() { on_aux_button_click(); };
+	addChildComponent(auxButton);
 	addAndMakeVisible(dataMaskRenderer);
 	addAndMakeVisible(softKeyMaskRenderer);
+	addChildComponent(auxiliaryPage);
+
+	// The core's update() dispatches these on the message thread
+	auxiliaryAssignmentListener = core.get_on_auxiliary_assignment_event_dispatcher().add_listener([this](const isobus::VirtualTerminalServer::AuxiliaryAssignment &assignment, const isobus::VirtualTerminalServer::AuxiliaryAssignmentEvent &event) { on_auxiliary_assignment_event(assignment, event); });
+	auxiliaryInputStatusListener = core.get_on_auxiliary_input_status_event_dispatcher().add_listener([this](const isobus::VirtualTerminalServer::AuxiliaryInputStatus &status) { auxiliaryPage.on_input_status(status); });
+}
+
+ScreenComponent::~ScreenComponent()
+{
+	core.get_on_auxiliary_assignment_event_dispatcher().remove_listener(auxiliaryAssignmentListener);
+	core.get_on_auxiliary_input_status_event_dispatcher().remove_listener(auxiliaryInputStatusListener);
 }
 
 void ScreenComponent::set_scale(float newMaskScale, float newSelectorScale)
@@ -55,6 +73,7 @@ void ScreenComponent::show_active_mask(std::shared_ptr<isobus::VirtualTerminalSe
 {
 	dataMaskRenderer.on_change_active_mask(workingSet, maskReplaced);
 	softKeyMaskRenderer.on_change_active_mask(workingSet, maskReplaced);
+	update_auxiliary_page_visibility();
 
 	if (workingSet != shownWorkingSet.lock())
 	{
@@ -87,7 +106,7 @@ void ScreenComponent::repaint_data_and_soft_key_mask()
 void ScreenComponent::update_drawn_working_sets(const std::vector<std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet>> &workingSets)
 {
 	workingSetSelector.update_drawn_working_sets(workingSets);
-	layout_working_set_column();
+	update_aux_button();
 }
 
 void ScreenComponent::close_replaced_input_dialog(std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
@@ -136,14 +155,46 @@ void ScreenComponent::resized()
 
 	softKeyMaskRenderer.setBounds(softKeyLeft, 0, core.get_settings().softKeys.total_width(), dataMaskHeight);
 	softKeyMaskRenderer.setTransform(juce::AffineTransform::scale(maskScale, maskScale, static_cast<float>(softKeyLeft), 0.0f));
+
+	// Takes both mask areas, as a working set does
+	auxiliaryPage.setBounds(dataMaskLeft, 0, dataMaskWidth + softKeyMaskRenderer.getWidth(), dataMaskHeight);
+	auxiliaryPage.setTransform(juce::AffineTransform::scale(maskScale, maskScale, static_cast<float>(dataMaskLeft), 0.0f));
 }
 
-ScreenComponent::AckButton::AckButton() :
-  juce::TextButton("ACK")
+void ScreenComponent::update_auxiliary_page()
+{
+	if (core.get_is_auxiliary_page_shown())
+	{
+		auxiliaryPage.set_snapshot(get_auxiliary_snapshot());
+	}
+}
+
+void ScreenComponent::paintOverChildren(juce::Graphics &g)
+{
+	if (auxButton.isVisible())
+	{
+		const auto auxBounds = auxButton.getBoundsInParent().toFloat();
+
+		// Highlighted like an active working set, as its screen takes the place of one
+		if (core.get_is_auxiliary_page_shown())
+		{
+			g.setColour(juce::Colours::yellow.withAlpha(0.4f));
+			g.drawRoundedRectangle(auxBounds.expanded(2.0f), 4.0f, 4.0f);
+		}
+		if (hasAuxiliaryNotice)
+		{
+			g.setColour(juce::Colours::orange);
+			g.fillEllipse(juce::Rectangle<float>(12.0f, 12.0f).withCentre(auxBounds.getTopRight().translated(-10.0f, 10.0f)));
+		}
+	}
+}
+
+ScreenComponent::ColumnButton::ColumnButton(const juce::String &label) :
+  juce::TextButton(label)
 {
 }
 
-void ScreenComponent::AckButton::paintButton(juce::Graphics &g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown)
+void ScreenComponent::ColumnButton::paintButton(juce::Graphics &g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown)
 {
 	auto backgroundColour = findColour(getToggleState() ? juce::TextButton::buttonOnColourId : juce::TextButton::buttonColourId);
 	getLookAndFeel().drawButtonBackground(g, *this, backgroundColour, shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
@@ -187,7 +238,13 @@ void ScreenComponent::layout_working_set_column()
 	ackButton.setBounds(firstButton.withY(std::max(0, columnHeight - firstButton.getBottom())));
 	ackButton.setTransform(juce::AffineTransform::scale(selectorScale));
 
-	const int listHeight = ackButton.isVisible() ? ackButton.getY() : columnHeight;
+	int listHeight = ackButton.isVisible() ? ackButton.getY() : columnHeight;
+
+	// ACK keeps the bottom, AUX goes above it while both are shown
+	auxButton.setBounds(firstButton.withY(std::max(0, listHeight - firstButton.getBottom())));
+	auxButton.setTransform(juce::AffineTransform::scale(selectorScale));
+	listHeight = auxButton.isVisible() ? auxButton.getY() : listHeight;
+
 	const int contentHeight = workingSetSelector.get_content_height();
 	// Narrower beside the scroll bar, or a drag could also move the list sideways
 	const int listWidth = WorkingSetSelectorComponent::WIDTH - ((contentHeight > listHeight) ? workingSetViewport.getScrollBarThickness() : 0);
@@ -205,4 +262,69 @@ void ScreenComponent::on_ack_button_state_change()
 		ackButtonPressed = isPressed;
 		core.send_alarm_ack_command(isPressed ? isobus::VirtualTerminalBase::KeyActivationCode::ButtonPressedOrLatched : isobus::VirtualTerminalBase::KeyActivationCode::ButtonUnlatchedOrReleased);
 	}
+}
+
+void ScreenComponent::on_aux_button_click()
+{
+	if (core.get_is_auxiliary_page_shown())
+	{
+		core.close_auxiliary_page();
+	}
+	else
+	{
+		core.show_auxiliary_page();
+	}
+
+	if (core.get_is_auxiliary_page_shown())
+	{
+		hasAuxiliaryNotice = false;
+		auxiliaryPage.set_snapshot(get_auxiliary_snapshot());
+	}
+	update_auxiliary_page_visibility();
+}
+
+void ScreenComponent::update_auxiliary_page_visibility()
+{
+	const bool isShown = core.get_is_auxiliary_page_shown();
+
+	if (isShown != auxiliaryPage.isVisible())
+	{
+		auxiliaryPage.set_shown(isShown);
+		auxiliaryPage.setVisible(isShown);
+		dataMaskRenderer.setVisible(!isShown);
+		softKeyMaskRenderer.setVisible(!isShown);
+		update_aux_button();
+	}
+	repaint();
+}
+
+void ScreenComponent::update_aux_button()
+{
+	const auto &workingSets = core.get_working_sets();
+
+	auxButton.setVisible(core.get_is_auxiliary_page_shown() || std::any_of(workingSets.begin(), workingSets.end(), AuxiliaryControlSnapshot::has_auxiliary_objects));
+	layout_working_set_column();
+	repaint();
+}
+
+void ScreenComponent::on_auxiliary_assignment_event(const isobus::VirtualTerminalServer::AuxiliaryAssignment &assignment, isobus::VirtualTerminalServer::AuxiliaryAssignmentEvent event)
+{
+	using Event = isobus::VirtualTerminalServer::AuxiliaryAssignmentEvent;
+	const bool isProblem = (Event::Removed == event) || (Event::Rejected == event) || (Event::NotAvailable == event);
+
+	auxiliaryPage.on_assignment_event(assignment, event);
+
+	if (isProblem && (!core.get_is_auxiliary_page_shown()))
+	{
+		hasAuxiliaryNotice = true;
+		repaint();
+	}
+}
+
+AuxiliaryControlSnapshot ScreenComponent::get_auxiliary_snapshot() const
+{
+	// Only the VT with function instance 0 makes assignments (ISO 11783-6 J.3.1)
+	const auto controlFunction = core.get_internal_control_function();
+	const bool isPrimaryVT = (nullptr != controlFunction) && (0 == controlFunction->get_NAME().get_function_instance());
+	return AuxiliaryControlSnapshot::build(core.get_working_sets(), core.get_auxiliary_assignments(), isPrimaryVT);
 }

@@ -176,14 +176,11 @@ static int get_input_list_selected_item_id(const std::shared_ptr<isobus::InputLi
 	// Without its variable, the list keeps the value itself
 	std::uint32_t selectedIndex = list->get_value();
 
-	if (list->get_variable_reference() != isobus::NULL_OBJECT_ID)
-	{
-		auto referencedVariable = list->get_object_by_id(list->get_variable_reference(), workingSet->get_object_tree());
+	const auto variable = std::dynamic_pointer_cast<isobus::NumberVariable>(list->get_object_by_id(list->get_variable_reference(), workingSet->get_object_tree()));
 
-		if ((nullptr != referencedVariable) && (isobus::VirtualTerminalObjectType::NumberVariable == referencedVariable->get_object_type()))
-		{
-			selectedIndex = std::static_pointer_cast<isobus::NumberVariable>(referencedVariable)->get_value();
-		}
+	if (nullptr != variable)
+	{
+		selectedIndex = variable->get_value();
 	}
 	return (selectedIndex < list->get_number_children()) ? static_cast<int>(selectedIndex) + 1 : 0;
 }
@@ -197,11 +194,11 @@ static String get_input_list_item_title(const std::shared_ptr<isobus::VTObject> 
 	{
 		auto outputString = std::static_pointer_cast<isobus::OutputString>(item);
 		auto fontType = isobus::FontAttributes::FontType::ISO8859_1;
-		auto font = workingSet->get_object_by_id(outputString->get_font_attributes());
+		const auto font = std::dynamic_pointer_cast<isobus::FontAttributes>(workingSet->get_object_by_id(outputString->get_font_attributes()));
 
-		if ((nullptr != font) && (isobus::VirtualTerminalObjectType::FontAttributes == font->get_object_type()))
+		if (nullptr != font)
 		{
-			fontType = std::static_pointer_cast<isobus::FontAttributes>(font)->get_type();
+			fontType = font->get_type();
 		}
 		retVal = StringDrawingComponent::decode_string(outputString->displayed_value(workingSet->get_object_tree()), fontType);
 	}
@@ -503,8 +500,7 @@ std::unique_ptr<TouchInputListMenu> DataMaskRenderAreaComponent::build_input_lis
 	const int rowHeight = std::max(TouchInputListItem::MINIMUM_HEIGHT, fieldBounds.getHeight());
 	auto workingSetObject = std::static_pointer_cast<isobus::WorkingSet>(parentWorkingSet->get_working_set_object());
 	auto activeMask = (nullptr != workingSetObject) ? parentWorkingSet->get_object_by_id(workingSetObject->get_active_mask()) : nullptr;
-	const auto maskColour = parentWorkingSet->get_colour((nullptr != activeMask) ? activeMask->get_background_color() : 0);
-	const auto rowBackground = Colour::fromFloatRGBA(maskColour.r, maskColour.g, maskColour.b, 1.0f);
+	const auto rowBackground = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, (nullptr != activeMask) ? activeMask->get_background_color() : 0);
 
 	for (std::uint32_t i = 0; i < list->get_number_children(); i++)
 	{
@@ -543,17 +539,7 @@ void DataMaskRenderAreaComponent::end_input_list(const std::shared_ptr<isobus::I
 	inputListObject.reset();
 	const bool closedByVT = !end_open_input();
 	const int result = (0 != selectedId) ? 1 : 0;
-	std::shared_ptr<isobus::NumberVariable> variable;
-
-	if (isobus::NULL_OBJECT_ID != list->get_variable_reference())
-	{
-		auto child = list->get_object_by_id(list->get_variable_reference(), workingSet->get_object_tree());
-
-		if ((nullptr != child) && (isobus::VirtualTerminalObjectType::NumberVariable == child->get_object_type()))
-		{
-			variable = std::static_pointer_cast<isobus::NumberVariable>(child);
-		}
-	}
+	const auto variable = std::dynamic_pointer_cast<isobus::NumberVariable>(list->get_object_by_id(list->get_variable_reference(), workingSet->get_object_tree()));
 
 	// Without its variable, the list keeps the value itself, like an Input Number does
 	if ((1 == result) && !closedByVT && (0 != selectedId))
@@ -644,7 +630,7 @@ void DataMaskRenderAreaComponent::paintOverChildren(Graphics &g)
 	if (nullptr != parentWorkingSet)
 	{
 		auto activeMask = parentWorkingSet->get_object_by_id(activeMaskID);
-		auto vtColour = parentWorkingSet->get_colour((nullptr != activeMask) ? activeMask->get_background_color() : 0);
+		const auto maskColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, (nullptr != activeMask) ? activeMask->get_background_color() : 0);
 		const std::uint16_t focus = parentWorkingSet->get_object_focus();
 
 		// Any real focus, from a tap or the working set, ends the first input's frame on this mask
@@ -653,7 +639,7 @@ void DataMaskRenderAreaComponent::paintOverChildren(Graphics &g)
 			firstInputDismissed = true;
 			firstInputID = isobus::NULL_OBJECT_ID;
 		}
-		FocusFrame::paint(g, *this, (isobus::NULL_OBJECT_ID != focus) ? focus : firstInputID, Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
+		FocusFrame::paint(g, *this, (isobus::NULL_OBJECT_ID != focus) ? focus : firstInputID, maskColour);
 	}
 }
 
@@ -714,11 +700,11 @@ void DataMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 						                                           clickedObject->get_id(),
 						                                           activeMask->get_id(),
 						                                           keyCode,
-						                                           ownerServer.get_active_working_set()->get_control_function());
+						                                           parentWorkingSet->get_control_function());
 
 						if (false == latchable)
 						{
-							ownerServer.set_button_held(ownerServer.get_active_working_set(), clickedObject->get_id(), activeMask->get_id(), keyCode, VTCore::HeldKind::Button);
+							ownerServer.set_button_held(parentWorkingSet, clickedObject->get_id(), activeMask->get_id(), keyCode, VTCore::HeldKind::Button);
 							show_button_pressed(*this, pressedButtonID, true);
 						}
 					}
@@ -805,28 +791,17 @@ void DataMaskRenderAreaComponent::mouseUp(const MouseEvent &event)
 						if (clickedBool->get_enabled())
 						{
 							ownerServer.focus_touched_object(parentWorkingSet, clickedObject, false);
-							bool hasNumberVariable = false;
+							const auto variable = std::dynamic_pointer_cast<isobus::NumberVariable>(clickedBool->get_object_by_id(clickedBool->get_variable_reference(), parentWorkingSet->get_object_tree()));
 							ownerServer.process_macro(clickedBool, isobus::EventID::OnEntryOfAValue, isobus::VirtualTerminalObjectType::InputBoolean, parentWorkingSet);
 							ownerServer.process_macro(clickedBool, isobus::EventID::OnEntryOfANewValue, isobus::VirtualTerminalObjectType::InputBoolean, parentWorkingSet);
 
-							if (isobus::NULL_OBJECT_ID != clickedBool->get_variable_reference())
+							if (nullptr != variable)
 							{
-								auto child = clickedBool->get_object_by_id(clickedBool->get_variable_reference(), parentWorkingSet->get_object_tree());
-
-								if (nullptr != child)
-								{
-									if (isobus::VirtualTerminalObjectType::NumberVariable == child->get_object_type())
-									{
-										auto numVar = std::static_pointer_cast<isobus::NumberVariable>(child);
-										hasNumberVariable = true;
-										numVar->set_value(numVar->get_value() != 0 ? 0 : 1);
-										ownerServer.send_change_numeric_value_message(child->get_id(), numVar->get_value(), ownerServer.get_client_control_function_for_working_set(parentWorkingSet));
-										ownerServer.process_macro(child, isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::NumberVariable, parentWorkingSet);
-									}
-								}
+								variable->set_value(variable->get_value() != 0 ? 0 : 1);
+								ownerServer.send_change_numeric_value_message(variable->get_id(), variable->get_value(), ownerServer.get_client_control_function_for_working_set(parentWorkingSet));
+								ownerServer.process_macro(variable, isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::NumberVariable, parentWorkingSet);
 							}
-
-							if (!hasNumberVariable)
+							else
 							{
 								clickedBool->set_value(clickedBool->get_value() != 0 ? 0 : 1);
 								ownerServer.send_change_numeric_value_message(clickedBool->get_id(), clickedBool->get_value(), ownerServer.get_client_control_function_for_working_set(parentWorkingSet));
@@ -920,17 +895,11 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 
 				std::uint32_t currentRawValue = clickedNumber->get_value();
 
-				if (isobus::NULL_OBJECT_ID != clickedNumber->get_variable_reference())
-				{
-					auto child = clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), parentWorkingSet->get_object_tree());
+				const auto variable = std::dynamic_pointer_cast<isobus::NumberVariable>(clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), parentWorkingSet->get_object_tree()));
 
-					if (nullptr != child)
-					{
-						if (isobus::VirtualTerminalObjectType::NumberVariable == child->get_object_type())
-						{
-							currentRawValue = std::static_pointer_cast<isobus::NumberVariable>(child)->get_value();
-						}
-					}
+				if (nullptr != variable)
+				{
+					currentRawValue = variable->get_value();
 				}
 
 				const double scale = NumberComponent::get_decimal_scale(clickedNumber->get_scale());
@@ -952,7 +921,7 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 				auto resultCallback = [this, clickedNumber, workingSet = parentWorkingSet](int result) {
 					const bool closedByVT = !end_open_input();
 
-					std::uint16_t varNumID = 0xFFFF;
+					std::shared_ptr<isobus::NumberVariable> numberVariable;
 					if ((1 == result) && !closedByVT)
 					{
 						// Skipped if nothing was typed, or the keypad's rounding to the object's decimals would be written back
@@ -964,25 +933,25 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 							inputNumberListener.set_last_value(static_cast<std::uint32_t>(std::llround(clamped)));
 						}
 
-						ownerServer.process_macro(clickedNumber, isobus::EventID::OnEntryOfAValue, isobus::VirtualTerminalObjectType::InputNumber, workingSet);
-
 						if (isobus::NULL_OBJECT_ID != clickedNumber->get_variable_reference())
 						{
 							auto child = clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), workingSet->get_object_tree());
 
 							if ((nullptr != child) && (isobus::VirtualTerminalObjectType::NumberVariable == child->get_object_type()))
 							{
-								varNumID = child->get_id();
+								numberVariable = std::static_pointer_cast<isobus::NumberVariable>(child);
 							}
 						}
 
-						if (isobus::NULL_OBJECT_ID != varNumID)
+						ownerServer.process_macro(clickedNumber, isobus::EventID::OnEntryOfAValue, isobus::VirtualTerminalObjectType::InputNumber, workingSet);
+
+						if (nullptr != numberVariable)
 						{
-							if (std::static_pointer_cast<isobus::NumberVariable>(clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), workingSet->get_object_tree()))->get_value() != inputNumberListener.get_last_value())
+							if (numberVariable->get_value() != inputNumberListener.get_last_value())
 							{
 								ownerServer.process_macro(clickedNumber, isobus::EventID::OnEntryOfANewValue, isobus::VirtualTerminalObjectType::InputNumber, workingSet);
 							}
-							std::static_pointer_cast<isobus::NumberVariable>(clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), workingSet->get_object_tree()))->set_value(inputNumberListener.get_last_value());
+							numberVariable->set_value(inputNumberListener.get_last_value());
 						}
 						else
 						{
@@ -1003,10 +972,10 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 					repaint();
 					if ((1 == result) && !closedByVT)
 					{
-						if (0xFFFF != varNumID)
+						if (nullptr != numberVariable)
 						{
-							ownerServer.send_change_numeric_value_message(varNumID, std::static_pointer_cast<isobus::NumberVariable>(clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), workingSet->get_object_tree()))->get_value(), ownerServer.get_client_control_function_for_working_set(workingSet));
-							ownerServer.process_macro(clickedNumber->get_object_by_id(clickedNumber->get_variable_reference(), workingSet->get_object_tree()), isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::NumberVariable, workingSet);
+							ownerServer.send_change_numeric_value_message(numberVariable->get_id(), numberVariable->get_value(), ownerServer.get_client_control_function_for_working_set(workingSet));
+							ownerServer.process_macro(numberVariable, isobus::EventID::OnChangeValue, isobus::VirtualTerminalObjectType::NumberVariable, workingSet);
 						}
 						else
 						{
@@ -1047,33 +1016,17 @@ void DataMaskRenderAreaComponent::open_input(std::shared_ptr<isobus::VTObject> c
 		case isobus::VirtualTerminalObjectType::InputString:
 		{
 			auto clickedString = std::static_pointer_cast<isobus::InputString>(clickedObject);
-			std::shared_ptr<isobus::StringVariable> stringVariable;
 
 			if (!inputDialogPending && clickedString->get_enabled())
 			{
-				bool hasStringVariable = false;
-
-				if (isobus::NULL_OBJECT_ID != clickedString->get_variable_reference())
-				{
-					auto child = clickedString->get_object_by_id(clickedString->get_variable_reference(), parentWorkingSet->get_object_tree());
-
-					if (nullptr != child)
-					{
-						if (isobus::VirtualTerminalObjectType::StringVariable == child->get_object_type())
-						{
-							hasStringVariable = true;
-							stringVariable = std::static_pointer_cast<isobus::StringVariable>(child);
-						}
-					}
-				}
+				const auto stringVariable = std::dynamic_pointer_cast<isobus::StringVariable>(clickedString->get_object_by_id(clickedString->get_variable_reference(), parentWorkingSet->get_object_tree()));
 
 				auto attributes = clickedString->get_object_by_id(clickedString->get_input_attributes(), parentWorkingSet->get_object_tree());
-				auto font = clickedString->get_object_by_id(clickedString->get_font_attributes(), parentWorkingSet->get_object_tree());
-				const bool hasFont = (nullptr != font) && (isobus::VirtualTerminalObjectType::FontAttributes == font->get_object_type());
-				const auto fontType = hasFont ? std::static_pointer_cast<isobus::FontAttributes>(font)->get_type() : isobus::FontAttributes::FontType::ISO8859_1;
+				const auto font = std::dynamic_pointer_cast<isobus::FontAttributes>(clickedString->get_object_by_id(clickedString->get_font_attributes(), parentWorkingSet->get_object_tree()));
+				const auto fontType = (nullptr != font) ? font->get_type() : isobus::FontAttributes::FontType::ISO8859_1;
 				const SourceEncoding encoding = StringDrawingComponent::get_encoding(fontType);
 
-				const std::string rawValue = hasStringVariable ? stringVariable->get_value() : clickedString->get_value();
+				const std::string rawValue = (nullptr != stringVariable) ? stringVariable->get_value() : clickedString->get_value();
 				const bool isWideString = (rawValue.size() >= 2) && (0xFF == static_cast<std::uint8_t>(rawValue[0])) && (0xFE == static_cast<std::uint8_t>(rawValue[1]));
 				// The length in bytes includes the byte order mark
 				const int maximumLength = static_cast<int>(isWideString ? ((rawValue.size() / 2) - 1) : rawValue.size());

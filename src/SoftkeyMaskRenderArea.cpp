@@ -78,8 +78,7 @@ void SoftKeyMaskRenderAreaComponent::on_change_active_mask(std::shared_ptr<isobu
 
 		auto softKeyMaskComponent = std::make_shared<SoftKeyMaskComponent>(parentWorkingSet, *std::static_pointer_cast<isobus::SoftKeyMask>(softKeyMask), dimensions, firstKey);
 		softKeyMaskComponent->setInterceptsMouseClicks(false, false);
-		const auto vtColour = parentWorkingSet->get_colour(softKeyMaskComponent->get_background_color());
-		pageBar.set_mask_background(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
+		pageBar.set_mask_background(JuceManagedWorkingSetCache::get_colour(parentWorkingSet, softKeyMaskComponent->get_background_color()));
 		childComponents.emplace_back(softKeyMaskComponent);
 		addAndMakeVisible(*childComponents.back());
 	}
@@ -158,16 +157,16 @@ void SoftKeyMaskRenderAreaComponent::paintOverChildren(Graphics &g)
 	// The key face belongs to the pool
 	if ((!pressedKeyBounds.isEmpty()) && (nullptr != parentWorkingSet) && (!childComponents.empty()))
 	{
-		auto vtColour = parentWorkingSet->get_colour(std::static_pointer_cast<SoftKeyMaskComponent>(childComponents.front())->get_background_color());
+		const auto maskColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, std::static_pointer_cast<SoftKeyMaskComponent>(childComponents.front())->get_background_color());
 
-		g.setColour(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f).contrasting());
+		g.setColour(maskColour.contrasting());
 		g.drawRect(pressedKeyBounds.expanded(PRESSED_RING_WIDTH), PRESSED_RING_WIDTH);
 	}
 
 	if ((nullptr != parentWorkingSet) && (!childComponents.empty()))
 	{
-		auto vtColour = parentWorkingSet->get_colour(std::static_pointer_cast<SoftKeyMaskComponent>(childComponents.front())->get_background_color());
-		FocusFrame::paint(g, *this, parentWorkingSet->get_object_focus(), Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f));
+		const auto maskColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, std::static_pointer_cast<SoftKeyMaskComponent>(childComponents.front())->get_background_color());
+		FocusFrame::paint(g, *this, parentWorkingSet->get_object_focus(), maskColour);
 	}
 }
 
@@ -188,7 +187,7 @@ void SoftKeyMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 			auto activeDataOrAlarmMask = parentWorkingSet->get_object_by_id(workingSetObject->get_active_mask());
 			std::shared_ptr<isobus::VTObject> softkeyMask;
 
-			if (isobus::VirtualTerminalObjectType::AlarmMask == activeDataOrAlarmMask->get_object_type())
+			if ((nullptr != activeDataOrAlarmMask) && (isobus::VirtualTerminalObjectType::AlarmMask == activeDataOrAlarmMask->get_object_type()))
 			{
 				auto child = activeDataOrAlarmMask->get_object_by_id(std::static_pointer_cast<isobus::AlarmMask>(activeDataOrAlarmMask)->get_soft_key_mask(), parentWorkingSet->get_object_tree());
 
@@ -197,7 +196,7 @@ void SoftKeyMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 					softkeyMask = child;
 				}
 			}
-			else if (isobus::VirtualTerminalObjectType::DataMask == activeDataOrAlarmMask->get_object_type())
+			else if ((nullptr != activeDataOrAlarmMask) && (isobus::VirtualTerminalObjectType::DataMask == activeDataOrAlarmMask->get_object_type()))
 			{
 				auto child = activeDataOrAlarmMask->get_object_by_id(std::static_pointer_cast<isobus::DataMask>(activeDataOrAlarmMask)->get_soft_key_mask(), parentWorkingSet->get_object_tree());
 
@@ -225,8 +224,8 @@ void SoftKeyMaskRenderAreaComponent::mouseDown(const MouseEvent &event)
 				                                             clickedObject->get_id(),
 				                                             activeDataOrAlarmMask->get_id(),
 				                                             keyCode,
-				                                             ownerServer.get_active_working_set()->get_control_function());
-				ownerServer.set_button_held(ownerServer.get_active_working_set(),
+				                                             parentWorkingSet->get_control_function());
+				ownerServer.set_button_held(parentWorkingSet,
 				                            clickedObject->get_id(),
 				                            activeDataOrAlarmMask->get_id(),
 				                            keyCode,

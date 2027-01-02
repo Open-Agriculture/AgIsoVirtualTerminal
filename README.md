@@ -46,13 +46,14 @@ It runs on Windows, Linux, and macOS, and there is an experimental Android app.
 - **Layout:** containers and object pointers
 - **Macros:** most common macro and extended macro functionality
 - **Working sets:** multiple simultaneous VT clients, and switching between them
+- **Auxiliary controls:** AUX-N (type 2) assignment page with learn mode. Preferred assignments are stored by the implement, not the VT.
 - **Application:** logging, showing the active trouble codes of other devices, and checking for a newer release
 
 ### Not supported yet
 
-- **Loaded but not shown:** window masks, key groups, Aux N/O, graphic data, scaled graphics, graphics contexts, and object label reference lists. A pool that contains them still loads.
-- **Not loaded:** animations, external object definitions, external reference NAMEs, external object pointers, and colour palettes. The VT rejects an object pool that contains any of these, so that implement can't be used.
-- **Commands:** Select Active Working Set and Auxiliary Capabilities are answered with "unsupported VT function" when the VT reports version 5 or later, and are ignored otherwise. Lock/Unlock Mask, Graphics Context, Change Object Label, and Preferred Assignment are answered, but don't change what the VT shows or does yet.
+- **Loaded but not shown:** window masks, key groups, animations, Aux O (type 1), AUX-N control designators, graphic data, scaled graphics, graphics contexts, and object label reference lists. A pool that contains them still loads.
+- **Not loaded:** external object definitions, external reference NAMEs, external object pointers, and colour palettes. The VT rejects an object pool that contains any of these, so that implement can't be used.
+- **Commands:** Lock/Unlock Mask, Graphics Context, and Change Object Label are answered, but don't change what the VT shows or does yet.
 - **Other:** TAN, and OpenGL rendering (only software rendering is supported, though JUCE's software rendering is very RAM efficient compared to GL). Probably more things, to be honest.
 
 ## Download
@@ -82,7 +83,7 @@ Each implement shows up in the column on the left once it has uploaded its objec
 
 - Number inputs open an on-screen keypad, so the VT can be used on a touchscreen.
 - If an implement has more soft keys than the VT has room for, use the page buttons below the soft keys to switch between them.
-- "Configure > ACK button" can show a dedicated ACK button while an alarm mask is active, and sets a keyboard key that acknowledges alarms.
+- A dedicated ACK button shows while an alarm mask is active. "Configure > ACK button" can hide it, and sets a keyboard key that acknowledges alarms.
 - "Configure > Reported Hardware Capabilities" sets the data mask size, the soft key size, and the number of soft key columns and rows that the VT reports to implements.
 - "Control > Fit masks to window" scales the data and soft key masks to fill the window.
 - "Control > Scale pools to data mask size" scales object pools that were drawn for a different data mask size to the one the VT reports.

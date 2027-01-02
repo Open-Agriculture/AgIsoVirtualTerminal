@@ -8,14 +8,11 @@
 
 static std::uint32_t get_value_or_variable(std::uint32_t value, std::uint16_t variableReference, std::shared_ptr<isobus::VirtualTerminalServerManagedWorkingSet> workingSet)
 {
-	if (isobus::NULL_OBJECT_ID != variableReference)
-	{
-		auto child = isobus::VTObject::get_object_by_id(variableReference, workingSet->get_object_tree());
+	const auto variable = std::dynamic_pointer_cast<isobus::NumberVariable>(isobus::VTObject::get_object_by_id(variableReference, workingSet->get_object_tree()));
 
-		if ((nullptr != child) && (isobus::VirtualTerminalObjectType::NumberVariable == child->get_object_type()))
-		{
-			value = std::static_pointer_cast<isobus::NumberVariable>(child)->get_value();
-		}
+	if (nullptr != variable)
+	{
+		value = variable->get_value();
 	}
 	return value;
 }
@@ -57,8 +54,7 @@ void OutputLinearBarGraphComponent::paint(Graphics &g)
 	const float valuePosition = get_position(get_value_or_variable(get_value(), get_variable_reference(), parentWorkingSet), get_min_value(), get_max_value());
 	const float targetPosition = get_position(get_value_or_variable(get_target_value(), get_target_value_reference(), parentWorkingSet), get_min_value(), get_max_value());
 
-	auto vtColour = parentWorkingSet->get_colour(get_colour());
-	g.setColour(Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0));
+	g.setColour(JuceManagedWorkingSetCache::get_colour(parentWorkingSet, get_colour()));
 
 	if (get_option(Options::DrawBorder))
 	{
@@ -93,8 +89,7 @@ void OutputLinearBarGraphComponent::paint(Graphics &g)
 
 	if (get_option(Options::DrawTargetLine))
 	{
-		auto vtTargetLineColour = parentWorkingSet->get_colour(get_target_line_colour());
-		g.setColour(Colour::fromFloatRGBA(vtTargetLineColour.r, vtTargetLineColour.g, vtTargetLineColour.b, 1.0));
+		g.setColour(JuceManagedWorkingSetCache::get_colour(parentWorkingSet, get_target_line_colour()));
 		g.fillRect(get_band(bounds, horizontal, growsPositive, targetPosition * (length - 1.0f), 1.0f));
 	}
 }

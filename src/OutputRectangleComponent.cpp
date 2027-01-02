@@ -4,6 +4,7 @@
 ** @copyright  The Open-Agriculture Developers
 *******************************************************************************/
 #include "OutputRectangleComponent.hpp"
+#include "JuceManagedWorkingSetCache.hpp"
 #include "LineArt.hpp"
 #include "PictureGraphicComponent.hpp"
 
@@ -16,18 +17,15 @@ OutputRectangleComponent::OutputRectangleComponent(std::shared_ptr<isobus::Virtu
 
 void OutputRectangleComponent::paint(Graphics &g)
 {
-	std::shared_ptr<isobus::LineAttributes> line;
 	std::optional<Colour> lineColour;
-	auto lineObject = get_object_by_id(get_line_attributes(), parentWorkingSet->get_object_tree());
+	const auto line = std::dynamic_pointer_cast<isobus::LineAttributes>(get_object_by_id(get_line_attributes(), parentWorkingSet->get_object_tree()));
 
-	if ((nullptr != lineObject) && (isobus::VirtualTerminalObjectType::LineAttributes == lineObject->get_object_type()))
+	if (nullptr != line)
 	{
-		line = std::static_pointer_cast<isobus::LineAttributes>(lineObject);
-		const auto vtColour = parentWorkingSet->get_colour(line->get_background_color());
-		lineColour = Colour::fromFloatRGBA(vtColour.r, vtColour.g, vtColour.b, 1.0f);
+		lineColour = JuceManagedWorkingSetCache::get_colour(parentWorkingSet, line->get_background_color());
 	}
 
-	const auto fill = PictureGraphicComponent::get_shape_fill(*this, parentWorkingSet, get_fill_attributes(), lineColour);
+	const auto fill = PictureGraphicComponent::get_shape_fill(g, *this, parentWorkingSet, get_fill_attributes(), lineColour);
 	if (fill.has_value())
 	{
 		// The fill stays inside the border, also where a side is suppressed or the line art skips a spot
